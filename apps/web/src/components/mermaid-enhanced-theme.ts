@@ -79,8 +79,8 @@ function readableAccentLabel(accent: string, palette: MermaidThemePalette) {
 function resolvedPalette(themeKey: MarkdownThemeKey, backgroundColor?: string) {
   const base = mermaidThemePalettes[themeKey]
   const background = backgroundColor && /^#[\da-f]{6}$/i.test(backgroundColor) ? backgroundColor : base.background
-  const fills = base.accents.map((accent) => mixHex(background, accent, base.dark ? .2 : .12))
-  const labels = base.accents.map((accent) => mixHex(base.foreground, accent, base.dark ? .48 : .58))
+  const fills = base.accents.map((accent) => mixHex(background, accent, base.dark ? .24 : .17))
+  const labels = base.accents.map((accent) => mixHex(base.foreground, accent, base.dark ? .58 : .74))
   return { ...base, background, fills, labels }
 }
 
@@ -91,8 +91,8 @@ function resolvedTimelinePalette(options: VerticalTimelineOptions) {
   return {
     ...base,
     background,
-    fills: base.accents.map((accent) => mixHex(background, accent, base.dark ? .2 : .12)),
-    labels: base.accents.map((accent) => mixHex(base.foreground, accent, base.dark ? .48 : .58)),
+    fills: base.accents.map((accent) => mixHex(background, accent, base.dark ? .24 : .17)),
+    labels: base.accents.map((accent) => mixHex(base.foreground, accent, base.dark ? .58 : .74)),
   }
 }
 
@@ -126,8 +126,8 @@ function createEnhancedThemeCss(palette: ResolvedPalette) {
   stroke-width: 1.8px !important;
 }
 .section-root .nodeLabel, .section-root text {
-  color: ${palette.labels[0]} !important;
-  fill: ${palette.labels[0]} !important;
+  color: ${palette.fills[0]} !important;
+  fill: ${palette.fills[0]} !important;
   font-weight: 700 !important;
 }
 ${sectionRules}
@@ -187,7 +187,6 @@ export function createEnhancedMermaidConfig(themeKey: MarkdownThemeKey, options:
   return {
     startOnLoad: false,
     securityLevel: 'strict' as const,
-    htmlLabels: false,
     theme: 'base' as const,
     themeVariables,
     themeCSS: createEnhancedThemeCss(palette),

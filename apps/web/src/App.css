@@ -645,7 +645,7 @@ svg { flex: 0 0 auto; }
 .standalone-mermaid-viewport:active { cursor: grabbing; }
 .standalone-mermaid-zoom-layer { transform-origin: center; will-change: transform; }
 .standalone-mermaid-zoom-layer svg { display: block; width: var(--diagram-w, auto) !important; height: var(--diagram-h, auto) !important; max-width: none !important; }
-.standalone-mermaid-zoom-layer text, .standalone-mermaid-zoom-layer tspan, .standalone-mermaid-zoom-layer foreignObject, .standalone-mermaid-zoom-layer .label, .standalone-mermaid-zoom-layer .nodeLabel, .standalone-mermaid-zoom-layer foreignObject * { user-select: text; -webkit-user-select: text; cursor: text; font-family: var(--mermaid-font-family) !important; font-size: var(--mermaid-font-size) !important; font-weight: var(--mermaid-font-weight) !important; }
+.standalone-mermaid-zoom-layer text, .standalone-mermaid-zoom-layer tspan, .standalone-mermaid-zoom-layer foreignObject, .standalone-mermaid-zoom-layer .label, .standalone-mermaid-zoom-layer .nodeLabel, .standalone-mermaid-zoom-layer foreignObject * { user-select: text; -webkit-user-select: text; cursor: text; }
 .standalone-mermaid-error, .standalone-mermaid-pending { display: inline-flex; align-items: center; gap: 8px; padding: 14px 16px; border: 1px solid var(--border); border-radius: 10px; background: color-mix(in srgb,var(--panel) 88%,transparent); }
 .standalone-mermaid-error { color: var(--danger); }
 .standalone-mermaid-error svg { width: 17px; height: 17px; flex: 0 0 auto; }
