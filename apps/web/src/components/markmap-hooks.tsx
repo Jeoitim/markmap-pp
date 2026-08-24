@@ -17,6 +17,7 @@ import { markdownThemePalette, type MarkdownThemeKey } from './markdown-theme'
 import VisualMarkdownEditor, { type VisualBlockShortcutId, type VisualMarkdownEditorHandle, type VisualMarkdownSelection } from './visual-markdown-editor'
 import AgentPanel, { type AgentCommitResult, type AgentMutationResult } from './agent-panel'
 import { mermaidRenderId, mermaidViewBoxSize, renderMermaidSvg, type MermaidRenderOptions } from './mermaid-renderer'
+import { DEFAULT_MERMAID_TIMELINE_WIDTH } from './mermaid-enhanced-theme'
 import { inspectMermaid } from './mermaid-lint'
 import type { AgentSourceFile } from './agent-client'
 import { normalizeWorkspaceLocator, workspaceKeyFor, type AgentWorkspaceRef, type AgentWorkspaceSelectionResult } from './agent-history'
@@ -421,7 +422,7 @@ const defaultSettings: AppSettings = {
   previewMermaid: false,
   mermaidEnhancedTheme: true,
   mermaidVerticalTimeline: true,
-  mermaidTimelineWidth: 480,
+  mermaidTimelineWidth: DEFAULT_MERMAID_TIMELINE_WIDTH,
   themeMode: 'system',
   lightThemePreset: 'catppuccin-latte',
   darkThemePreset: 'catppuccin-mocha',
@@ -5670,7 +5671,7 @@ ${documentRenderConfig.style}
                   <div className="preferences-section-heading"><strong>{t('Mermaid 图表显示')}</strong><small>{t('调整独立 Mermaid 图表的文字和画布。')}</small></div>
                   <label className="switch-field"><span><strong>{t('增强 Mermaid 主题')}</strong><small>{t('按当前 Markdown 主题使用专属图表配色；关闭后恢复 Mermaid 原生主题。')}</small></span><input type="checkbox" checked={settings.mermaidEnhancedTheme} onChange={(event) => updateSettings('mermaidEnhancedTheme', event.target.checked)} /></label>
                   <label className="switch-field"><span><strong>{t('纵向 Timeline 美化')}</strong><small>{t('将 Timeline 渲染为适合长文本和移动端的纵向节点卡片；关闭后使用原生布局。')}</small></span><input type="checkbox" checked={settings.mermaidVerticalTimeline} onChange={(event) => updateSettings('mermaidVerticalTimeline', event.target.checked)} /></label>
-                  <label className={`field ${settings.mermaidVerticalTimeline ? '' : 'code-controlled'}`}><span>{t('Timeline 横向宽度')} <b>{settings.mermaidTimelineWidth}px</b></span><input type="range" min={MERMAID_TIMELINE_WIDTH_MIN} max={MERMAID_TIMELINE_WIDTH_MAX} step={MERMAID_TIMELINE_WIDTH_STEP} value={settings.mermaidTimelineWidth} disabled={!settings.mermaidVerticalTimeline} onChange={(event) => updateSettings('mermaidTimelineWidth', normalizeMermaidTimelineWidth(Number(event.target.value)))} /><small>{t('调整纵向 Timeline 的卡片画布宽度，预览会自动缩放以适应可用空间。')}</small></label>
+                  <label className={`field ${settings.mermaidVerticalTimeline ? '' : 'code-controlled'}`}><span>{t('Timeline 横向宽度')} <b>{settings.mermaidTimelineWidth}px</b></span><input type="range" min={MERMAID_TIMELINE_WIDTH_MIN} max={MERMAID_TIMELINE_WIDTH_MAX} step={MERMAID_TIMELINE_WIDTH_STEP} value={settings.mermaidTimelineWidth} disabled={!settings.mermaidVerticalTimeline} onChange={(event) => updateSettings('mermaidTimelineWidth', normalizeMermaidTimelineWidth(Number(event.target.value)))} /><small>{t('调整纵向 Timeline 的卡片画布宽度，默认 480px；预览会自动缩放以适应可用空间。')}</small></label>
                   <div className="font-samples"><small>{t('Mermaid 预览字体')}</small><span style={{ fontFamily: previewFonts[settings.previewFont].family, fontSize: `${settings.previewFontSize}px`, fontWeight: settings.previewWeight }}>Mermaid Preview 0123</span></div>
                   <label className="field"><span>{t('字体')}</span><select value={settings.previewFont} onChange={(event) => updateSettings('previewFont', event.target.value as PreviewFont)}>{Object.entries(previewFonts).map(([value, font]) => <option key={value} value={value}>{font.label}</option>)}</select></label>
                   <label className="field"><span>{t('字号')} <b>{settings.previewFontSize}px</b></span><input type="range" min="12" max="28" value={settings.previewFontSize} onChange={(event) => updateSettings('previewFontSize', Number(event.target.value))} /></label>
@@ -5698,7 +5699,7 @@ ${documentRenderConfig.style}
                   <label className="switch-field experimental-setting"><span><strong>{t('Mermaid 代码块预览')} <b>{t('实验性')}</b></strong><small>{t('将 Markdown 中的 mermaid 代码块显示为 SVG 缩略图，可全屏查看；不会改变 Markmap 导出内容。')}</small></span><input type="checkbox" checked={settings.previewMermaid} onChange={(event) => updateSettings('previewMermaid', event.target.checked)} /></label>
                   <label className="switch-field"><span><strong>{t('增强 Mermaid 主题')}</strong><small>{t('按当前 Markdown 主题使用专属图表配色；关闭后恢复 Mermaid 原生主题。')}</small></span><input type="checkbox" checked={settings.mermaidEnhancedTheme} onChange={(event) => updateSettings('mermaidEnhancedTheme', event.target.checked)} /></label>
                   <label className="switch-field"><span><strong>{t('纵向 Timeline 美化')}</strong><small>{t('将 Timeline 渲染为适合长文本和移动端的纵向节点卡片；关闭后使用原生布局。')}</small></span><input type="checkbox" checked={settings.mermaidVerticalTimeline} onChange={(event) => updateSettings('mermaidVerticalTimeline', event.target.checked)} /></label>
-                  <label className={`field ${settings.mermaidVerticalTimeline ? '' : 'code-controlled'}`}><span>{t('Timeline 横向宽度')} <b>{settings.mermaidTimelineWidth}px</b></span><input type="range" min={MERMAID_TIMELINE_WIDTH_MIN} max={MERMAID_TIMELINE_WIDTH_MAX} step={MERMAID_TIMELINE_WIDTH_STEP} value={settings.mermaidTimelineWidth} disabled={!settings.mermaidVerticalTimeline} onChange={(event) => updateSettings('mermaidTimelineWidth', normalizeMermaidTimelineWidth(Number(event.target.value)))} /><small>{t('调整纵向 Timeline 的卡片画布宽度，预览会自动缩放以适应可用空间。')}</small></label>
+                  <label className={`field ${settings.mermaidVerticalTimeline ? '' : 'code-controlled'}`}><span>{t('Timeline 横向宽度')} <b>{settings.mermaidTimelineWidth}px</b></span><input type="range" min={MERMAID_TIMELINE_WIDTH_MIN} max={MERMAID_TIMELINE_WIDTH_MAX} step={MERMAID_TIMELINE_WIDTH_STEP} value={settings.mermaidTimelineWidth} disabled={!settings.mermaidVerticalTimeline} onChange={(event) => updateSettings('mermaidTimelineWidth', normalizeMermaidTimelineWidth(Number(event.target.value)))} /><small>{t('调整纵向 Timeline 的卡片画布宽度，默认 480px；预览会自动缩放以适应可用空间。')}</small></label>
                 </>}
               </div>}
               {preferenceSection === 'appearance' && <div className="settings-body preferences-section-body">

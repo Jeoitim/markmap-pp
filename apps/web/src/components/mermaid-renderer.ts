@@ -1,5 +1,5 @@
 import type { MarkdownThemeKey } from './markdown-theme'
-import { createEnhancedMermaidConfig, isTimelineDiagram, renderVerticalTimelineSvg } from './mermaid-enhanced-theme'
+import { createEnhancedMermaidConfig, DEFAULT_MERMAID_TIMELINE_WIDTH, isTimelineDiagram, postprocessEnhancedTimelineSvg, prepareEnhancedTimelineSource, renderVerticalTimelineSvg } from './mermaid-enhanced-theme'
 
 export type MermaidTheme = 'dark' | 'default'
 
@@ -105,7 +105,7 @@ export async function renderMermaidSvg(chart: string, id: string, theme: Mermaid
       enhancedTheme: options.enhancedTheme,
       dark: theme === 'dark',
       backgroundColor: options.backgroundColor,
-      width: options.timelineWidth || options.width,
+      width: options.timelineWidth ?? DEFAULT_MERMAID_TIMELINE_WIDTH,
       fontFamily: options.fontFamily,
       fontSize: options.fontSize,
       fontWeight: options.fontWeight,
@@ -115,6 +115,9 @@ export async function renderMermaidSvg(chart: string, id: string, theme: Mermaid
     const config = options.enhancedTheme && options.themeKey
       ? createEnhancedMermaidConfig(options.themeKey, options)
       : { startOnLoad: false, securityLevel: 'strict' as const, htmlLabels: false, theme }
+    const renderChart = options.enhancedTheme && options.themeKey && isTimelineDiagram(chart)
+      ? prepareEnhancedTimelineSource(chart, options)
+      : chart
     mermaid.initialize(config)
     const renderOnce = async () => {
       const renderId = `${id}-${++mermaidRenderSequence}`
@@ -123,7 +126,8 @@ export async function renderMermaidSvg(chart: string, id: string, theme: Mermaid
         document.querySelectorAll(`[id^="d${renderId}"]`).forEach((element) => element.remove())
       }
       try {
-        const rendered = await mermaid.render(renderId, chart)
+        const rendered = await mermaid.render(renderId, renderChart)
+        if (options.enhancedTheme && options.themeKey && isTimelineDiagram(chart)) return postprocessEnhancedTimelineSvg(rendered.svg, options.themeKey, options.backgroundColor)
         return theme === 'dark' && !options.enhancedTheme ? adaptDarkMermaidSvg(rendered.svg) : rendered.svg
       } finally {
         cleanup()

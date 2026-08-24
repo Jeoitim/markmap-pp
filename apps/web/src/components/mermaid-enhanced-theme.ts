@@ -9,6 +9,8 @@ interface MermaidThemePalette {
   dark: boolean
 }
 
+export const DEFAULT_MERMAID_TIMELINE_WIDTH = 480
+
 export interface VerticalTimelineOptions {
   themeKey: MarkdownThemeKey
   enhancedTheme?: boolean
@@ -55,6 +57,25 @@ function mixHex(from: string, to: string, amount: number) {
   return `#${first.map((channel, index) => Math.round(channel + (second[index] - channel) * amount).toString(16).padStart(2, '0')).join('')}`
 }
 
+function relativeLuminance(color: string) {
+  const channels = hexChannels(color).map((channel) => {
+    const value = channel / 255
+    return value <= .04045 ? value / 12.92 : ((value + .055) / 1.055) ** 2.4
+  })
+  return channels[0] * .2126 + channels[1] * .7152 + channels[2] * .0722
+}
+
+function contrastRatio(first: string, second: string) {
+  const values = [relativeLuminance(first), relativeLuminance(second)].sort((a, b) => b - a)
+  return (values[0] + .05) / (values[1] + .05)
+}
+
+function readableAccentLabel(accent: string, palette: MermaidThemePalette) {
+  const light = palette.dark ? palette.foreground : '#ffffff'
+  const dark = palette.dark ? palette.background : '#172033'
+  return contrastRatio(accent, light) >= contrastRatio(accent, dark) ? light : dark
+}
+
 function resolvedPalette(themeKey: MarkdownThemeKey, backgroundColor?: string) {
   const base = mermaidThemePalettes[themeKey]
   const background = backgroundColor && /^#[\da-f]{6}$/i.test(backgroundColor) ? backgroundColor : base.background
@@ -73,6 +94,44 @@ function resolvedTimelinePalette(options: VerticalTimelineOptions) {
     fills: base.accents.map((accent) => mixHex(background, accent, base.dark ? .2 : .12)),
     labels: base.accents.map((accent) => mixHex(base.foreground, accent, base.dark ? .48 : .58)),
   }
+}
+
+type ResolvedPalette = ReturnType<typeof resolvedPalette>
+
+function createEnhancedThemeCss(palette: ResolvedPalette) {
+  const connector = mixHex(palette.surface, palette.muted, .62)
+  const sectionRules = palette.fills.map((background, index) => `
+.section-${index} .node-bkg, .section-${index + 6} .node-bkg {
+  fill: ${background} !important;
+  stroke: ${palette.accents[index]} !important;
+  stroke-width: 1.5px !important;
+}
+.section-${index} .nodeLabel, .section-${index + 6} .nodeLabel,
+.section-${index} text, .section-${index + 6} text {
+  color: ${palette.labels[index]} !important;
+  fill: ${palette.labels[index]} !important;
+  font-weight: 600 !important;
+}`).join('')
+  return `
+.mindmap-edges .edge, .edge.section-edge- {
+  stroke: ${connector} !important;
+  stroke-width: 1.5px !important;
+  stroke-dasharray: none !important;
+  stroke-linecap: round !important;
+}
+.node-line- { stroke: transparent !important; }
+.section-root .node-bkg {
+  fill: ${palette.fills[0]} !important;
+  stroke: ${palette.accents[0]} !important;
+  stroke-width: 1.8px !important;
+}
+.section-root .nodeLabel, .section-root text {
+  color: ${palette.labels[0]} !important;
+  fill: ${palette.labels[0]} !important;
+  font-weight: 700 !important;
+}
+${sectionRules}
+`
 }
 
 export function createEnhancedMermaidConfig(themeKey: MarkdownThemeKey, options: { backgroundColor?: string; fontFamily?: string; fontSize?: number } = {}) {
@@ -101,6 +160,10 @@ export function createEnhancedMermaidConfig(themeKey: MarkdownThemeKey, options:
     doneTaskBkgColor: greenFill, doneTaskBorderColor: green,
     critBkgColor: redFill, critBorderColor: red, gridColor: mixHex(palette.surface, palette.muted, .42), todayLineColor: red,
     git0: blue, git1: green, git2: amber, git3: red, git4: violet, git5: cyan, git6: blue, git7: green,
+    gitBranchLabel0: readableAccentLabel(blue, palette), gitBranchLabel1: readableAccentLabel(green, palette),
+    gitBranchLabel2: readableAccentLabel(amber, palette), gitBranchLabel3: readableAccentLabel(red, palette),
+    gitBranchLabel4: readableAccentLabel(violet, palette), gitBranchLabel5: readableAccentLabel(cyan, palette),
+    gitBranchLabel6: readableAccentLabel(blue, palette), gitBranchLabel7: readableAccentLabel(green, palette),
     commitLabelColor: palette.foreground, commitLabelBackground: palette.surface,
     tagLabelColor: blueText, tagLabelBackground: blueFill, tagLabelBorder: blue,
     pie1: blue, pie2: green, pie3: amber, pie4: red, pie5: violet, pie6: cyan, pie7: blueText, pie8: violetText,
@@ -127,6 +190,7 @@ export function createEnhancedMermaidConfig(themeKey: MarkdownThemeKey, options:
     htmlLabels: false,
     theme: 'base' as const,
     themeVariables,
+    themeCSS: createEnhancedThemeCss(palette),
     flowchart: { padding: 22, nodeSpacing: 45, rankSpacing: 55, curve: 'basis' as const, htmlLabels: false },
     sequence: { mirrorActors: false, messageAlign: 'center' as const },
     gantt: { titleTopMargin: 25, barHeight: 24, barGap: 6 },
@@ -141,6 +205,38 @@ export function isTimelineDiagram(source: string) {
     if (!line || line.startsWith('%%') || line.startsWith('#')) return false
     return /^timeline(?:\s+TD)?(?:\s|$)/i.test(line)
   })
+}
+
+export function prepareEnhancedTimelineSource(source: string, options: { width?: number; fontFamily?: string; fontSize?: number; fontWeight?: number } = {}) {
+  if (!isTimelineDiagram(source)) return source
+  const family = options.fontFamily || '"PingFang SC", "Microsoft YaHei", sans-serif'
+  const baseSize = Math.max(12, Math.min(28, options.fontSize || 16))
+  const bodyWeight = Math.max(300, Math.min(700, options.fontWeight || 400))
+  const strongWeight = Math.max(600, Math.min(800, bodyWeight + 250))
+  const parsed = parseTimeline(source)
+  const eventCount = Math.max(1, parsed.sections.reduce((sum, section) => sum + section.events.length, 0))
+  const laneWidth = Math.max(112, Math.min(190, (Math.max(options.width || DEFAULT_MERMAID_TIMELINE_WIDTH, DEFAULT_MERMAID_TIMELINE_WIDTH) - 80) / eventCount))
+  let sectionIndex = -1
+  return source.split(/\r?\n/).map((rawLine) => {
+    const line = rawLine.trim()
+    if (/^timeline\s+TD$/i.test(line)) return rawLine.replace(/timeline\s+TD/i, 'timeline')
+    if (/^section\s+/i.test(line)) {
+      sectionIndex += 1
+      const section = parsed.sections[sectionIndex]
+      const maxWidth = Math.max(laneWidth - 18, laneWidth * Math.max(1, section?.events.length || 1) - 18)
+      const value = line.replace(/^section\s+/i, '')
+      return rawLine.replace(value, wrapText(value, maxWidth, family, baseSize, strongWeight).join('<br>'))
+    }
+    if (!line || /^timeline\b/i.test(line) || /^title\s+/i.test(line) || line.startsWith('%%') || line.startsWith('#')) return rawLine
+    const colon = rawLine.indexOf(':')
+    if (colon < 0) return rawLine
+    const left = rawLine.slice(0, colon)
+    const right = rawLine.slice(colon + 1).replace(/:/g, '：')
+    const indent = left.match(/^\s*/)?.[0] || ''
+    const wrappedLeft = wrapText(left.trim(), laneWidth - 20, family, baseSize, strongWeight).join('<br>')
+    const wrappedRight = wrapText(right.trim(), laneWidth - 20, family, baseSize, bodyWeight).join('<br>')
+    return `${indent}${wrappedLeft} : ${wrappedRight}`
+  }).join('\n')
 }
 
 interface TimelineEvent { title: string; description: string }
@@ -222,7 +318,7 @@ function appendText(svg: SVGSVGElement, options: { x: number; y: number; lines: 
 export function renderVerticalTimelineSvg(source: string, options: VerticalTimelineOptions) {
   const palette = resolvedTimelinePalette(options)
   const parsed = parseTimeline(source)
-  const width = Math.max(340, Math.min(900, Math.floor(options.width || 640)))
+  const width = Math.max(340, Math.min(900, Math.floor(options.width || DEFAULT_MERMAID_TIMELINE_WIDTH)))
   const family = options.fontFamily || '"PingFang SC", "Microsoft YaHei", sans-serif'
   const baseSize = Math.max(12, Math.min(28, options.fontSize || 16))
   const bodyWeight = Math.max(300, Math.min(700, options.fontWeight || 400))
@@ -291,4 +387,58 @@ export function renderVerticalTimelineSvg(source: string, options: VerticalTimel
   svg.setAttribute('viewBox', `0 0 ${width} ${height}`)
   svg.setAttribute('height', String(height))
   return new XMLSerializer().serializeToString(svg)
+}
+
+function normalizedCssColor(value: string) {
+  return value.replace(/\s+/g, '').toUpperCase()
+}
+
+export function postprocessEnhancedTimelineSvg(svgMarkup: string, themeKey: MarkdownThemeKey, backgroundColor?: string) {
+  if (typeof document === 'undefined' || !document.body) return svgMarkup
+  const palette = resolvedPalette(themeKey, backgroundColor)
+  const host = document.createElement('div')
+  host.style.cssText = 'position:fixed;left:-100000px;top:0;visibility:hidden;pointer-events:none'
+  host.innerHTML = svgMarkup
+  document.body.appendChild(host)
+  try {
+    const svg = host.querySelector('svg')
+    if (!(svg instanceof SVGSVGElement)) return svgMarkup
+    const borderMap = new Map<string, string>()
+    palette.fills.forEach((fill, index) => {
+      borderMap.set(normalizedCssColor(fill), palette.accents[index])
+      const [red, green, blue] = hexChannels(fill)
+      borderMap.set(`RGB(${red},${green},${blue})`, palette.accents[index])
+    })
+    svg.querySelectorAll('line').forEach((line) => {
+      const className = line.getAttribute('class') || ''
+      if (/(^|\s)node-line/.test(className)) line.remove()
+      else if (line.hasAttribute('marker-end') || line.hasAttribute('marker-start') || /lineWrapper/.test(line.parentElement?.getAttribute('class') || '')) {
+        line.setAttribute('stroke', mixHex(palette.surface, palette.muted, .62))
+        line.setAttribute('stroke-dasharray', '4 4')
+      }
+    })
+    svg.querySelectorAll('path').forEach((path) => {
+      const style = window.getComputedStyle(path)
+      if (!style.fill || style.fill === 'none' || style.fill === 'rgba(0, 0, 0, 0)') return
+      let box: DOMRect
+      try { box = path.getBBox() } catch { return }
+      if (box.width < 10 || box.height < 10) return
+      const border = borderMap.get(normalizedCssColor(style.fill))
+      if (!border) return
+      const rect = svgNode('rect', { x: box.x, y: box.y, width: box.width, height: box.height, rx: 10, ry: 10, fill: style.fill, stroke: border, 'stroke-width': 1.5 })
+      if (style.fillOpacity !== '1') rect.setAttribute('fill-opacity', style.fillOpacity)
+      path.replaceWith(rect)
+    })
+    svg.querySelectorAll('rect').forEach((rect) => {
+      const height = Number.parseFloat(rect.getAttribute('height') || '0')
+      if (height < 10) return
+      const radius = Math.max(4, Math.min(10, height / 2 - 4))
+      rect.setAttribute('rx', String(radius))
+      rect.setAttribute('ry', String(radius))
+    })
+    svg.dataset.mermaidTimeline = 'enhanced-horizontal'
+    return new XMLSerializer().serializeToString(svg)
+  } finally {
+    host.remove()
+  }
 }
