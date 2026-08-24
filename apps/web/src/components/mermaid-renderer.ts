@@ -12,6 +12,7 @@ export interface MermaidRenderOptions {
   fontFamily?: string
   fontSize?: number
   fontWeight?: number
+  timelineWidth?: number
 }
 
 let mermaidModule: Promise<typeof import('mermaid')> | null = null
@@ -104,7 +105,7 @@ export async function renderMermaidSvg(chart: string, id: string, theme: Mermaid
       enhancedTheme: options.enhancedTheme,
       dark: theme === 'dark',
       backgroundColor: options.backgroundColor,
-      width: options.width,
+      width: options.timelineWidth || options.width,
       fontFamily: options.fontFamily,
       fontSize: options.fontSize,
       fontWeight: options.fontWeight,

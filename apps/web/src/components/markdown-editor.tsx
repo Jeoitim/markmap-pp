@@ -12,6 +12,7 @@ import { inspectMermaid } from './mermaid-lint'
 import { findMarkdownLinkAt, type ParsedMarkdownLink } from './repository-links'
 import type { Locale } from '../i18n'
 import { markdownThemePalette, type MarkdownThemeKey } from './markdown-theme'
+import { mermaidLanguage } from './mermaid-language'
 
 export type { MarkdownThemeKey } from './markdown-theme'
 
@@ -41,9 +42,12 @@ function editorTheme(dark: boolean, fontSize: number, fontFamily: string, fontWe
     syntaxHighlighting(HighlightStyle.define([
       { tag: [tags.heading1, tags.heading2, tags.heading3, tags.heading4, tags.heading5, tags.heading6], color: colors.heading, fontWeight: '700' },
       { tag: [tags.strong, tags.keyword], color: colors.keyword, fontWeight: '700' },
+      { tag: [tags.typeName, tags.className, tags.tagName], color: colors.heading, fontWeight: '650' },
       { tag: tags.emphasis, color: colors.keyword, fontStyle: 'italic' },
       { tag: [tags.link, tags.url], color: colors.link, textDecoration: 'underline' },
-      { tag: [tags.monospace, tags.string], color: colors.code },
+      { tag: [tags.monospace, tags.string, tags.number, tags.bool, tags.null], color: colors.code },
+      { tag: tags.operator, color: colors.link, fontWeight: '600' },
+      { tag: tags.comment, color: colors.quote, fontStyle: 'italic' },
       { tag: [tags.quote, tags.meta], color: colors.quote },
       { tag: tags.strikethrough, textDecoration: 'line-through' },
     ])),
@@ -100,10 +104,11 @@ const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorProps>(fun
   const nativeContextMenuOnceRef = useRef(false)
   const nativeSelectionModeRef = useRef(nativeSelectionMode)
   const themeCompartment = useRef(new Compartment())
+  const languageCompartment = useRef(new Compartment())
   const externalUpdate = useRef(false)
   const localeRef = useRef(locale)
   const modeRef = useRef(mode)
-  const initialConfigRef = useRef({ value, dark, fontSize, fontFamily, fontWeight, spellCheck, spellCheckLanguage, userDictionary, theme })
+  const initialConfigRef = useRef({ value, dark, fontSize, fontFamily, fontWeight, spellCheck, spellCheckLanguage, userDictionary, theme, mode })
 
   useEffect(() => { onChangeRef.current = onChange }, [onChange])
   useEffect(() => { onSelectionContextMenuRef.current = onSelectionContextMenu }, [onSelectionContextMenu])
@@ -111,7 +116,13 @@ const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorProps>(fun
   useEffect(() => { onOpenLinkRef.current = onOpenLink }, [onOpenLink])
   useEffect(() => { nativeSelectionModeRef.current = nativeSelectionMode }, [nativeSelectionMode])
   useEffect(() => { localeRef.current = locale }, [locale])
-  useEffect(() => { modeRef.current = mode; if (viewRef.current) forceLinting(viewRef.current) }, [mode])
+  useEffect(() => {
+    modeRef.current = mode
+    const view = viewRef.current
+    if (!view) return
+    view.dispatch({ effects: languageCompartment.current.reconfigure(mode === 'mermaid' ? mermaidLanguage : markdown()) })
+    forceLinting(view)
+  }, [mode])
 
   useImperativeHandle(ref, () => ({
     allowNativeContextMenuOnce: () => { nativeContextMenuOnceRef.current = true },
@@ -192,7 +203,7 @@ const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorProps>(fun
       parent: hostRef.current,
       extensions: [
         basicSetup,
-        markdown(),
+        languageCompartment.current.of(initialConfigRef.current.mode === 'mermaid' ? mermaidLanguage : markdown()),
         lintGutter(),
         linter((editor) => modeRef.current === 'mermaid' ? inspectMermaid(editor.state.doc.toString(), localeRef.current) : inspectMarkdown(editor.state.doc.toString(), localeRef.current), { delay: 250 }),
         EditorView.lineWrapping,

@@ -102,6 +102,8 @@ const translations: Record<string, string> = {
   '按当前 Markdown 主题使用专属图表配色；关闭后恢复 Mermaid 原生主题。': 'Use diagram colors designed for the current Markdown theme; turn this off to restore Mermaid\'s native theme.',
   '纵向 Timeline 美化': 'Enhanced vertical Timeline',
   '将 Timeline 渲染为适合长文本和移动端的纵向节点卡片；关闭后使用原生布局。': 'Render Timeline as vertical node cards for long text and mobile screens; turn this off to use the native layout.',
+  'Timeline 横向宽度': 'Timeline width',
+  '调整纵向 Timeline 的卡片画布宽度，预览会自动缩放以适应可用空间。': 'Adjust the vertical Timeline card canvas width; the preview scales automatically to fit the available space.',
   '画布与背景': 'Canvas and background',
   '控制预览画布的底色和辅助网格。': 'Control the preview canvas color and helper grid.',
   '思维导图显示': 'Mind map display',

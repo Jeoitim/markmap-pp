@@ -383,6 +383,7 @@ interface AppSettings {
   previewMermaid: boolean
   mermaidEnhancedTheme: boolean
   mermaidVerticalTimeline: boolean
+  mermaidTimelineWidth: number
   themeMode: ThemeMode
   lightThemePreset: LightThemePreset
   darkThemePreset: DarkThemePreset
@@ -420,6 +421,7 @@ const defaultSettings: AppSettings = {
   previewMermaid: false,
   mermaidEnhancedTheme: true,
   mermaidVerticalTimeline: true,
+  mermaidTimelineWidth: 480,
   themeMode: 'system',
   lightThemePreset: 'catppuccin-latte',
   darkThemePreset: 'catppuccin-mocha',
@@ -443,11 +445,20 @@ const defaultSettings: AppSettings = {
 const AUTO_SAVE_DELAY_MIN = 100
 const AUTO_SAVE_DELAY_MAX = 3000
 const AUTO_SAVE_DELAY_STEP = 50
+const MERMAID_TIMELINE_WIDTH_MIN = 320
+const MERMAID_TIMELINE_WIDTH_MAX = 960
+const MERMAID_TIMELINE_WIDTH_STEP = 20
 
 function normalizeAutoSaveDelay(value: unknown) {
   if (typeof value !== 'number' || !Number.isFinite(value)) return defaultSettings.autoSaveDelay
   const stepped = Math.round(value / AUTO_SAVE_DELAY_STEP) * AUTO_SAVE_DELAY_STEP
   return Math.min(AUTO_SAVE_DELAY_MAX, Math.max(AUTO_SAVE_DELAY_MIN, stepped))
+}
+
+function normalizeMermaidTimelineWidth(value: unknown) {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return defaultSettings.mermaidTimelineWidth
+  const stepped = Math.round(value / MERMAID_TIMELINE_WIDTH_STEP) * MERMAID_TIMELINE_WIDTH_STEP
+  return Math.min(MERMAID_TIMELINE_WIDTH_MAX, Math.max(MERMAID_TIMELINE_WIDTH_MIN, stepped))
 }
 
 function normalizeUserDictionary(value: unknown): string[] | null {
@@ -1336,6 +1347,7 @@ function loadSettings(): AppSettings {
       previewFont,
       mermaidEnhancedTheme: typeof stored.mermaidEnhancedTheme === 'boolean' ? stored.mermaidEnhancedTheme : defaultSettings.mermaidEnhancedTheme,
       mermaidVerticalTimeline: typeof stored.mermaidVerticalTimeline === 'boolean' ? stored.mermaidVerticalTimeline : defaultSettings.mermaidVerticalTimeline,
+      mermaidTimelineWidth: normalizeMermaidTimelineWidth(stored.mermaidTimelineWidth),
       spellCheckLanguage,
       userDictionary,
       themeMode,
@@ -1610,6 +1622,7 @@ export default function MarkmapHooks() {
   const [exportError, setExportError] = useState('')
   const [showDiagnostics, setShowDiagnostics] = useState(false)
   const [mermaidDiagnostics, setMermaidDiagnostics] = useState<Diagnostic[]>([])
+  const mermaidDiagnosticsRevisionRef = useRef(0)
   const [githubConfig, setGithubConfig] = useState<GitHubConfig | null>(loadGitHubConfig)
   const [githubProfiles, setGithubProfiles] = useState<GitHubRepositoryProfile[]>([])
   const [addingRemoteRepository, setAddingRemoteRepository] = useState(false)
@@ -1845,15 +1858,15 @@ export default function MarkmapHooks() {
   }, [localGitState.activeId, repositorySource])
 
   useEffect(() => {
-    let disposed = false
+    const revision = ++mermaidDiagnosticsRevisionRef.current
     if (documentMode !== 'mermaid') {
       setMermaidDiagnostics([])
-      return () => { disposed = true }
+      return
     }
+    setMermaidDiagnostics([])
     void inspectMermaid(markdown, locale).then((next) => {
-      if (!disposed) setMermaidDiagnostics(next)
+      if (mermaidDiagnosticsRevisionRef.current === revision) setMermaidDiagnostics(next)
     })
-    return () => { disposed = true }
   }, [documentMode, markdown, locale])
 
   const diagnostics = useMemo(() => documentMode === 'markdown' ? inspectMarkdown(markdown, locale) : mermaidDiagnostics, [documentMode, locale, markdown, mermaidDiagnostics])
@@ -1918,7 +1931,8 @@ export default function MarkmapHooks() {
     fontFamily: selectedFontFamily,
     fontSize: settings.previewFontSize,
     fontWeight: settings.previewWeight,
-  }), [activeThemePreset, previewBackgroundColor, selectedFontFamily, settings.mermaidEnhancedTheme, settings.mermaidVerticalTimeline, settings.previewFontSize, settings.previewWeight])
+    timelineWidth: settings.mermaidTimelineWidth,
+  }), [activeThemePreset, previewBackgroundColor, selectedFontFamily, settings.mermaidEnhancedTheme, settings.mermaidTimelineWidth, settings.mermaidVerticalTimeline, settings.previewFontSize, settings.previewWeight])
   const documentOwnsBranchColors = Array.isArray(documentRenderConfig.jsonOptions.color) && documentRenderConfig.jsonOptions.color.length > 0
   const previewBackgroundRef = useRef(previewBackgroundColor)
   previewBackgroundRef.current = previewBackgroundColor
@@ -1999,7 +2013,7 @@ export default function MarkmapHooks() {
   const resetPreferenceSection = (section: PreferenceSection) => {
     setSettings((current) => {
       if (section === 'editor') return { ...current, editorFontSize: defaultSettings.editorFontSize, editorFont: defaultSettings.editorFont, editorWeight: defaultSettings.editorWeight, editorHighlightTheme: defaultSettings.editorHighlightTheme }
-      if (section === 'preview') return { ...current, previewNodeNavigation: defaultSettings.previewNodeNavigation, previewFontSize: defaultSettings.previewFontSize, previewFont: defaultSettings.previewFont, previewWeight: defaultSettings.previewWeight, colorFreezeLevel: defaultSettings.colorFreezeLevel, showGrid: defaultSettings.showGrid, previewMermaid: defaultSettings.previewMermaid, mermaidEnhancedTheme: defaultSettings.mermaidEnhancedTheme, mermaidVerticalTimeline: defaultSettings.mermaidVerticalTimeline }
+      if (section === 'preview') return { ...current, previewNodeNavigation: defaultSettings.previewNodeNavigation, previewFontSize: defaultSettings.previewFontSize, previewFont: defaultSettings.previewFont, previewWeight: defaultSettings.previewWeight, colorFreezeLevel: defaultSettings.colorFreezeLevel, showGrid: defaultSettings.showGrid, previewMermaid: defaultSettings.previewMermaid, mermaidEnhancedTheme: defaultSettings.mermaidEnhancedTheme, mermaidVerticalTimeline: defaultSettings.mermaidVerticalTimeline, mermaidTimelineWidth: defaultSettings.mermaidTimelineWidth }
       if (section === 'appearance') {
         const nextDark = resolveThemeDark(defaultSettings.themeMode)
         return { ...current, themeMode: defaultSettings.themeMode, lightThemePreset: defaultSettings.lightThemePreset, darkThemePreset: defaultSettings.darkThemePreset, lightThemeBackgroundOverride: defaultSettings.lightThemeBackgroundOverride, darkThemeBackgroundOverride: defaultSettings.darkThemeBackgroundOverride, lightThemeBackground: defaultSettings.lightThemeBackground, darkThemeBackground: defaultSettings.darkThemeBackground, previewBackgroundColor: nextDark ? defaultSettings.darkThemeBackground : defaultSettings.lightThemeBackground }
@@ -2274,6 +2288,8 @@ export default function MarkmapHooks() {
     const nextTabs = documentTabsRef.current.map((tab) => tab.id === activeTabId ? { ...tab, mode, name: nextName, editorMode: mode === 'mermaid' ? 'source' : tab.editorMode } : tab)
     documentTabsRef.current = nextTabs
     setDocumentTabs(nextTabs)
+    mermaidDiagnosticsRevisionRef.current += 1
+    setMermaidDiagnostics([])
     setDocumentMode(mode)
     if (mode === 'mermaid') setDocumentEditorMode('source')
     if (nextName !== fileName) setFileName(nextName)
@@ -5100,6 +5116,7 @@ ${documentRenderConfig.style}
             fontFamily: previewFonts[settings.previewFont].family,
             fontSize: settings.previewFontSize,
             fontWeight: settings.previewWeight,
+            timelineWidth: settings.mermaidTimelineWidth,
           })
           const { source, width, height } = createStandaloneMermaidExportSvg(rendered, exportBackgroundColor, exportDarkMode, exportFormat === 'png' && exportTransparentBackground, exportFormat === 'pdf' ? 1 : exportScale)
           if (exportFormat === 'svg') await saveBlob(new Blob([source], { type: 'image/svg+xml;charset=utf-8' }), `${baseName}.svg`)
@@ -5653,6 +5670,7 @@ ${documentRenderConfig.style}
                   <div className="preferences-section-heading"><strong>{t('Mermaid 图表显示')}</strong><small>{t('调整独立 Mermaid 图表的文字和画布。')}</small></div>
                   <label className="switch-field"><span><strong>{t('增强 Mermaid 主题')}</strong><small>{t('按当前 Markdown 主题使用专属图表配色；关闭后恢复 Mermaid 原生主题。')}</small></span><input type="checkbox" checked={settings.mermaidEnhancedTheme} onChange={(event) => updateSettings('mermaidEnhancedTheme', event.target.checked)} /></label>
                   <label className="switch-field"><span><strong>{t('纵向 Timeline 美化')}</strong><small>{t('将 Timeline 渲染为适合长文本和移动端的纵向节点卡片；关闭后使用原生布局。')}</small></span><input type="checkbox" checked={settings.mermaidVerticalTimeline} onChange={(event) => updateSettings('mermaidVerticalTimeline', event.target.checked)} /></label>
+                  <label className={`field ${settings.mermaidVerticalTimeline ? '' : 'code-controlled'}`}><span>{t('Timeline 横向宽度')} <b>{settings.mermaidTimelineWidth}px</b></span><input type="range" min={MERMAID_TIMELINE_WIDTH_MIN} max={MERMAID_TIMELINE_WIDTH_MAX} step={MERMAID_TIMELINE_WIDTH_STEP} value={settings.mermaidTimelineWidth} disabled={!settings.mermaidVerticalTimeline} onChange={(event) => updateSettings('mermaidTimelineWidth', normalizeMermaidTimelineWidth(Number(event.target.value)))} /><small>{t('调整纵向 Timeline 的卡片画布宽度，预览会自动缩放以适应可用空间。')}</small></label>
                   <div className="font-samples"><small>{t('Mermaid 预览字体')}</small><span style={{ fontFamily: previewFonts[settings.previewFont].family, fontSize: `${settings.previewFontSize}px`, fontWeight: settings.previewWeight }}>Mermaid Preview 0123</span></div>
                   <label className="field"><span>{t('字体')}</span><select value={settings.previewFont} onChange={(event) => updateSettings('previewFont', event.target.value as PreviewFont)}>{Object.entries(previewFonts).map(([value, font]) => <option key={value} value={value}>{font.label}</option>)}</select></label>
                   <label className="field"><span>{t('字号')} <b>{settings.previewFontSize}px</b></span><input type="range" min="12" max="28" value={settings.previewFontSize} onChange={(event) => updateSettings('previewFontSize', Number(event.target.value))} /></label>
@@ -5680,6 +5698,7 @@ ${documentRenderConfig.style}
                   <label className="switch-field experimental-setting"><span><strong>{t('Mermaid 代码块预览')} <b>{t('实验性')}</b></strong><small>{t('将 Markdown 中的 mermaid 代码块显示为 SVG 缩略图，可全屏查看；不会改变 Markmap 导出内容。')}</small></span><input type="checkbox" checked={settings.previewMermaid} onChange={(event) => updateSettings('previewMermaid', event.target.checked)} /></label>
                   <label className="switch-field"><span><strong>{t('增强 Mermaid 主题')}</strong><small>{t('按当前 Markdown 主题使用专属图表配色；关闭后恢复 Mermaid 原生主题。')}</small></span><input type="checkbox" checked={settings.mermaidEnhancedTheme} onChange={(event) => updateSettings('mermaidEnhancedTheme', event.target.checked)} /></label>
                   <label className="switch-field"><span><strong>{t('纵向 Timeline 美化')}</strong><small>{t('将 Timeline 渲染为适合长文本和移动端的纵向节点卡片；关闭后使用原生布局。')}</small></span><input type="checkbox" checked={settings.mermaidVerticalTimeline} onChange={(event) => updateSettings('mermaidVerticalTimeline', event.target.checked)} /></label>
+                  <label className={`field ${settings.mermaidVerticalTimeline ? '' : 'code-controlled'}`}><span>{t('Timeline 横向宽度')} <b>{settings.mermaidTimelineWidth}px</b></span><input type="range" min={MERMAID_TIMELINE_WIDTH_MIN} max={MERMAID_TIMELINE_WIDTH_MAX} step={MERMAID_TIMELINE_WIDTH_STEP} value={settings.mermaidTimelineWidth} disabled={!settings.mermaidVerticalTimeline} onChange={(event) => updateSettings('mermaidTimelineWidth', normalizeMermaidTimelineWidth(Number(event.target.value)))} /><small>{t('调整纵向 Timeline 的卡片画布宽度，预览会自动缩放以适应可用空间。')}</small></label>
                 </>}
               </div>}
               {preferenceSection === 'appearance' && <div className="settings-body preferences-section-body">
