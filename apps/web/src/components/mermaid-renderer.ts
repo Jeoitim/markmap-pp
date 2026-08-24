@@ -1,4 +1,18 @@
+import type { MarkdownThemeKey } from './markdown-theme'
+import { createEnhancedMermaidConfig, isTimelineDiagram, renderVerticalTimelineSvg } from './mermaid-enhanced-theme'
+
 export type MermaidTheme = 'dark' | 'default'
+
+export interface MermaidRenderOptions {
+  enhancedTheme?: boolean
+  verticalTimeline?: boolean
+  themeKey?: MarkdownThemeKey
+  backgroundColor?: string
+  width?: number
+  fontFamily?: string
+  fontSize?: number
+  fontWeight?: number
+}
 
 let mermaidModule: Promise<typeof import('mermaid')> | null = null
 
@@ -83,9 +97,24 @@ export function adaptDarkMermaidSvg(svg: string): string {
   return new XMLSerializer().serializeToString(doc)
 }
 
-export async function renderMermaidSvg(chart: string, id: string, theme: MermaidTheme): Promise<string> {
+export async function renderMermaidSvg(chart: string, id: string, theme: MermaidTheme, options: MermaidRenderOptions = {}): Promise<string> {
+  if (options.verticalTimeline && options.themeKey && isTimelineDiagram(chart)) {
+    return renderVerticalTimelineSvg(chart, {
+      themeKey: options.themeKey,
+      enhancedTheme: options.enhancedTheme,
+      dark: theme === 'dark',
+      backgroundColor: options.backgroundColor,
+      width: options.width,
+      fontFamily: options.fontFamily,
+      fontSize: options.fontSize,
+      fontWeight: options.fontWeight,
+    })
+  }
   return enqueueMermaidOperation(async (mermaid) => {
-    mermaid.initialize({ startOnLoad: false, securityLevel: 'strict', htmlLabels: false, theme })
+    const config = options.enhancedTheme && options.themeKey
+      ? createEnhancedMermaidConfig(options.themeKey, options)
+      : { startOnLoad: false, securityLevel: 'strict' as const, htmlLabels: false, theme }
+    mermaid.initialize(config)
     const renderOnce = async () => {
       const renderId = `${id}-${++mermaidRenderSequence}`
       const cleanup = () => {
@@ -94,7 +123,7 @@ export async function renderMermaidSvg(chart: string, id: string, theme: Mermaid
       }
       try {
         const rendered = await mermaid.render(renderId, chart)
-        return theme === 'dark' ? adaptDarkMermaidSvg(rendered.svg) : rendered.svg
+        return theme === 'dark' && !options.enhancedTheme ? adaptDarkMermaidSvg(rendered.svg) : rendered.svg
       } finally {
         cleanup()
         if (typeof window !== 'undefined') window.setTimeout(cleanup, 0)
@@ -104,7 +133,7 @@ export async function renderMermaidSvg(chart: string, id: string, theme: Mermaid
       return await renderOnce()
     } catch (reason) {
       if (!(reason instanceof Error) || !reason.message.includes('Could not find a suitable point for the given distance')) throw reason
-      mermaid.initialize({ startOnLoad: false, securityLevel: 'strict', htmlLabels: false, theme })
+      mermaid.initialize(config)
       return renderOnce()
     }
   })

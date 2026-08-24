@@ -16,7 +16,7 @@ import MarkdownEditor, { type EditorCommand, type MarkdownEditorHandle, type Mar
 import { markdownThemePalette, type MarkdownThemeKey } from './markdown-theme'
 import VisualMarkdownEditor, { type VisualBlockShortcutId, type VisualMarkdownEditorHandle, type VisualMarkdownSelection } from './visual-markdown-editor'
 import AgentPanel, { type AgentCommitResult, type AgentMutationResult } from './agent-panel'
-import { mermaidRenderId, mermaidViewBoxSize, renderMermaidSvg } from './mermaid-renderer'
+import { mermaidRenderId, mermaidViewBoxSize, renderMermaidSvg, type MermaidRenderOptions } from './mermaid-renderer'
 import { inspectMermaid } from './mermaid-lint'
 import type { AgentSourceFile } from './agent-client'
 import { normalizeWorkspaceLocator, workspaceKeyFor, type AgentWorkspaceRef, type AgentWorkspaceSelectionResult } from './agent-history'
@@ -381,6 +381,8 @@ interface AppSettings {
   colorFreezeLevel: number
   showGrid: boolean
   previewMermaid: boolean
+  mermaidEnhancedTheme: boolean
+  mermaidVerticalTimeline: boolean
   themeMode: ThemeMode
   lightThemePreset: LightThemePreset
   darkThemePreset: DarkThemePreset
@@ -416,6 +418,8 @@ const defaultSettings: AppSettings = {
   colorFreezeLevel: 2,
   showGrid: true,
   previewMermaid: false,
+  mermaidEnhancedTheme: true,
+  mermaidVerticalTimeline: true,
   themeMode: 'system',
   lightThemePreset: 'catppuccin-latte',
   darkThemePreset: 'catppuccin-mocha',
@@ -929,13 +933,14 @@ function positionMarkmapMermaidPreview(pre: HTMLElement, preview: HTMLElement) {
   return true
 }
 
-function updateMarkmapMermaidPreview(preview: HTMLElement, pre: HTMLElement, source: string, svgMarkup: string, theme: 'dark' | 'default') {
+function updateMarkmapMermaidPreview(preview: HTMLElement, pre: HTMLElement, source: string, svgMarkup: string, theme: 'dark' | 'default', styleKey = '') {
   const diagram = preview.querySelector<HTMLElement>('.markmap-mermaid-diagram')
   if (!diagram) return
-  const contentChanged = preview.dataset.mermaidSource !== source || preview.dataset.mermaidTheme !== theme
+  const contentChanged = preview.dataset.mermaidSource !== source || preview.dataset.mermaidTheme !== theme || preview.dataset.mermaidStyle !== styleKey
   if (contentChanged) diagram.innerHTML = svgMarkup
   preview.dataset.mermaidSource = source
   preview.dataset.mermaidTheme = theme
+  preview.dataset.mermaidStyle = styleKey
   preview.dataset.mermaidReady = 'true'
   pre.classList.remove('markmap-mermaid-error')
   pre.removeAttribute('title')
@@ -945,7 +950,7 @@ function updateMarkmapMermaidPreview(preview: HTMLElement, pre: HTMLElement, sou
   positionMarkmapMermaidPreview(pre, preview)
 }
 
-function createMarkmapMermaidPreview(svg: SVGSVGElement, pre: HTMLElement, source: string, svgMarkup: string, theme: 'dark' | 'default', key: string) {
+function createMarkmapMermaidPreview(svg: SVGSVGElement, pre: HTMLElement, source: string, svgMarkup: string, theme: 'dark' | 'default', key: string, styleKey = '') {
   const doc = pre.ownerDocument
   const preview = createXhtmlElement<HTMLDivElement>(doc, 'div')
   preview.className = `${MARKMAP_MERMAID_PREVIEW_CLASS} ${MARKMAP_MERMAID_OVERLAY_CLASS}`
@@ -984,11 +989,12 @@ function createMarkmapMermaidPreview(svg: SVGSVGElement, pre: HTMLElement, sourc
   preview.append(header, diagram)
   const host = svg.parentElement || doc.body
   host.append(preview)
-  updateMarkmapMermaidPreview(preview, pre, source, svgMarkup, theme)
+  updateMarkmapMermaidPreview(preview, pre, source, svgMarkup, theme, styleKey)
   return preview
 }
 
-async function hydrateMarkmapMermaidPreviews(svg: SVGSVGElement, theme: 'dark' | 'default', disposed: () => boolean) {
+async function hydrateMarkmapMermaidPreviews(svg: SVGSVGElement, theme: 'dark' | 'default', options: MermaidRenderOptions, disposed: () => boolean) {
+  const styleKey = JSON.stringify(options)
   const rawBlocks = Array.from(svg.querySelectorAll<HTMLElement>('pre > code.language-mermaid')).map((code, index) => ({
     code,
     pre: code.parentElement as HTMLElement,
@@ -1020,13 +1026,13 @@ async function hydrateMarkmapMermaidPreviews(svg: SVGSVGElement, theme: 'dark' |
   })
   const jobs = blocks.map(async ({ pre, source, key }) => {
       const existing = overlays.find((overlay) => overlay.dataset.markmapMermaidKey === key)
-      if (existing && existing.dataset.mermaidSource === source && existing.dataset.mermaidTheme === theme && existing.dataset.mermaidReady === 'true') return
+      if (existing && existing.dataset.mermaidSource === source && existing.dataset.mermaidTheme === theme && existing.dataset.mermaidStyle === styleKey && existing.dataset.mermaidReady === 'true') return
       try {
-        const svgMarkup = await renderMermaidSvg(source, mermaidRenderId(`${key}:${source}`), theme)
+        const svgMarkup = await renderMermaidSvg(source, mermaidRenderId(`${key}:${source}`), theme, { ...options, width: Math.max(340, pre.getBoundingClientRect().width || 520) })
         if (disposed() || !pre.isConnected) return
         const current = markmapMermaidOverlays(svg).find((overlay) => overlay.dataset.markmapMermaidKey === key)
-        if (current) updateMarkmapMermaidPreview(current, pre, source, svgMarkup, theme)
-        else createMarkmapMermaidPreview(svg, pre, source, svgMarkup, theme, key)
+        if (current) updateMarkmapMermaidPreview(current, pre, source, svgMarkup, theme, styleKey)
+        else createMarkmapMermaidPreview(svg, pre, source, svgMarkup, theme, key, styleKey)
       } catch {
         if (!disposed() && pre.isConnected) {
           const current = markmapMermaidOverlays(svg).find((overlay) => overlay.dataset.markmapMermaidKey === key)
@@ -1124,7 +1130,7 @@ function MermaidPreviewModal({ viewer, onClose }: { viewer: MermaidPreviewViewer
   return <div className="agent-mermaid-modal" role="dialog" aria-modal="true" aria-label="全屏查看 Mermaid 图表"><div className="agent-mermaid-viewport" ref={viewportRef} onWheel={zoomWithWheel} onPointerDown={pointerDown} onPointerMove={pointerMove} onPointerUp={pointerEnd} onPointerCancel={pointerEnd}>{diagramSize && <div ref={zoomLayerRef} className="agent-mermaid-zoom-layer" style={{ '--diagram-w': `${diagramSize.w * zoom}px`, '--diagram-h': `${diagramSize.h * zoom}px`, transform: `translate(${pan.x}px, ${pan.y}px)` } as CSSProperties} />}</div><div className="agent-mermaid-tools"><button type="button" onClick={() => zoomBy(1 / 1.2)} aria-label="缩小" title="缩小"><Icon name="minus" /></button><b title="适应窗口" onClick={fitToViewport}>{Math.round(zoom * 100)}%</b><button type="button" onClick={() => zoomBy(1.2)} aria-label="放大" title="放大"><Icon name="plus" /></button><i aria-hidden="true" /><button type="button" onClick={copySource} aria-label="复制源代码" title="复制源代码"><Icon name="copy" /></button><button type="button" onClick={downloadSvg} aria-label="下载 SVG" title="下载 SVG"><Icon name="download" /></button></div><button type="button" className="agent-mermaid-close" onClick={onClose} aria-label="关闭全屏查看" title="关闭"><Icon name="x" /></button></div>
 }
 
-function StandaloneMermaidPreview({ source, theme, onRendered, onFitReady }: { source: string; theme: 'dark' | 'default'; onRendered: (viewer: MermaidPreviewViewerState | null) => void; onFitReady: (fit: (() => void) | null) => void }) {
+function StandaloneMermaidPreview({ source, theme, renderOptions, onRendered, onFitReady }: { source: string; theme: 'dark' | 'default'; renderOptions: MermaidRenderOptions; onRendered: (viewer: MermaidPreviewViewerState | null) => void; onFitReady: (fit: (() => void) | null) => void }) {
   const [svg, setSvg] = useState('')
   const [error, setError] = useState('')
   const [zoom, setZoom] = useState(1)
@@ -1137,7 +1143,6 @@ function StandaloneMermaidPreview({ source, theme, onRendered, onFitReady }: { s
   useEffect(() => {
     let disposed = false
     // Reset the previous diagram immediately so a stale SVG cannot remain visible while the next source renders.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
     setSvg('')
     setError('')
     setDiagramSize(null)
@@ -1146,7 +1151,7 @@ function StandaloneMermaidPreview({ source, theme, onRendered, onFitReady }: { s
     onRendered(null)
     onFitReady(null)
     if (!source.trim()) return () => { disposed = true }
-    void renderMermaidSvg(source, mermaidRenderId(`standalone:${source}`), theme).then((rendered) => {
+    void renderMermaidSvg(source, mermaidRenderId(`standalone:${source}`), theme, { ...renderOptions, width: Math.max(340, viewportRef.current?.clientWidth || 640) }).then((rendered) => {
       if (disposed) return
       setSvg(rendered)
       setDiagramSize(mermaidViewBoxSize(rendered))
@@ -1157,7 +1162,7 @@ function StandaloneMermaidPreview({ source, theme, onRendered, onFitReady }: { s
       onRendered(null)
     })
     return () => { disposed = true }
-  }, [onFitReady, onRendered, source, theme])
+  }, [onFitReady, onRendered, renderOptions, source, theme])
 
   const fitToViewport = useCallback(() => {
     const viewport = viewportRef.current
@@ -1329,6 +1334,8 @@ function loadSettings(): AppSettings {
       editorFont,
       editorHighlightTheme,
       previewFont,
+      mermaidEnhancedTheme: typeof stored.mermaidEnhancedTheme === 'boolean' ? stored.mermaidEnhancedTheme : defaultSettings.mermaidEnhancedTheme,
+      mermaidVerticalTimeline: typeof stored.mermaidVerticalTimeline === 'boolean' ? stored.mermaidVerticalTimeline : defaultSettings.mermaidVerticalTimeline,
       spellCheckLanguage,
       userDictionary,
       themeMode,
@@ -1903,11 +1910,21 @@ export default function MarkmapHooks() {
   const previewCodeBackground = configuredPreviewCodeBackground || activeThemePalette.codeBackground || codeBackgroundColor(previewBackgroundColor, previewDarkMode)
   const previewCodeColor = configuredPreviewCodeColor || previewTextColor
   const previewLinkColor = configuredPreviewLinkColor || accessibleLinkColor(previewBackgroundColor, activeThemePalette.link || defaultLinkColor)
+  const mermaidPreviewRenderOptions = useMemo<MermaidRenderOptions>(() => ({
+    enhancedTheme: settings.mermaidEnhancedTheme,
+    verticalTimeline: settings.mermaidVerticalTimeline,
+    themeKey: activeThemePreset,
+    backgroundColor: previewBackgroundColor,
+    fontFamily: selectedFontFamily,
+    fontSize: settings.previewFontSize,
+    fontWeight: settings.previewWeight,
+  }), [activeThemePreset, previewBackgroundColor, selectedFontFamily, settings.mermaidEnhancedTheme, settings.mermaidVerticalTimeline, settings.previewFontSize, settings.previewWeight])
   const documentOwnsBranchColors = Array.isArray(documentRenderConfig.jsonOptions.color) && documentRenderConfig.jsonOptions.color.length > 0
   const previewBackgroundRef = useRef(previewBackgroundColor)
   previewBackgroundRef.current = previewBackgroundColor
   const exportAutoDarkMode = shouldUseDarkTheme(exportBackgroundColor)
   const exportDarkMode = exportTextTheme === 'auto' ? exportAutoDarkMode : exportTextTheme === 'dark'
+  const exportMermaidThemeKey: MarkdownThemeKey = settings.exportThemePreset === 'follow' || settings.exportThemePreset === 'custom' ? activeThemePreset : settings.exportThemePreset
   const exportUsesTransparentBackground = exportFormat === 'png' && exportTransparentBackground
   const effectiveMarkmapOptions = useMemo<Partial<IMarkmapOptions>>(() => deriveOptions({
     ...documentRenderConfig.jsonOptions,
@@ -1982,7 +1999,7 @@ export default function MarkmapHooks() {
   const resetPreferenceSection = (section: PreferenceSection) => {
     setSettings((current) => {
       if (section === 'editor') return { ...current, editorFontSize: defaultSettings.editorFontSize, editorFont: defaultSettings.editorFont, editorWeight: defaultSettings.editorWeight, editorHighlightTheme: defaultSettings.editorHighlightTheme }
-      if (section === 'preview') return { ...current, previewNodeNavigation: defaultSettings.previewNodeNavigation, previewFontSize: defaultSettings.previewFontSize, previewFont: defaultSettings.previewFont, previewWeight: defaultSettings.previewWeight, colorFreezeLevel: defaultSettings.colorFreezeLevel, showGrid: defaultSettings.showGrid, previewMermaid: defaultSettings.previewMermaid }
+      if (section === 'preview') return { ...current, previewNodeNavigation: defaultSettings.previewNodeNavigation, previewFontSize: defaultSettings.previewFontSize, previewFont: defaultSettings.previewFont, previewWeight: defaultSettings.previewWeight, colorFreezeLevel: defaultSettings.colorFreezeLevel, showGrid: defaultSettings.showGrid, previewMermaid: defaultSettings.previewMermaid, mermaidEnhancedTheme: defaultSettings.mermaidEnhancedTheme, mermaidVerticalTimeline: defaultSettings.mermaidVerticalTimeline }
       if (section === 'appearance') {
         const nextDark = resolveThemeDark(defaultSettings.themeMode)
         return { ...current, themeMode: defaultSettings.themeMode, lightThemePreset: defaultSettings.lightThemePreset, darkThemePreset: defaultSettings.darkThemePreset, lightThemeBackgroundOverride: defaultSettings.lightThemeBackgroundOverride, darkThemeBackgroundOverride: defaultSettings.darkThemeBackgroundOverride, lightThemeBackground: defaultSettings.lightThemeBackground, darkThemeBackground: defaultSettings.darkThemeBackground, previewBackgroundColor: nextDark ? defaultSettings.darkThemeBackground : defaultSettings.lightThemeBackground }
@@ -4332,7 +4349,7 @@ export default function MarkmapHooks() {
         scheduled = false
         if (disposed || running || !hasRawMermaidBlocks()) return
         running = true
-        void hydrateMarkmapMermaidPreviews(svg, previewDarkMode ? 'dark' : 'default', () => disposed).finally(() => {
+        void hydrateMarkmapMermaidPreviews(svg, previewDarkMode ? 'dark' : 'default', mermaidPreviewRenderOptions, () => disposed).finally(() => {
           running = false
           if (!disposed && pending) {
             pending = false
@@ -4360,7 +4377,7 @@ export default function MarkmapHooks() {
       if (trackingFrame) window.cancelAnimationFrame(trackingFrame)
       restoreMarkmapMermaidPreviews(svg)
     }
-  }, [documentMode, previewDarkMode, settings.previewMermaid])
+  }, [documentMode, mermaidPreviewRenderOptions, previewDarkMode, settings.previewMermaid])
 
   useEffect(() => {
     document.documentElement.dataset.theme = dark ? 'dark' : 'light'
@@ -5074,8 +5091,16 @@ ${documentRenderConfig.style}
         if (exportFormat === 'md') {
           await saveBlob(new Blob([markdown], { type: documentMimeType('mermaid') }), `${baseName}.mmd`)
         } else {
-          const currentViewer = standaloneMermaidViewer?.source === markdown ? standaloneMermaidViewer : null
-          const rendered = currentViewer?.svg || await renderMermaidSvg(markdown, mermaidRenderId(`export:${markdown}:${exportDarkMode ? 'dark' : 'default'}`), exportDarkMode ? 'dark' : 'default')
+          const rendered = await renderMermaidSvg(markdown, mermaidRenderId(`export:${markdown}:${exportDarkMode ? 'dark' : 'default'}`), exportDarkMode ? 'dark' : 'default', {
+            enhancedTheme: settings.mermaidEnhancedTheme,
+            verticalTimeline: settings.mermaidVerticalTimeline,
+            themeKey: exportMermaidThemeKey,
+            backgroundColor: exportBackgroundColor,
+            width: standaloneMermaidViewer?.source === markdown ? mermaidViewBoxSize(standaloneMermaidViewer.svg).w : 720,
+            fontFamily: previewFonts[settings.previewFont].family,
+            fontSize: settings.previewFontSize,
+            fontWeight: settings.previewWeight,
+          })
           const { source, width, height } = createStandaloneMermaidExportSvg(rendered, exportBackgroundColor, exportDarkMode, exportFormat === 'png' && exportTransparentBackground, exportFormat === 'pdf' ? 1 : exportScale)
           if (exportFormat === 'svg') await saveBlob(new Blob([source], { type: 'image/svg+xml;charset=utf-8' }), `${baseName}.svg`)
           else if (exportFormat === 'pdf') {
@@ -5140,7 +5165,7 @@ ${documentRenderConfig.style}
       setExportError(error instanceof Error ? error.message : '导出失败，请重试')
     } finally {
       if (restorePreviewAfterExport && svgRef.current && mmRef.current) {
-        await hydrateMarkmapMermaidPreviews(svgRef.current, previewDarkMode ? 'dark' : 'default', () => false)
+        await hydrateMarkmapMermaidPreviews(svgRef.current, previewDarkMode ? 'dark' : 'default', mermaidPreviewRenderOptions, () => false)
       }
       setExporting(false)
     }
@@ -5493,7 +5518,7 @@ ${documentRenderConfig.style}
                     <button type="button" onClick={() => standaloneMermaidFit?.()} disabled={!standaloneMermaidFit} title={t('适应画布')} aria-label={t('适应画布')}><Icon name="focus" /></button>
                     <button type="button" onClick={() => openPreferencesPanel('preview')} title={t('预览设置')} aria-label={t('预览设置')}><Icon name="settings" /></button>
                   </div>
-                  <StandaloneMermaidPreview source={renderedMarkdown} theme={previewDarkMode ? 'dark' : 'default'} onRendered={setStandaloneMermaidViewer} onFitReady={registerStandaloneMermaidFit} />
+                  <StandaloneMermaidPreview source={renderedMarkdown} theme={previewDarkMode ? 'dark' : 'default'} renderOptions={mermaidPreviewRenderOptions} onRendered={setStandaloneMermaidViewer} onFitReady={registerStandaloneMermaidFit} />
                 </div>
               : <div className={effectiveShowGrid ? 'map-canvas' : 'map-canvas no-grid'} onContextMenu={handlePreviewContextMenu} onPointerDown={handlePreviewBlankPointerDown} onClickCapture={handlePreviewClick} style={{ '--preview-background': previewBackgroundColor, '--preview-foreground': previewTextColor } as React.CSSProperties}>
                   <div className="preview-floating-tools">
@@ -5626,6 +5651,8 @@ ${documentRenderConfig.style}
                 {documentMode === 'mermaid' ? <>
                   <div className="settings-note"><Icon name="check" /><span>{t('这些设置只影响当前 Mermaid 预览，不会改变源代码。')}</span></div>
                   <div className="preferences-section-heading"><strong>{t('Mermaid 图表显示')}</strong><small>{t('调整独立 Mermaid 图表的文字和画布。')}</small></div>
+                  <label className="switch-field"><span><strong>{t('增强 Mermaid 主题')}</strong><small>{t('按当前 Markdown 主题使用专属图表配色；关闭后恢复 Mermaid 原生主题。')}</small></span><input type="checkbox" checked={settings.mermaidEnhancedTheme} onChange={(event) => updateSettings('mermaidEnhancedTheme', event.target.checked)} /></label>
+                  <label className="switch-field"><span><strong>{t('纵向 Timeline 美化')}</strong><small>{t('将 Timeline 渲染为适合长文本和移动端的纵向节点卡片；关闭后使用原生布局。')}</small></span><input type="checkbox" checked={settings.mermaidVerticalTimeline} onChange={(event) => updateSettings('mermaidVerticalTimeline', event.target.checked)} /></label>
                   <div className="font-samples"><small>{t('Mermaid 预览字体')}</small><span style={{ fontFamily: previewFonts[settings.previewFont].family, fontSize: `${settings.previewFontSize}px`, fontWeight: settings.previewWeight }}>Mermaid Preview 0123</span></div>
                   <label className="field"><span>{t('字体')}</span><select value={settings.previewFont} onChange={(event) => updateSettings('previewFont', event.target.value as PreviewFont)}>{Object.entries(previewFonts).map(([value, font]) => <option key={value} value={value}>{font.label}</option>)}</select></label>
                   <label className="field"><span>{t('字号')} <b>{settings.previewFontSize}px</b></span><input type="range" min="12" max="28" value={settings.previewFontSize} onChange={(event) => updateSettings('previewFontSize', Number(event.target.value))} /></label>
@@ -5651,6 +5678,8 @@ ${documentRenderConfig.style}
                   <label className="switch-field"><span><strong>{t('点击预览节点定位')}</strong><small>{t('点击右侧思维导图节点时，编辑器自动跳转到对应的 Markdown 内容。')}</small></span><input type="checkbox" checked={settings.previewNodeNavigation} onChange={(event) => updateSettings('previewNodeNavigation', event.target.checked)} /></label>
                   <div className="preferences-section-heading"><strong>{t('扩展预览')}</strong><small>{t('控制 Markdown 中 Mermaid 代码块的预览方式。')}</small></div>
                   <label className="switch-field experimental-setting"><span><strong>{t('Mermaid 代码块预览')} <b>{t('实验性')}</b></strong><small>{t('将 Markdown 中的 mermaid 代码块显示为 SVG 缩略图，可全屏查看；不会改变 Markmap 导出内容。')}</small></span><input type="checkbox" checked={settings.previewMermaid} onChange={(event) => updateSettings('previewMermaid', event.target.checked)} /></label>
+                  <label className="switch-field"><span><strong>{t('增强 Mermaid 主题')}</strong><small>{t('按当前 Markdown 主题使用专属图表配色；关闭后恢复 Mermaid 原生主题。')}</small></span><input type="checkbox" checked={settings.mermaidEnhancedTheme} onChange={(event) => updateSettings('mermaidEnhancedTheme', event.target.checked)} /></label>
+                  <label className="switch-field"><span><strong>{t('纵向 Timeline 美化')}</strong><small>{t('将 Timeline 渲染为适合长文本和移动端的纵向节点卡片；关闭后使用原生布局。')}</small></span><input type="checkbox" checked={settings.mermaidVerticalTimeline} onChange={(event) => updateSettings('mermaidVerticalTimeline', event.target.checked)} /></label>
                 </>}
               </div>}
               {preferenceSection === 'appearance' && <div className="settings-body preferences-section-body">

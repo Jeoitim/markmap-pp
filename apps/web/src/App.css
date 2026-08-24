@@ -1185,8 +1185,8 @@ svg { flex: 0 0 auto; }
 .export-color-control input[type='color'] { width: 42px; height: 30px; padding: 3px; border: 1px solid var(--border); border-radius: 7px; background: var(--panel); cursor: pointer; }
 .export-color-control input[type='color']:disabled { opacity: .45; cursor: not-allowed; }
 .export-color-control code { min-width: 64px; color: var(--muted); font: 11px "JetBrains Mono Variable",monospace; letter-spacing: .02em; }
-.export-color-presets { display: flex; align-items: center; gap: 7px; margin-top: -3px; }
-.export-color-presets button { width: 24px; height: 24px; display: grid; place-items: center; padding: 0; border: 1px solid var(--border); border-radius: 7px; background: var(--panel); cursor: pointer; }
+.export-color-presets { min-width: 0; max-width: 100%; display: flex; align-items: center; gap: 7px; margin-top: -3px; }
+.export-color-presets button { width: 24px; height: 24px; display: grid; place-items: center; flex: 0 0 24px; padding: 0; border: 1px solid var(--border); border-radius: 7px; background: var(--panel); cursor: pointer; }
 .export-color-presets button:hover, .export-color-presets button.active { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-ring); }
 .export-color-presets button:disabled { opacity: .45; cursor: not-allowed; }
 .export-color-presets button span { width: 14px; height: 14px; display: block; border: 1px solid #8d929c55; border-radius: 4px; }
@@ -1358,6 +1358,12 @@ svg { flex: 0 0 auto; }
   .format-grid.markdown-format-grid { grid-template-columns: repeat(6, minmax(0, 1fr)); }
   .format-grid.markdown-format-grid button { grid-column: span 3; }
   .format-grid.mermaid-format-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  .export-color-presets { width: calc(100% + 6px); max-width: none; overflow-x: auto; overflow-y: hidden; margin: -6px -3px -3px; padding: 3px 3px 7px; scrollbar-color: color-mix(in srgb,var(--muted) 45%,transparent) transparent; scrollbar-width: thin; scroll-snap-type: x proximity; overscroll-behavior-x: contain; -webkit-overflow-scrolling: touch; }
+  .export-color-presets::-webkit-scrollbar { height: 4px; }
+  .export-color-presets::-webkit-scrollbar-track { background: transparent; }
+  .export-color-presets::-webkit-scrollbar-thumb { border-radius: 4px; background: color-mix(in srgb,var(--muted) 45%,transparent); }
+  .export-color-presets button { width: 30px; height: 30px; flex-basis: 30px; scroll-snap-align: start; }
+  .export-color-presets button span { width: 18px; height: 18px; }
   /* 顶部视图标签：禁止按钮文字折行，空间不足时横向滚动 */
   .pane-header { gap: 6px; padding: 0 9px; }
   .editor-view-tabs { min-width: 0; overflow-x: auto; scrollbar-width: none; }
