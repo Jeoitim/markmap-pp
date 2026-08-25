@@ -8,6 +8,17 @@ outline: deep
 
 This page records the main changes that have reached a released or stable baseline. For the current package and download links, see [Web and desktop apps](/en/app/).
 
+## 1.2.4
+
+Markdown editing, document modes and the multi-tab workflow received another round of refinement:
+
+- Added `.mmd` and `.mermaid` to the desktop file picker and repository tree, alongside `.md` and `.markdown` as recognized Markdown / Mermaid documents.
+- Renamed “WYSIWYG (instant rendering)” to “Markdown display mode” and removed the experimental badge. Visual editing is now the default while source mode remains available at any time.
+- Fixed italic, strikethrough, underline and math toggles in the selected-text bubble. Italic now renders live in both the editor and Markmap, and math can be toggled off with a second click.
+- Fixed repeated text-color actions producing nested `span` elements and malformed HTML. Reapplying the same color no longer adds wrappers, and existing nested color markup is normalized when parsed again.
+- Improved Markdown / Mermaid switching by restoring the previous Markdown editor mode and rebuilding diagnostics in sync, preventing stale syntax errors. Dark-theme Markmap text also keeps its correct light color after switching back to Markdown.
+- Added drag-to-reorder tabs with a responsive lift and smooth displacement animation. Overflowing tabs keep readable widths and can be navigated with explicit back and forward scroll buttons instead of overlapping.
+
 ## 1.2.3
 
 The themed Mermaid and Markmap experience, motion system and exports reached a stable release:
