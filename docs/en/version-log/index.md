@@ -8,6 +8,17 @@ outline: deep
 
 This page records the main changes that have reached a released or stable baseline. For the current package and download links, see [Web and desktop apps](/en/app/).
 
+## 1.2.3
+
+The themed Mermaid and Markmap experience, motion system and exports reached a stable release:
+
+- Added enhanced Mermaid styling tied to the active community theme, together with improved vertical timeline layout, width controls, editing feedback and code-block previews.
+- Added the default-on Markmap card treatment, deriving node fills, borders and branch colors from the current community theme while keeping the classic display available through the enhancement toggle.
+- Reworked mind-map update motion so text edits reuse their existing nodes and resize cards smoothly; adding, removing, expanding and collapsing no longer gathers nodes at their parent position.
+- Replaced tab-switch morphing with an outgoing scene fade, depth-aware link drawing and staggered node placement, while coalescing layout measurements during the reveal to prevent stacked cards, flashes and leftover paths.
+- Fixed infinite horizontal growth, classic-theme style leakage and malformed production selectors introduced by the enhanced renderer; removed the arrow glyph inside expandable-node controls.
+- Fixed enhanced Markmap HTML export layout by preserving font-measured coordinates, using card-center link anchors, clearing transient animation state, and refining interactive collapse motion and the icon-only Fit control.
+
 ## 1.2.2
 
 Editing, export and cross-device shortcut behavior received another refinement:
