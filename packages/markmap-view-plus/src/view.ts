@@ -1,5 +1,6 @@
 import type * as d3 from 'd3';
 import {
+  easeCubicOut,
   linkHorizontal,
   max,
   min,
@@ -26,9 +27,10 @@ import {
   ID3SVGElement,
   IMarkmapOptions,
   IMarkmapState,
+  IMarkmapUpdateOptions,
   IPadding,
 } from './types';
-import { childSelector, simpleHash } from './util';
+import { childSelector } from './util';
 import { ActionManager } from './action';
 
 export const globalCSS = css;
@@ -249,12 +251,13 @@ export class Markmap {
         },
         size: [0, 0],
       };
-      item.state.key =
-        [parent?.state?.id, item.state.id].filter(Boolean).join('.') +
-        simpleHash(item.content);
       item.state.path = [parent?.state?.path, item.state.id]
         .filter(Boolean)
         .join('.');
+      // Keep text edits attached to the existing SVG node. The HTML content is
+      // updated below, so including its hash in the join key only creates a
+      // needless enter/exit pair and a visible card flash.
+      item.state.key = item.state.path;
       color(item); // preload colors
 
       const isFoldRecursively = item.payload?.fold === 2;
@@ -383,12 +386,35 @@ export class Markmap {
     }
   }
 
-  async setData(data?: IPureNode | null, opts?: Partial<IMarkmapOptions>) {
+  async setData(
+    data?: IPureNode | null,
+    opts?: Partial<IMarkmapOptions>,
+    update?: IMarkmapUpdateOptions,
+  ) {
     if (opts) this.setOptions(opts);
+    const replace = Boolean(data && this.state.data && update?.mode === 'replace');
+    this.g.interrupt();
+    this.g.selectAll('*').interrupt();
+    if (replace) {
+      // Unrelated documents have no useful node-to-node correspondence. Clear
+      // the previous scene before the new layout so colored cards never stack
+      // at one inherited origin during a tab switch.
+      this._actions.hideAddUI();
+      this.g.style('opacity', 0);
+      this.g.selectAll('*').remove();
+    } else {
+      this.g.style('opacity', 1);
+    }
     if (data) this.state.data = this._initializeData(data);
     if (!this.state.data) return;
     this.updateStyle();
     await this.renderData();
+    if (replace) {
+      this.transition(this.g, Math.min(this.options.duration, 180)).style(
+        'opacity',
+        1,
+      );
+    }
   }
 
   /**
@@ -431,6 +457,9 @@ export class Markmap {
   }
 
   async renderData(originData?: INode) {
+    // Retarget motion from its current visual state during rapid edits instead
+    // of queueing transitions that make cards and connectors flicker.
+    this.g.selectAll('*').interrupt();
     const {
       paddingX,
       autoFit,
@@ -771,7 +800,8 @@ export class Markmap {
         ];
         return linkShape({ source: pathOrigin, target: pathOrigin });
       })
-      .attr('stroke-width', 0);
+      .attr('stroke-width', 0)
+      .style('opacity', 0);
     const mmPathMerge = mmPathEnter.merge(mmPath);
 
     this.svg.style(
@@ -791,25 +821,26 @@ export class Markmap {
       .attr('width', (d) => d.width)
       .attr('height', (d) => d.height);
 
-    mmGEnter.attr('transform', (d) => {
-      const originRect = getOriginSourceRect(d);
-      return `translate(${originRect.x + originRect.width - d.state.rect.width},${
-        originRect.y + originRect.height - d.state.rect.height
-      })`;
-    });
+    mmGEnter
+      .attr(
+        'transform',
+        (d) => `translate(${d.state.rect.x - 12},${d.state.rect.y})`,
+      )
+      .style('opacity', 0);
     this.transition(mmGExit)
-      .attr('transform', (d) => {
-        const targetRect = getOriginTargetRect(d);
-        const targetX = targetRect.x + targetRect.width - d.state.rect.width;
-        const targetY = targetRect.y + targetRect.height - d.state.rect.height;
-        return `translate(${targetX},${targetY})`;
-      })
+      .style('opacity', 0)
+      .attr(
+        'transform',
+        (d) => `translate(${d.state.rect.x - 10},${d.state.rect.y})`,
+      )
       .remove();
 
-    this.transition(mmGMerge).attr(
-      'transform',
-      (d) => `translate(${d.state.rect.x},${d.state.rect.y})`,
-    );
+    this.transition(mmGMerge)
+      .attr(
+        'transform',
+        (d) => `translate(${d.state.rect.x},${d.state.rect.y})`,
+      )
+      .style('opacity', 1);
 
     const mmLineExit = mmGExit.selectAll<SVGLineElement, INode>(
       childSelector<SVGLineElement>('line'),
@@ -829,7 +860,7 @@ export class Markmap {
       .attr('stroke', (d) => color(d))
       .attr('stroke-width', lineWidth);
 
-    mmCardMerge
+    this.transition(mmCardMerge)
       .attr('x', 0)
       .attr('y', 0)
       .attr('width', (d) => d.state.rect.width)
@@ -846,15 +877,16 @@ export class Markmap {
     this.transition(mmCircleExit).attr('r', 0).attr('stroke-width', 0);
 
     // 控制折叠圈的位置大小和样式
-    mmCircleMerge
+    this.transition(mmCircleMerge)
       .attr('cx', (d) => d.state.rect.width + 4)
       .attr('cy', (d) =>
         nodeStyle === 'card'
           ? d.state.rect.height / 2
           : d.state.rect.height + lineWidth(d) / 2,
-      );
-    this.transition(mmCircleMerge).attr('r', 6).attr('stroke-width', 1.5);
-    mmToggleIconMerge.attr('d', (d) => {
+      )
+      .attr('r', 6)
+      .attr('stroke-width', 1.5);
+    this.transition(mmToggleIconMerge).attr('d', (d) => {
       const x = d.state.rect.width + 4;
       const y = d.state.rect.height / 2;
       return d.payload?.fold
@@ -869,21 +901,12 @@ export class Markmap {
     this.transition(mmFoMerge).style('opacity', 1);
 
     this.transition(mmPathExit)
-      .attr('d', (d) => {
-        const targetRect = getOriginTargetRect(d.target);
-        const pathTarget: [number, number] = [
-          targetRect.x + targetRect.width,
-          targetRect.y +
-            (nodeStyle === 'card'
-              ? targetRect.height / 2
-              : targetRect.height + lineWidth(d.target) / 2),
-        ];
-        return linkShape({ source: pathTarget, target: pathTarget });
-      })
+      .style('opacity', 0)
       .attr('stroke-width', 0)
       .remove();
 
     this.transition(mmPathMerge)
+      .style('opacity', 1)
       .attr('stroke', (d) => color(d.target))
       .attr('stroke-width', (d) => lineWidth(d.target))
       .attr('d', (d) => {
@@ -911,9 +934,15 @@ export class Markmap {
 
   transition<T extends d3.BaseType, U, P extends d3.BaseType, Q>(
     sel: d3.Selection<T, U, P, Q>,
+    requestedDuration = this.options.duration,
   ): d3.Transition<T, U, P, Q> {
-    const { duration } = this.options;
-    return sel.transition().duration(duration);
+    const reduceMotion =
+      typeof window !== 'undefined' &&
+      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    return sel
+      .transition()
+      .duration(reduceMotion ? 0 : requestedDuration)
+      .ease(easeCubicOut);
   }
 
   /**

@@ -1576,6 +1576,9 @@ export default function MarkmapHooks() {
     ? createDocumentTab('未命名.md', '# 新思维导图\n\n- 开始输入内容\n', 'startup', undefined, null, null, { savedContent: null })
     : createDocumentTab(locale === 'en-US' ? 'markmap++ guide.md' : 'markmap++ 操作指南.md', loadDocument(locale), 'starter')])
   const [activeTabId, setActiveTabId] = useState(() => documentTabs[0].id)
+  const activeTabIdRef = useRef(activeTabId)
+  activeTabIdRef.current = activeTabId
+  const lastRenderedMarkmapTabIdRef = useRef(activeTabId)
   const [pendingCloseTabId, setPendingCloseTabId] = useState<string | null>(null)
   const [pendingCloseBusy, setPendingCloseBusy] = useState(false)
   const [pendingCloseError, setPendingCloseError] = useState('')
@@ -2120,7 +2123,6 @@ export default function MarkmapHooks() {
     setActiveLocalFile(tab.localRepositoryId && tab.localPath ? { repositoryId: tab.localRepositoryId, path: tab.localPath } : null)
     setSaveState('saved')
     setMobileTabsOpen(false)
-    if (tab.mode === 'markdown') window.setTimeout(() => mmRef.current?.fit(), 60)
   }, [])
 
   const displayNoOpenDocument = useCallback(() => {
@@ -4144,6 +4146,7 @@ export default function MarkmapHooks() {
     const initialOwnsBranchColors = Array.isArray(initialConfig.jsonOptions.color) && initialConfig.jsonOptions.color.length > 0
     const mm = Markmap.create(svgRef.current, viewOptions(initialOptions, previewBackgroundRef.current, initialOwnsBranchColors))
     mmRef.current = mm
+    lastRenderedMarkmapTabIdRef.current = activeTabIdRef.current
     void mm.setData(initialConfig.root).then(() => {
       const { width, height } = svgRef.current?.getBoundingClientRect() || { width: 0, height: 0 }
       if (width > 0 && height > 0) return mm.fit()
@@ -4324,7 +4327,10 @@ export default function MarkmapHooks() {
     void (async () => {
       await waitForFontReady(effectiveMarkmapFont)
       if (disposed) return
-      await mm.setData(documentRenderConfig.root, viewOptions(effectiveMarkmapOptions, previewBackgroundColor, documentOwnsBranchColors))
+      const updateMode = lastRenderedMarkmapTabIdRef.current === activeTabId ? 'update' : 'replace'
+      lastRenderedMarkmapTabIdRef.current = activeTabId
+      await mm.setData(documentRenderConfig.root, viewOptions(effectiveMarkmapOptions, previewBackgroundColor, documentOwnsBranchColors), { mode: updateMode })
+      if (updateMode === 'replace') void mm.fit()
       if (disposed) return
       svg.querySelectorAll('img').forEach((image) => {
         if (image.complete) return
@@ -4351,7 +4357,7 @@ export default function MarkmapHooks() {
         imageRelayoutTimerRef.current = null
       }
     }
-  }, [documentMode, documentOwnsBranchColors, documentRenderConfig, effectiveMarkmapFont, effectiveMarkmapOptions, previewBackgroundColor, previewDarkMode, settings.previewMermaid, viewOptions])
+  }, [activeTabId, documentMode, documentOwnsBranchColors, documentRenderConfig, effectiveMarkmapFont, effectiveMarkmapOptions, previewBackgroundColor, previewDarkMode, settings.previewMermaid, viewOptions])
 
   useEffect(() => {
     if (documentMode === 'mermaid') {

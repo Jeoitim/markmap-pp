@@ -38,6 +38,13 @@ export type IMarkmapMode = 'display' | 'editable';
 
 export type IMarkmapNodeStyle = 'classic' | 'card';
 
+export type IMarkmapUpdateMode = 'update' | 'replace';
+
+export interface IMarkmapUpdateOptions {
+  /** `replace` reveals a freshly laid-out graph instead of morphing documents. */
+  mode?: IMarkmapUpdateMode;
+}
+
 export interface IMarkmapOptions {
   autoFit: boolean;
   duration: number;
