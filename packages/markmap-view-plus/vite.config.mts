@@ -1,6 +1,16 @@
 import { defineConfig } from 'vite';
+import autoprefixer from 'autoprefixer';
+import postcssCalc from 'postcss-calc';
+import postcssNested from 'postcss-nested';
+
+const css = {
+  postcss: {
+    plugins: [postcssNested(), postcssCalc(), autoprefixer()],
+  },
+};
 
 const configEs = defineConfig({
+  css,
   build: {
     emptyOutDir: false,
     lib: {
@@ -15,6 +25,7 @@ const configEs = defineConfig({
 });
 
 const configJs = defineConfig({
+  css,
   build: {
     emptyOutDir: false,
     outDir: 'dist/browser',

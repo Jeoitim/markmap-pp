@@ -1,6 +1,6 @@
 import type { MarkdownThemeKey } from './markdown-theme'
 
-interface MermaidThemePalette {
+export interface MermaidThemePalette {
   background: string
   surface: string
   foreground: string
@@ -25,7 +25,7 @@ export interface VerticalTimelineOptions {
 // Each Markdown theme gets its own diagram accents. Fills and label colors are
 // derived from these theme-specific choices so the diagrams stay coherent
 // without copying one shared brand palette across every preset.
-const mermaidThemePalettes: Record<MarkdownThemeKey, MermaidThemePalette> = {
+export const mermaidThemePalettes: Record<MarkdownThemeKey, MermaidThemePalette> = {
   'github-light': { background: '#ffffff', surface: '#f6f8fa', foreground: '#1f2328', muted: '#57606a', accents: ['#0969da', '#1a7f37', '#bf8700', '#cf222e', '#8250df', '#1b7c83'], dark: false },
   'solarized-light': { background: '#fdf6e3', surface: '#eee8d5', foreground: '#586e75', muted: '#657b83', accents: ['#268bd2', '#859900', '#b58900', '#dc322f', '#6c71c4', '#2aa198'], dark: false },
   'gruvbox-light': { background: '#fbf1c7', surface: '#f2e5bc', foreground: '#3c3836', muted: '#665c54', accents: ['#076678', '#79740e', '#b57614', '#9d0006', '#8f3f71', '#427b58'], dark: false },
@@ -51,7 +51,7 @@ function hexChannels(color: string): [number, number, number] {
   return [Number.parseInt(match[1].slice(0, 2), 16), Number.parseInt(match[1].slice(2, 4), 16), Number.parseInt(match[1].slice(4, 6), 16)]
 }
 
-function mixHex(from: string, to: string, amount: number) {
+export function mixHex(from: string, to: string, amount: number) {
   const first = hexChannels(from)
   const second = hexChannels(to)
   return `#${first.map((channel, index) => Math.round(channel + (second[index] - channel) * amount).toString(16).padStart(2, '0')).join('')}`
@@ -76,7 +76,7 @@ function readableAccentLabel(accent: string, palette: MermaidThemePalette) {
   return contrastRatio(accent, light) >= contrastRatio(accent, dark) ? light : dark
 }
 
-function resolvedPalette(themeKey: MarkdownThemeKey, backgroundColor?: string) {
+export function resolvedPalette(themeKey: MarkdownThemeKey, backgroundColor?: string) {
   const base = mermaidThemePalettes[themeKey]
   const background = backgroundColor && /^#[\da-f]{6}$/i.test(backgroundColor) ? backgroundColor : base.background
   const fills = base.accents.map((accent) => mixHex(background, accent, base.dark ? .24 : .17))
@@ -96,7 +96,7 @@ function resolvedTimelinePalette(options: VerticalTimelineOptions) {
   }
 }
 
-type ResolvedPalette = ReturnType<typeof resolvedPalette>
+export type ResolvedPalette = ReturnType<typeof resolvedPalette>
 
 function createEnhancedThemeCss(palette: ResolvedPalette) {
   const connector = mixHex(palette.surface, palette.muted, .62)

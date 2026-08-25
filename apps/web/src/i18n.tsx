@@ -137,6 +137,8 @@ const translations: Record<string, string> = {
   '深色预览背景': 'Dark preview background',
   '编辑器主题': 'Editor theme',
   '源码编辑器的 Markdown 语法高亮会跟随当前社区主题。': 'Markdown syntax highlighting in source mode follows the active community theme.',
+  '增强思维导图主题': 'Enhanced mind-map theme',
+  '使用跟随社区主题的圆角节点、描边和连线；关闭后恢复 Markmap 原生样式。': 'Use rounded nodes, borders and connectors matched to the community theme; turn off to restore native Markmap styling.',
   '单独设置语法高亮': 'Customize syntax highlighting',
   '关闭时由当前 Markdown 主题自动决定；打开后可以固定源码高亮预设。': 'When off, the current Markdown theme controls it; turn on to pin a source highlighting preset.',
   '高亮预设': 'Highlight preset',

@@ -16,6 +16,37 @@
 
   &-link {
     fill: none;
+    stroke-linecap: round;
+  }
+
+  &-node-card {
+    pointer-events: none;
+    transition: filter 0.2s, opacity 0.2s;
+  }
+
+  &-node-card-mode {
+    .markmap-node > line {
+      opacity: 0;
+    }
+
+    .markmap-node > circle {
+      filter: drop-shadow(0 1px 2px rgb(0 0 0 / 0.16));
+    }
+
+    .markmap-node-hovered > .markmap-node-card {
+      filter: brightness(1.04) drop-shadow(0 3px 7px rgb(0 0 0 / 0.14));
+    }
+
+    .markmap-selected > .markmap-node-card {
+      filter: brightness(1.06) drop-shadow(0 4px 9px rgb(0 0 0 / 0.18));
+    }
+  }
+
+  &-toggle-icon {
+    fill: none;
+    pointer-events: none;
+    stroke-linecap: round;
+    stroke-linejoin: round;
   }
 
   &-node {

@@ -175,9 +175,11 @@ export class Markmap {
     const collapseClass = this.options.collapseOnHover
       ? 'markmap-collapse-on-hover'
       : '';
+    const cardClass =
+      this.options.nodeStyle === 'card' ? 'markmap-node-card-mode' : '';
     this.svg.attr(
       'class',
-      [baseClass, collapseClass].filter(Boolean).join(' '),
+      [baseClass, collapseClass, cardClass].filter(Boolean).join(' '),
     );
     const style = this.getStyleContent();
     this.styleNode.text(style);
@@ -429,7 +431,18 @@ export class Markmap {
   }
 
   async renderData(originData?: INode) {
-    const { paddingX, autoFit, color, maxWidth, lineWidth } = this.options;
+    const {
+      paddingX,
+      autoFit,
+      color,
+      maxWidth,
+      lineWidth,
+      nodeStyle,
+      nodeFill,
+      nodeBorder,
+      nodeBorderWidth,
+      nodeRadius,
+    } = this.options;
     const rootNode = this.state.data;
     if (!rootNode) return;
 
@@ -505,6 +518,25 @@ export class Markmap {
           .join(' '),
       );
 
+    // Draw card surfaces as SVG geometry so the appearance is preserved by
+    // SVG, bitmap, PDF and standalone HTML exports.
+    const mmCard = mmGMerge
+      .selectAll<SVGRectElement, INode>(
+        childSelector<SVGRectElement>('rect.markmap-node-card'),
+      )
+      .data(
+        (d) => (nodeStyle === 'card' ? [d] : []),
+        (d) => d.state.key,
+      );
+    mmCard.exit().remove();
+    const mmCardMerge = mmCard
+      .enter()
+      .insert('rect', ':first-child')
+      .attr('class', 'markmap-node-card')
+      .merge(mmCard)
+      .attr('data-depth', (d) => d.state.depth)
+      .attr('data-accent', (d) => color(d));
+
     // Update lines under the content
     // 节点底部横线 <line>
     const mmLine = mmGMerge
@@ -551,6 +583,23 @@ export class Markmap {
           ? color(d)
           : 'var(--markmap-circle-open-bg)',
       );
+
+    const mmToggleIcon = mmGMerge
+      .selectAll<SVGPathElement, INode>(
+        childSelector<SVGPathElement>('path.markmap-toggle-icon'),
+      )
+      .data(
+        (d) => (d.children?.length && nodeStyle === 'card' ? [d] : []),
+        (d) => d.state.key,
+      );
+    mmToggleIcon.exit().remove();
+    const mmToggleIconMerge = mmToggleIcon
+      .enter()
+      .append('path')
+      .attr('class', 'markmap-toggle-icon')
+      .merge(mmToggleIcon)
+      .attr('stroke', (d) => color(d))
+      .attr('stroke-width', 1.5);
 
     const observer = this._observer;
     const mmFo = mmGMerge
@@ -717,7 +766,8 @@ export class Markmap {
         const originRect = getOriginSourceRect(d.target);
         const pathOrigin: [number, number] = [
           originRect.x + originRect.width,
-          originRect.y + originRect.height,
+          originRect.y +
+            (nodeStyle === 'card' ? originRect.height / 2 : originRect.height),
         ];
         return linkShape({ source: pathOrigin, target: pathOrigin });
       })
@@ -779,6 +829,17 @@ export class Markmap {
       .attr('stroke', (d) => color(d))
       .attr('stroke-width', lineWidth);
 
+    mmCardMerge
+      .attr('x', 0)
+      .attr('y', 0)
+      .attr('width', (d) => d.state.rect.width)
+      .attr('height', (d) => d.state.rect.height)
+      .attr('rx', nodeRadius)
+      .attr('ry', nodeRadius)
+      .attr('fill', nodeFill)
+      .attr('stroke', nodeBorder)
+      .attr('stroke-width', nodeBorderWidth);
+
     const mmCircleExit = mmGExit.selectAll<SVGCircleElement, INode>(
       childSelector<SVGCircleElement>('circle'),
     );
@@ -787,8 +848,19 @@ export class Markmap {
     // 控制折叠圈的位置大小和样式
     mmCircleMerge
       .attr('cx', (d) => d.state.rect.width + 4)
-      .attr('cy', (d) => d.state.rect.height + lineWidth(d) / 2);
+      .attr('cy', (d) =>
+        nodeStyle === 'card'
+          ? d.state.rect.height / 2
+          : d.state.rect.height + lineWidth(d) / 2,
+      );
     this.transition(mmCircleMerge).attr('r', 6).attr('stroke-width', 1.5);
+    mmToggleIconMerge.attr('d', (d) => {
+      const x = d.state.rect.width + 4;
+      const y = d.state.rect.height / 2;
+      return d.payload?.fold
+        ? `M${x - 2.2},${y}H${x + 2.2}`
+        : `M${x - 2},${y - 1.5}L${x},${y + 1.2}L${x + 2},${y - 1.5}`;
+    });
 
     this.transition(mmFoExit).style('opacity', 0);
     mmFoMerge
@@ -801,7 +873,10 @@ export class Markmap {
         const targetRect = getOriginTargetRect(d.target);
         const pathTarget: [number, number] = [
           targetRect.x + targetRect.width,
-          targetRect.y + targetRect.height + lineWidth(d.target) / 2,
+          targetRect.y +
+            (nodeStyle === 'card'
+              ? targetRect.height / 2
+              : targetRect.height + lineWidth(d.target) / 2),
         ];
         return linkShape({ source: pathTarget, target: pathTarget });
       })
@@ -817,14 +892,16 @@ export class Markmap {
         const source: [number, number] = [
           origSource.state.rect.x + origSource.state.rect.width,
           origSource.state.rect.y +
-            origSource.state.rect.height +
-            lineWidth(origSource) / 2,
+            (nodeStyle === 'card'
+              ? origSource.state.rect.height / 2
+              : origSource.state.rect.height + lineWidth(origSource) / 2),
         ];
         const target: [number, number] = [
           origTarget.state.rect.x,
           origTarget.state.rect.y +
-            origTarget.state.rect.height +
-            lineWidth(origTarget) / 2,
+            (nodeStyle === 'card'
+              ? origTarget.state.rect.height / 2
+              : origTarget.state.rect.height + lineWidth(origTarget) / 2),
         ];
         return linkShape({ source, target });
       });

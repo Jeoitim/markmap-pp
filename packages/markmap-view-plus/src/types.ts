@@ -36,6 +36,8 @@ export interface IMarkmapJSONOptions {
 
 export type IMarkmapMode = 'display' | 'editable';
 
+export type IMarkmapNodeStyle = 'classic' | 'card';
+
 export interface IMarkmapOptions {
   autoFit: boolean;
   duration: number;
@@ -63,6 +65,12 @@ export interface IMarkmapOptions {
   inputPlaceholder: string;
 
   // Theme options
+  /** Node appearance. Card mode draws rounded SVG surfaces behind node HTML. */
+  nodeStyle: IMarkmapNodeStyle;
+  nodeFill: (node: INode) => string;
+  nodeBorder: (node: INode) => string;
+  nodeBorderWidth: (node: INode) => number;
+  nodeRadius: (node: INode) => number;
   color: (node: INode) => string;
   lineWidth: (node: INode) => number;
   maxWidth: number;

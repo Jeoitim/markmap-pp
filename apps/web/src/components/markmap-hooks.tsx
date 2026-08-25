@@ -2,8 +2,10 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { createPortal } from 'react-dom'
 import DOMPurify from 'dompurify'
 import katex from 'katex'
-import { defaultOptions, deriveOptions, Markmap, toMarkdown, Transformer } from 'markmap-plus'
-import type { IMarkmapJSONOptions, IMarkmapOptions } from 'markmap-plus'
+import { deriveOptions, Transformer } from 'markmap-plus'
+import type { IMarkmapJSONOptions } from 'markmap-plus'
+import { defaultOptions, Markmap, toMarkdown } from 'markmap-view-plus'
+import type { IMarkmapOptions } from 'markmap-view-plus'
 import type { Diagnostic } from '@codemirror/lint'
 import katexStyles from 'katex/dist/katex.min.css?inline'
 import 'katex/dist/katex.min.css'
@@ -18,6 +20,7 @@ import VisualMarkdownEditor, { type VisualBlockShortcutId, type VisualMarkdownEd
 import AgentPanel, { type AgentCommitResult, type AgentMutationResult } from './agent-panel'
 import { mermaidRenderId, mermaidViewBoxSize, renderMermaidSvg, type MermaidRenderOptions } from './mermaid-renderer'
 import { DEFAULT_MERMAID_TIMELINE_WIDTH } from './mermaid-enhanced-theme'
+import { createEnhancedMarkmapOptions, postprocessEnhancedMarkmapSvg } from './markmap-enhanced-theme'
 import { inspectMermaid } from './mermaid-lint'
 import type { AgentSourceFile } from './agent-client'
 import { normalizeWorkspaceLocator, workspaceKeyFor, type AgentWorkspaceRef, type AgentWorkspaceSelectionResult } from './agent-history'
@@ -382,6 +385,7 @@ interface AppSettings {
   colorFreezeLevel: number
   showGrid: boolean
   previewMermaid: boolean
+  markmapEnhancedTheme: boolean
   mermaidEnhancedTheme: boolean
   mermaidVerticalTimeline: boolean
   mermaidTimelineWidth: number
@@ -420,6 +424,7 @@ const defaultSettings: AppSettings = {
   colorFreezeLevel: 2,
   showGrid: true,
   previewMermaid: false,
+  markmapEnhancedTheme: true,
   mermaidEnhancedTheme: true,
   mermaidVerticalTimeline: true,
   mermaidTimelineWidth: DEFAULT_MERMAID_TIMELINE_WIDTH,
@@ -1346,6 +1351,7 @@ function loadSettings(): AppSettings {
       editorFont,
       editorHighlightTheme,
       previewFont,
+      markmapEnhancedTheme: typeof stored.markmapEnhancedTheme === 'boolean' ? stored.markmapEnhancedTheme : defaultSettings.markmapEnhancedTheme,
       mermaidEnhancedTheme: typeof stored.mermaidEnhancedTheme === 'boolean' ? stored.mermaidEnhancedTheme : defaultSettings.mermaidEnhancedTheme,
       mermaidVerticalTimeline: typeof stored.mermaidVerticalTimeline === 'boolean' ? stored.mermaidVerticalTimeline : defaultSettings.mermaidVerticalTimeline,
       mermaidTimelineWidth: normalizeMermaidTimelineWidth(stored.mermaidTimelineWidth),
@@ -2014,7 +2020,7 @@ export default function MarkmapHooks() {
   const resetPreferenceSection = (section: PreferenceSection) => {
     setSettings((current) => {
       if (section === 'editor') return { ...current, editorFontSize: defaultSettings.editorFontSize, editorFont: defaultSettings.editorFont, editorWeight: defaultSettings.editorWeight, editorHighlightTheme: defaultSettings.editorHighlightTheme }
-      if (section === 'preview') return { ...current, previewNodeNavigation: defaultSettings.previewNodeNavigation, previewFontSize: defaultSettings.previewFontSize, previewFont: defaultSettings.previewFont, previewWeight: defaultSettings.previewWeight, colorFreezeLevel: defaultSettings.colorFreezeLevel, showGrid: defaultSettings.showGrid, previewMermaid: defaultSettings.previewMermaid, mermaidEnhancedTheme: defaultSettings.mermaidEnhancedTheme, mermaidVerticalTimeline: defaultSettings.mermaidVerticalTimeline, mermaidTimelineWidth: defaultSettings.mermaidTimelineWidth }
+      if (section === 'preview') return { ...current, previewNodeNavigation: defaultSettings.previewNodeNavigation, previewFontSize: defaultSettings.previewFontSize, previewFont: defaultSettings.previewFont, previewWeight: defaultSettings.previewWeight, colorFreezeLevel: defaultSettings.colorFreezeLevel, showGrid: defaultSettings.showGrid, previewMermaid: defaultSettings.previewMermaid, markmapEnhancedTheme: defaultSettings.markmapEnhancedTheme, mermaidEnhancedTheme: defaultSettings.mermaidEnhancedTheme, mermaidVerticalTimeline: defaultSettings.mermaidVerticalTimeline, mermaidTimelineWidth: defaultSettings.mermaidTimelineWidth }
       if (section === 'appearance') {
         const nextDark = resolveThemeDark(defaultSettings.themeMode)
         return { ...current, themeMode: defaultSettings.themeMode, lightThemePreset: defaultSettings.lightThemePreset, darkThemePreset: defaultSettings.darkThemePreset, lightThemeBackgroundOverride: defaultSettings.lightThemeBackgroundOverride, darkThemeBackgroundOverride: defaultSettings.darkThemeBackgroundOverride, lightThemeBackground: defaultSettings.lightThemeBackground, darkThemeBackground: defaultSettings.darkThemeBackground, previewBackgroundColor: nextDark ? defaultSettings.darkThemeBackground : defaultSettings.lightThemeBackground }
@@ -2362,7 +2368,7 @@ export default function MarkmapHooks() {
     const color = backgroundColor && !preserveDocumentColors
       ? (node: Parameters<IMarkmapOptions['color']>[0]) => accessibleBranchColor(backgroundColor, baseColor(node))
       : baseColor
-    return {
+    const baseOptions: Partial<IMarkmapOptions> = {
       ...defaultOptions,
       autoFit: false,
       editable: true,
@@ -2378,7 +2384,20 @@ export default function MarkmapHooks() {
       ...codeOptions,
       color,
     }
-  }, [syncFromMap])
+    if (!settings.markmapEnhancedTheme || !backgroundColor) return baseOptions
+    return {
+      ...baseOptions,
+      ...createEnhancedMarkmapOptions({
+        themeKey: activeThemePreset,
+        backgroundColor,
+        textColor: previewTextColor,
+        branchColor: color,
+        preserveDocumentColors,
+      }),
+      ...codeOptions,
+      color,
+    }
+  }, [activeThemePreset, previewTextColor, settings.markmapEnhancedTheme, syncFromMap])
 
   const undoLastChange = useCallback(() => {
     const previous = historyRef.current.pop()
@@ -4681,6 +4700,12 @@ export default function MarkmapHooks() {
     clone.style.setProperty('--markmap-code-color', codeColor)
     clone.style.setProperty('--markmap-circle-open-bg', darkMode ? '#191c22' : '#ffffff')
     clone.style.setProperty('--markmap-a-color', linkColor)
+    if (settings.markmapEnhancedTheme) postprocessEnhancedMarkmapSvg(clone, {
+      themeKey: exportMermaidThemeKey,
+      backgroundColor,
+      textColor,
+      preserveDocumentColors: documentOwnsBranchColors,
+    })
     clone.querySelectorAll<SVGTextElement>('text, tspan').forEach((element) => element.style.setProperty('fill', textColor, 'important'))
     const style = document.createElementNS('http://www.w3.org/2000/svg', 'style')
     style.textContent = `${katexStyles}
@@ -4770,10 +4795,12 @@ ${documentRenderConfig.style}
       const height = Number(foreignObject?.getAttribute('height') || 30) + extraHeight
       if (foreignObject && extraHeight) foreignObject.setAttribute('height', String(height))
       const line = element.querySelector(':scope > line')
+      const card = element.querySelector<SVGRectElement>(':scope > .markmap-node-card')
       if (line && extraHeight) {
         line.setAttribute('y1', String(height + .6875))
         line.setAttribute('y2', String(height + .6875))
       }
+      if (card && extraHeight) card.setAttribute('height', String(height))
       return { element, path: element.getAttribute('data-path') || '', x: match ? Number(match[1]) : 0, baseY: match ? Number(match[2]) : 0, height, extraHeight }
     })
     const exportNodeByPath = new Map(exportNodes.map((node) => [node.path, node]))
@@ -4791,8 +4818,9 @@ ${documentRenderConfig.style}
       const parent = exportNodeByPath.get(path.split('.').slice(0, -1).join('.'))
       const numbers = link.getAttribute('d')?.match(/-?[\d.]+/g)?.map(Number) || []
       if (!node || !parent || numbers.length < 8) return
-      const startY = (exportPositions.get(parent.path) || parent.baseY) + parent.height + .6875
-      const endY = (exportPositions.get(node.path) || node.baseY) + node.height + .6875
+      const cardMode = Boolean(parent.element.querySelector(':scope > .markmap-node-card'))
+      const startY = (exportPositions.get(parent.path) || parent.baseY) + (cardMode ? parent.height / 2 : parent.height + .6875)
+      const endY = (exportPositions.get(node.path) || node.baseY) + (cardMode ? node.height / 2 : node.height + .6875)
       link.setAttribute('d', `M${numbers[0]},${startY}C${numbers[2]},${startY},${numbers[4]},${endY},${numbers[6]},${endY}`)
     })
     const liveInputs = Array.from(svgRef.current?.querySelectorAll<HTMLInputElement>('foreignObject input[type="checkbox"]') || [])
@@ -5684,6 +5712,7 @@ ${documentRenderConfig.style}
                 </> : <>
                   {documentRenderConfig.optionKeys.length > 0 && <div className="settings-note code-options-note"><Icon name="check" /><span>{locale === 'en-US' ? `${t('Frontmatter 正在控制：')}${documentRenderConfig.optionKeys.join(', ')}${t('。代码配置优先于此面板。')}` : `Frontmatter 正在控制：${documentRenderConfig.optionKeys.join('、')}。代码配置优先于此面板。`}</span></div>}
                   <div className="preferences-section-heading"><strong>{t('思维导图显示')}</strong><small>{t('调整节点文字、层级颜色和布局表现。')}</small></div>
+                  <label className="switch-field"><span><strong>{t('增强思维导图主题')}</strong><small>{t('使用跟随社区主题的圆角节点、描边和连线；关闭后恢复 Markmap 原生样式。')}</small></span><input type="checkbox" checked={settings.markmapEnhancedTheme} onChange={(event) => updateSettings('markmapEnhancedTheme', event.target.checked)} /></label>
                   <div className="font-samples"><small>{t('字体预览')}{(codeFont.controlsFamily || codeFont.controlsSize || codeFont.controlsWeight) && ` · ${t('代码配置')}`}</small><span style={fontPreviewStyle}>{t('思维导图')} Mind Map 0123</span></div>
                   <label className={`field ${codeFont.controlsFamily ? 'code-controlled' : ''}`}><span>{t('字体')}{codeFont.controlsFamily && <b>{t('由代码控制')}</b>}</span><select value={settings.previewFont} disabled={codeFont.controlsFamily} onChange={(event) => updateSettings('previewFont', event.target.value as PreviewFont)}>{Object.entries(previewFonts).map(([value, font]) => <option key={value} value={value}>{font.label}</option>)}</select></label>
                   <label className={`field ${codeFont.controlsSize ? 'code-controlled' : ''}`}><span>{t('节点字号')} <b>{codeFont.controlsSize ? `${effectiveFontSizeCss} · ${t('代码')}` : `${settings.previewFontSize}px`}</b></span><input type="range" min="12" max="28" value={settings.previewFontSize} disabled={codeFont.controlsSize} onChange={(event) => updateSettings('previewFontSize', Number(event.target.value))} /><small>{t('适应画布后，文字显示大小基本不变；字号主要影响节点排版和换行，通常无需调整。')}</small></label>
