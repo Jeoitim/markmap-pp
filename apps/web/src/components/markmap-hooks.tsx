@@ -1159,15 +1159,7 @@ function StandaloneMermaidPreview({ source, theme, renderOptions, onRendered, on
 
   useEffect(() => {
     let disposed = false
-    // Reset the previous diagram immediately so a stale SVG cannot remain visible while the next source renders.
-    setSvg('')
-    setError('')
-    setDiagramSize(null)
-    setPan({ x: 0, y: 0 })
-    setZoom(1)
-    onRendered(null)
-    onFitReady(null)
-    if (!source.trim()) return () => { disposed = true }
+    if (!source.trim()) return () => { disposed = true; onRendered(null) }
     void renderMermaidSvg(source, mermaidRenderId(`standalone:${source}`), theme, { ...renderOptions, width: Math.max(340, viewportRef.current?.clientWidth || 640) }).then((rendered) => {
       if (disposed) return
       setSvg(rendered)
@@ -1178,7 +1170,7 @@ function StandaloneMermaidPreview({ source, theme, renderOptions, onRendered, on
       setError(reason instanceof Error ? reason.message : 'Mermaid 图表语法无法渲染')
       onRendered(null)
     })
-    return () => { disposed = true }
+    return () => { disposed = true; onRendered(null) }
   }, [onFitReady, onRendered, renderOptions, source, theme])
 
   const fitToViewport = useCallback(() => {
@@ -5601,7 +5593,7 @@ ${documentRenderConfig.style}
                     <button type="button" onClick={() => standaloneMermaidFit?.()} disabled={!standaloneMermaidFit} title={t('适应画布')} aria-label={t('适应画布')}><Icon name="focus" /></button>
                     <button type="button" onClick={() => openPreferencesPanel('preview')} title={t('预览设置')} aria-label={t('预览设置')}><Icon name="settings" /></button>
                   </div>
-                  <StandaloneMermaidPreview source={renderedMarkdown} theme={previewDarkMode ? 'dark' : 'default'} renderOptions={mermaidPreviewRenderOptions} onRendered={setStandaloneMermaidViewer} onFitReady={registerStandaloneMermaidFit} />
+                  <StandaloneMermaidPreview key={`${previewDarkMode ? 'dark' : 'default'}:${JSON.stringify(mermaidPreviewRenderOptions)}:${renderedMarkdown}`} source={renderedMarkdown} theme={previewDarkMode ? 'dark' : 'default'} renderOptions={mermaidPreviewRenderOptions} onRendered={setStandaloneMermaidViewer} onFitReady={registerStandaloneMermaidFit} />
                 </div>
               : <div className={effectiveShowGrid ? 'map-canvas' : 'map-canvas no-grid'} onContextMenu={handlePreviewContextMenu} onPointerDown={handlePreviewBlankPointerDown} onClickCapture={handlePreviewClick} style={{ '--preview-background': previewBackgroundColor, '--preview-foreground': previewTextColor } as React.CSSProperties}>
                   <div className="preview-floating-tools">
