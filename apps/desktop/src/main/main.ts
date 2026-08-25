@@ -259,7 +259,7 @@ async function openMarkdownDialog(
     title: '打开 Markdown / Mermaid 文件',
     properties: ['openFile'],
     filters: [
-      { name: 'Markdown / Mermaid', extensions: ['md', 'markdown', 'mmd'] },
+      { name: 'Markdown / Mermaid', extensions: ['md', 'markdown', 'mmd', 'mermaid'] },
       { name: '文本文件', extensions: ['txt'] },
     ],
   });

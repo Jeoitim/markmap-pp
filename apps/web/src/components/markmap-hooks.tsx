@@ -266,7 +266,7 @@ function isMarkdownThemeKey(value: unknown): value is MarkdownThemeKey {
 }
 
 function loadPreferredEditorMode(): DocumentEditorMode {
-  try { return localStorage.getItem(EDITOR_MODE_KEY) === 'visual' ? 'visual' : 'source' } catch { return 'source' }
+  try { return localStorage.getItem(EDITOR_MODE_KEY) === 'source' ? 'source' : 'visual' } catch { return 'visual' }
 }
 
 function savePreferredEditorMode(mode: DocumentEditorMode) {
@@ -735,11 +735,11 @@ function baseName(path: string) {
 }
 
 function documentModeForName(name: string): DocumentMode {
-  return /\.mmd$/i.test(name) ? 'mermaid' : 'markdown'
+  return /\.(?:mmd|mermaid)$/i.test(name) ? 'mermaid' : 'markdown'
 }
 
 function documentStem(name: string) {
-  return baseName(name.replaceAll('\\', '/')).replace(/\.(?:md|markdown|mmd)$/i, '')
+  return baseName(name.replaceAll('\\', '/')).replace(/\.(?:md|markdown|mmd|mermaid)$/i, '')
 }
 
 function documentNameForMode(name: string, mode: DocumentMode) {
@@ -753,7 +753,7 @@ function documentMimeType(mode: DocumentMode) {
 
 function historicalFileName(path: string, commitSha: string) {
   const name = baseName(path)
-  const match = name.match(/^(.*?)(\.(?:md|markdown))$/i)
+  const match = name.match(/^(.*?)(\.(?:md|markdown|mmd|mermaid))$/i)
   return `${match?.[1] || name} [${commitSha.slice(0, 7)}]${match?.[2] || '.md'}`
 }
 
@@ -2025,8 +2025,12 @@ export default function MarkmapHooks() {
       return { ...current, autoSave: defaultSettings.autoSave, autoSaveDelay: defaultSettings.autoSaveDelay, startupBehavior: defaultSettings.startupBehavior, repositorySort: defaultSettings.repositorySort, repositorySortDirection: defaultSettings.repositorySortDirection, titleBarBrand: defaultSettings.titleBarBrand, titleBarMaterial: defaultSettings.titleBarMaterial }
     })
     if (section === 'editor') {
-      setDocumentEditorMode('source')
-      savePreferredEditorMode('source')
+      const mode = documentMode === 'markdown' ? 'visual' : 'source'
+      setDocumentEditorMode(mode)
+      savePreferredEditorMode('visual')
+      const nextTabs = documentTabsRef.current.map((tab) => tab.id === activeTabId ? { ...tab, editorMode: 'visual' as const } : tab)
+      documentTabsRef.current = nextTabs
+      setDocumentTabs(nextTabs)
     }
     if (section === 'appearance') setDark(resolveThemeDark(defaultSettings.themeMode))
     if (section === 'shortcuts') { setShortcutEditing(null); setShortcutNotice(''); setShortcutConflictId(null) }
@@ -2286,13 +2290,15 @@ export default function MarkmapHooks() {
     if (!active || mode === documentMode) return
     const canRenameStandalone = !active.desktopFileId && !active.repositoryPath && !active.localPath
     const nextName = canRenameStandalone ? documentNameForMode(fileName, mode) : fileName
-    const nextTabs = documentTabsRef.current.map((tab) => tab.id === activeTabId ? { ...tab, mode, name: nextName, editorMode: mode === 'mermaid' ? 'source' : tab.editorMode } : tab)
+    const markdownEditorMode = active.editorMode || loadPreferredEditorMode()
+    const nextTabs = documentTabsRef.current.map((tab) => tab.id === activeTabId ? { ...tab, mode, name: nextName } : tab)
     documentTabsRef.current = nextTabs
     setDocumentTabs(nextTabs)
     mermaidDiagnosticsRevisionRef.current += 1
     setMermaidDiagnostics([])
+    setShowDiagnostics(false)
     setDocumentMode(mode)
-    if (mode === 'mermaid') setDocumentEditorMode('source')
+    setDocumentEditorMode(mode === 'mermaid' ? 'source' : markdownEditorMode)
     if (nextName !== fileName) setFileName(nextName)
     setStandaloneMermaidViewer(null)
     setMermaidViewer(null)
@@ -2706,7 +2712,7 @@ export default function MarkmapHooks() {
       return
     }
     const occupied = new Set(buildLocalRepositoryRows(repository.files, new Set()).map((row) => row.path))
-    const extension = clipboard.target.type === 'file' ? clipboard.target.name.match(/(\.(?:md|markdown))$/i)?.[1] || '' : ''
+    const extension = clipboard.target.type === 'file' ? clipboard.target.name.match(/(\.(?:md|markdown|mmd|mermaid))$/i)?.[1] || '' : ''
     const stem = extension ? clipboard.target.name.slice(0, -extension.length) : clipboard.target.name
     let destinationName = clipboard.target.name
     let destinationRoot = joinPath(destinationFolder, destinationName)
@@ -2771,7 +2777,7 @@ export default function MarkmapHooks() {
     const name = localRepositoryRenameValue.trim()
     setRenamingLocalRepositoryTarget(null)
     if (!target || target.type === 'root' || !name || name === target.name || name.includes('/') || name.includes('\\')) return
-    if (target.type === 'file' && !/\.(md|markdown)$/i.test(name)) { setLocalGitError('Markdown 文件名需要以 .md 或 .markdown 结尾'); return }
+    if (target.type === 'file' && !/\.(md|markdown|mmd|mermaid)$/i.test(name)) { setLocalGitError('文档文件名需要以 .md、.markdown、.mmd 或 .mermaid 结尾'); return }
     if (name !== target.name) {
       const desktop = desktopApi()
       const repositoryId = localGitState.activeId
@@ -3650,7 +3656,7 @@ export default function MarkmapHooks() {
     const name = requestedName.trim()
     if (!name || name === target.name) return
     const nextPath = joinPath(parentPath(target.path), name)
-    if (!validRepositoryPath(nextPath) || (target.type === 'file' && !/\.md$/i.test(nextPath))) { setGithubError('名称无效，Markdown 文件必须以 .md 结尾'); return }
+    if (!validRepositoryPath(nextPath) || (target.type === 'file' && !/\.(md|markdown|mmd|mermaid)$/i.test(nextPath))) { setGithubError('名称无效，文档文件必须以 .md、.markdown、.mmd 或 .mermaid 结尾'); return }
     await relocateRepositoryTarget(target, nextPath, false)
   }
 
@@ -5447,7 +5453,7 @@ ${documentRenderConfig.style}
         </div>
         <div className="document-name" title={fileName || '当前没有打开文件'}>{hasOpenDocument && <span className={`save-dot ${titleSyncState}`} />}<span>{fileName || '当前没有打开文件'}</span><small>{hasOpenDocument ? titleSyncText : '打开或新建 Markdown'}</small></div>
         <nav ref={actionsRef} className="actions" aria-label="文档操作">
-          <input ref={fileInputRef} className="visually-hidden" type="file" accept=".md,.markdown,.mmd,text/markdown,text/plain" onChange={openFile} />
+          <input ref={fileInputRef} className="visually-hidden" type="file" accept=".md,.markdown,.mmd,.mermaid,text/markdown,text/plain" onChange={openFile} />
           <button type="button" className="button secondary collapsible-action" onClick={() => void chooseMarkdownFile()}><Icon name="folder" /><span>打开</span></button>
           <button type="button" className="button secondary collapsible-action" onClick={undoLastChange} disabled={!canUndo} title="撤回上一次修改"><Icon name="undo" /><span>撤回</span></button>
           <button type="button" className="button primary" disabled={!hasOpenDocument} onClick={() => { setExportError(''); setExportTab('file'); setActivePanel('export') }}><Icon name="download" /><span>导出</span></button>
@@ -5704,13 +5710,13 @@ ${documentRenderConfig.style}
               <div className="preferences-page-toolbar"><div><strong>{preferenceSectionTitle}</strong><small>{t('当前页设置会立即生效')}</small></div><button className="reset-settings-button" type="button" onClick={() => resetPreferenceSection(preferenceSection)}><Icon name="refresh" />{t('恢复默认设置')}</button></div>
               {preferenceSection === 'editor' && <div className="settings-body preferences-section-body">
                 <div className="preferences-section-heading"><strong>{t('编辑体验')}</strong><small>{t('控制源码、视觉模式和输入辅助。')}</small></div>
-                <section className="editor-mode-setting experimental-setting" aria-labelledby="editor-mode-setting-title">
+                <section className="editor-mode-setting" aria-labelledby="editor-mode-setting-title">
                   <div className="editor-mode-setting-copy">
-                    <div className="editor-mode-setting-title"><strong id="editor-mode-setting-title">{t('WYSIWYG（即时渲染）')} <b>{t('实验性')}</b></strong></div>
+                    <div className="editor-mode-setting-title"><strong id="editor-mode-setting-title">{t('Markdown显示模式')}</strong></div>
                     <small>{t('视觉模式类似 Typora/MarkText，编辑时实时渲染 Markdown。')}</small>
                     {documentMode === 'mermaid' && <div className="editor-mode-setting-warning"><Icon name="warning" /><span>{t('Mermaid 不支持视觉模式，已自动切换回源码模式。')}</span></div>}
                   </div>
-                  <div className="editor-mode-setting-tabs" role="tablist" aria-label={t('Markdown 编辑模式')}>
+                  <div className="editor-mode-setting-tabs" role="tablist" aria-label={t('Markdown显示模式')}>
                     <button type="button" className={documentEditorMode === 'source' ? 'active' : ''} role="tab" aria-selected={documentEditorMode === 'source'} onClick={() => changeDocumentEditorMode('source')}><Icon name="svg-editor" /><span>{t('源码')}</span></button>
                     <button type="button" className={documentEditorMode === 'visual' ? 'active' : ''} role="tab" aria-selected={documentEditorMode === 'visual'} onClick={() => changeDocumentEditorMode('visual')} disabled={documentMode !== 'markdown'}><Icon name="map" /><span>{t('视觉')}</span></button>
                   </div>

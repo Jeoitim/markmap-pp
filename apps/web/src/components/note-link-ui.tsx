@@ -122,6 +122,7 @@ export function SelectionActionMenu(props: SelectionActionMenuProps) {
   const [colorOpen, setColorOpen] = useState(false)
   const [colorState, setColorState] = useState<SelectionColorState>(loadSelectionColorState)
   const [colorTargetIndex, setColorTargetIndex] = useState(0)
+  const [, setFormattingRevision] = useState(0)
   const colorOptions = colorState.colorsByPalette[colorState.palette]
   const [customColor, setCustomColor] = useState(() => colorOptions[0] || '#2563eb')
   const formatting = Boolean(props.formatting)
@@ -178,7 +179,19 @@ export function SelectionActionMenu(props: SelectionActionMenuProps) {
       })
       props.formatting?.setInlineStyle(`color:${color}`)
     }
-    const button = (mark: 'strong' | 'emphasis' | 'strikethrough' | 'inlineCode', label: string, title: string) => <button type="button" role="menuitem" className={props.formatting?.isMarkActive(mark) ? 'active' : ''} aria-label={label} title={title} onPointerDown={preventSelectionLoss} onClick={() => props.formatting?.toggleMark(mark)}>{mark === 'strong' ? <b>B</b> : mark === 'emphasis' ? <i>I</i> : mark === 'strikethrough' ? <s>S</s> : <code>&lt;/&gt;</code>}</button>
+    const applyMark = (mark: 'strong' | 'emphasis' | 'strikethrough' | 'inlineCode') => {
+      props.formatting?.toggleMark(mark)
+      setFormattingRevision((revision) => revision + 1)
+    }
+    const applyInlineStyle = (style: 'underline' | `color:${string}` | `highlight:${string}` | null) => {
+      props.formatting?.setInlineStyle(style)
+      setFormattingRevision((revision) => revision + 1)
+    }
+    const applyMath = () => {
+      mathAction?.()
+      setFormattingRevision((revision) => revision + 1)
+    }
+    const button = (mark: 'strong' | 'emphasis' | 'strikethrough' | 'inlineCode', label: string, title: string) => <button type="button" role="menuitem" className={props.formatting?.isMarkActive(mark) ? 'active' : ''} aria-label={label} title={title} onPointerDown={preventSelectionLoss} onClick={() => applyMark(mark)}>{mark === 'strong' ? <b>B</b> : mark === 'emphasis' ? <span className="selection-italic-glyph">I</span> : mark === 'strikethrough' ? <s>S</s> : <code>&lt;/&gt;</code>}</button>
     const preserveSelection = (event: React.MouseEvent<HTMLDivElement>) => {
       if (event.target instanceof HTMLInputElement || event.target instanceof HTMLSelectElement) return
       event.preventDefault()
@@ -187,11 +200,11 @@ export function SelectionActionMenu(props: SelectionActionMenuProps) {
     return <div ref={menuRef} className="selection-action-menu selection-formatting-menu" role="toolbar" aria-label={t('所选文字格式')} style={{ left, top }} onPointerDown={(event) => { if (!(event.target instanceof HTMLInputElement) && !(event.target instanceof HTMLSelectElement)) event.preventDefault(); event.stopPropagation() }} onMouseDown={preserveSelection}>
       {button('strong', t('粗体'), t('粗体'))}
       {button('emphasis', t('斜体'), t('斜体'))}
-      <button type="button" role="menuitem" className={props.formatting.isInlineStyleActive('underline') ? 'active' : ''} aria-label={t('下划线')} title={t('下划线')} onPointerDown={preventSelectionLoss} onClick={() => props.formatting?.setInlineStyle('underline')}><u>U</u></button>
+      <button type="button" role="menuitem" className={props.formatting.isInlineStyleActive('underline') ? 'active' : ''} aria-label={t('下划线（HTML 扩展）')} title={t('下划线（HTML 扩展）')} onPointerDown={preventSelectionLoss} onClick={() => applyInlineStyle(props.formatting?.isInlineStyleActive('underline') ? null : 'underline')}><u>U</u></button>
       {button('strikethrough', t('删除线'), t('删除线'))}
       {button('inlineCode', t('行内代码'), t('行内代码'))}
-      <button type="button" role="menuitem" className={props.formatting.isInlineStyleActive(`highlight:${highlightColor}`) ? 'active' : ''} aria-label={t('荧光')} title={t('荧光')} onPointerDown={preventSelectionLoss} onClick={() => props.formatting?.setInlineStyle(props.formatting?.isInlineStyleActive(`highlight:${highlightColor}`) ? null : `highlight:${highlightColor}`)}><SelectionHighlighterIcon /></button>
-      {mathAction && <button type="button" role="menuitem" className={mathActive ? 'active' : ''} aria-label={t('数学公式')} title={t('数学公式')} onPointerDown={preventSelectionLoss} onClick={mathAction}>∑</button>}
+      <button type="button" role="menuitem" className={props.formatting.isInlineStyleActive(`highlight:${highlightColor}`) ? 'active' : ''} aria-label={t('荧光')} title={t('荧光')} onPointerDown={preventSelectionLoss} onClick={() => applyInlineStyle(props.formatting?.isInlineStyleActive(`highlight:${highlightColor}`) ? null : `highlight:${highlightColor}`)}><SelectionHighlighterIcon /></button>
+      {mathAction && <button type="button" role="menuitem" className={mathActive ? 'active' : ''} aria-label={t('数学公式')} title={t('数学公式')} onPointerDown={preventSelectionLoss} onClick={applyMath}>∑</button>}
       <button type="button" role="menuitem" className={colorOpen ? 'active' : ''} aria-label={t('文字颜色')} title={t('文字颜色')} aria-expanded={colorOpen} onPointerDown={preventSelectionLoss} onClick={() => setColorOpen((open) => !open)}><span className="selection-color-glyph">A</span></button>
       <button type="button" role="menuitem" className="link-action" aria-label={props.hasLink ? t('更改笔记链接…') : t('链接到笔记…')} title={props.hasLink ? t('更改笔记链接…') : t('链接到笔记…')} onPointerDown={preventSelectionLoss} onClick={props.onLink}>↗</button>
       {props.hasLink && <button type="button" role="menuitem" aria-label={t('移除链接')} title={t('移除链接')} onPointerDown={preventSelectionLoss} onClick={props.onRemoveLink}>×</button>}
@@ -235,6 +248,7 @@ interface MobileSelectionActionBarProps {
 
 export function MobileSelectionActionBar(props: MobileSelectionActionBarProps) {
   const { t } = useI18n()
+  const [, setFormattingRevision] = useState(0)
   const [colorOpen, setColorOpen] = useState(false)
   const [colorState, setColorState] = useState<SelectionColorState>(loadSelectionColorState)
   const [colorTargetIndex, setColorTargetIndex] = useState(0)
@@ -246,11 +260,19 @@ export function MobileSelectionActionBar(props: MobileSelectionActionBarProps) {
     action()
   }
   const formatting = props.formatting
+  const applyMark = (mark: 'strong' | 'emphasis' | 'strikethrough' | 'inlineCode') => {
+    formatting?.toggleMark(mark)
+    setFormattingRevision((revision) => revision + 1)
+  }
+  const applyInlineStyle = (style: 'underline' | `color:${string}` | `highlight:${string}` | null) => {
+    formatting?.setInlineStyle(style)
+    setFormattingRevision((revision) => revision + 1)
+  }
   const selectColor = (index: number) => {
     const color = colorOptions[index]
     setColorTargetIndex(index)
     setCustomColor(color)
-    formatting?.setInlineStyle(`color:${color}`)
+    applyInlineStyle(`color:${color}`)
   }
   const selectPalette = (palette: SelectionColorPalette) => {
     const colors = colorState.colorsByPalette[palette] || selectionColorPaletteDefaults[palette]
@@ -281,18 +303,18 @@ export function MobileSelectionActionBar(props: MobileSelectionActionBarProps) {
       saveSelectionColorState(next)
       return next
     })
-    formatting?.setInlineStyle(`color:${color}`)
+    applyInlineStyle(`color:${color}`)
   }
   return <div className="mobile-selection-action-bar" role="toolbar" aria-label={t('所选文字格式')} onPointerDown={(event) => { if (!(event.target instanceof HTMLInputElement) && !(event.target instanceof HTMLSelectElement)) event.preventDefault(); event.stopPropagation() }} onMouseDown={(event) => { if (!(event.target instanceof HTMLInputElement) && !(event.target instanceof HTMLSelectElement)) event.preventDefault(); event.stopPropagation() }}>
     {!formatting && props.onInlineMath && <button type="button" className={props.inlineMathActive ? 'active' : ''} aria-label={t('数学公式')} onPointerDown={runAction(props.onInlineMath)}>∑<em>{t('数学公式')}</em></button>}
     {formatting && <>
-      <button type="button" className={formatting.isMarkActive('strong') ? 'active' : ''} aria-label={t('粗体')} onPointerDown={runAction(() => formatting.toggleMark('strong'))}><b>B</b></button>
-      <button type="button" className={formatting.isMarkActive('emphasis') ? 'active' : ''} aria-label={t('斜体')} onPointerDown={runAction(() => formatting.toggleMark('emphasis'))}><i>I</i></button>
-       <button type="button" className={formatting.isInlineStyleActive('underline') ? 'active' : ''} aria-label={t('下划线')} onPointerDown={runAction(() => formatting.setInlineStyle('underline'))}><u>U</u></button>
-      <button type="button" className={formatting.isMarkActive('strikethrough') ? 'active' : ''} aria-label={t('删除线')} onPointerDown={runAction(() => formatting.toggleMark('strikethrough'))}><s>S</s></button>
-      <button type="button" className={formatting.isMarkActive('inlineCode') ? 'active' : ''} aria-label={t('行内代码')} onPointerDown={runAction(() => formatting.toggleMark('inlineCode'))}><code>&lt;/&gt;</code></button>
-      <button type="button" className={formatting.isInlineStyleActive('highlight:#fff09c') ? 'active' : ''} aria-label={t('荧光')} onPointerDown={runAction(() => formatting.setInlineStyle(formatting.isInlineStyleActive('highlight:#fff09c') ? null : 'highlight:#fff09c'))}><SelectionHighlighterIcon /></button>
-      {formatting.setInlineMath && <button type="button" className={formatting.isInlineMathActive?.() ? 'active' : ''} aria-label={t('数学公式')} onPointerDown={runAction(formatting.setInlineMath)}>∑</button>}
+      <button type="button" className={formatting.isMarkActive('strong') ? 'active' : ''} aria-label={t('粗体')} onPointerDown={runAction(() => applyMark('strong'))}><b>B</b></button>
+      <button type="button" className={formatting.isMarkActive('emphasis') ? 'active' : ''} aria-label={t('斜体')} onPointerDown={runAction(() => applyMark('emphasis'))}><span className="selection-italic-glyph">I</span></button>
+      <button type="button" className={formatting.isInlineStyleActive('underline') ? 'active' : ''} aria-label={t('下划线（HTML 扩展）')} title={t('下划线（HTML 扩展）')} onPointerDown={runAction(() => applyInlineStyle(formatting.isInlineStyleActive('underline') ? null : 'underline'))}><u>U</u></button>
+      <button type="button" className={formatting.isMarkActive('strikethrough') ? 'active' : ''} aria-label={t('删除线')} onPointerDown={runAction(() => applyMark('strikethrough'))}><s>S</s></button>
+      <button type="button" className={formatting.isMarkActive('inlineCode') ? 'active' : ''} aria-label={t('行内代码')} onPointerDown={runAction(() => applyMark('inlineCode'))}><code>&lt;/&gt;</code></button>
+      <button type="button" className={formatting.isInlineStyleActive('highlight:#fff09c') ? 'active' : ''} aria-label={t('荧光')} onPointerDown={runAction(() => applyInlineStyle(formatting.isInlineStyleActive('highlight:#fff09c') ? null : 'highlight:#fff09c'))}><SelectionHighlighterIcon /></button>
+      {formatting.setInlineMath && <button type="button" className={formatting.isInlineMathActive?.() ? 'active' : ''} aria-label={t('数学公式')} onPointerDown={runAction(() => { formatting.setInlineMath?.(); setFormattingRevision((revision) => revision + 1) })}>∑</button>}
        <button type="button" className={colorOpen ? 'active' : ''} aria-label={t('文字颜色')} onPointerDown={runAction(() => setColorOpen((open) => !open))}><span className="selection-color-glyph">A</span></button>
        {colorOpen && <select className="selection-mobile-palette" value={colorState.palette} aria-label={t('色系')} onPointerDown={(event) => event.stopPropagation()} onChange={(event) => selectPalette(event.target.value as SelectionColorPalette)}>
          {selectionColorPaletteOrder.map((palette) => <option key={palette} value={palette}>{t(palette === 'classic' ? '经典' : palette === 'macaron' ? '马卡龙' : '莫兰迪')}</option>)}
@@ -300,7 +322,7 @@ export function MobileSelectionActionBar(props: MobileSelectionActionBarProps) {
        {colorOpen && <button type="button" className="selection-mobile-reset-color" aria-label={t('还原当前色系')} title={t('还原当前色系')} onPointerDown={runAction(restorePalette)}>↶</button>}
        {colorOpen && colorOptions.map((color, index) => <button type="button" key={`${index}:${color}`} className={`selection-mobile-color ${formatting.isInlineStyleActive(`color:${color}`) ? 'active' : ''}`} aria-label={color} onPointerDown={runAction(() => selectColor(index))}><span style={{ background: color }} /></button>)}
       {colorOpen && <label className="selection-mobile-custom-color" title={t('自定义颜色')} aria-label={t('自定义颜色')}><SelectionEyeDropperIcon /><input type="color" value={customColor} aria-label={t('自定义颜色')} onPointerDown={(event) => event.stopPropagation()} onMouseDown={(event) => event.stopPropagation()} onChange={(event) => updateSelectedColor(event.target.value)} /></label>}
-      {colorOpen && <button type="button" className="selection-mobile-clear-color" aria-label={t('清除文字颜色')} onPointerDown={runAction(() => { formatting.setInlineStyle(null); setColorOpen(false) })}>×</button>}
+      {colorOpen && <button type="button" className="selection-mobile-clear-color" aria-label={t('清除文字颜色')} onPointerDown={runAction(() => { applyInlineStyle(null); setColorOpen(false) })}>×</button>}
     </>}
     <button type="button" className="link-action" onPointerDown={runAction(props.onLink)}>{props.hasLink ? t('更改笔记链接…') : t('链接到笔记…')}</button>
     {props.hasLink && <button type="button" onPointerDown={runAction(props.onRemoveLink)}>{t('移除链接')}</button>}

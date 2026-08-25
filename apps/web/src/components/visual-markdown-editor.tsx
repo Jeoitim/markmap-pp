@@ -1,20 +1,25 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react'
-import { Editor, defaultValueCtx, editorViewCtx, parserCtx, rootCtx, serializerCtx } from '@milkdown/kit/core'
+import { Editor, defaultValueCtx, editorViewCtx, parserCtx, remarkStringifyOptionsCtx, rootCtx, serializerCtx } from '@milkdown/kit/core'
 import { listener, listenerCtx } from '@milkdown/kit/plugin/listener'
 import { clipboard } from '@milkdown/kit/plugin/clipboard'
 import { commonmark } from '@milkdown/kit/preset/commonmark'
 import { addRowWithAlignment, gfm } from '@milkdown/kit/preset/gfm'
 import { Fragment, type Node as ProseNode, type NodeType, type Schema } from '@milkdown/kit/prose/model'
 import { addColumnAfter, deleteColumn, deleteRow, isInTable, selectedRect } from '@milkdown/kit/prose/tables'
-import { AllSelection, TextSelection } from '@milkdown/kit/prose/state'
-import { $nodeSchema, $remark } from '@milkdown/kit/utils'
+import { AllSelection, NodeSelection, TextSelection } from '@milkdown/kit/prose/state'
+import type { EditorView } from '@milkdown/kit/prose/view'
+import { $markSchema, $nodeSchema, $remark } from '@milkdown/kit/utils'
 import type { MarkdownNode, Root } from '@milkdown/kit/transformer'
+import type { Handle as MarkdownHandler } from 'mdast-util-to-markdown'
 import { Milkdown, MilkdownProvider, useEditor, useInstance } from '@milkdown/react'
 import katex from 'katex'
 import 'katex/dist/katex.min.css'
 import remarkMath from 'remark-math'
 import { useI18n } from '../i18n-hook'
 import type { EditorCommand } from './markdown-editor'
+import { visualMarkSchemaName, type VisualInlineMark, type VisualInlineStyle } from './visual-inline-format'
+
+export type { VisualInlineMark, VisualInlineStyle } from './visual-inline-format'
 
 export interface VisualMarkdownEditorProps {
   value: string
@@ -57,9 +62,6 @@ export interface VisualMarkdownSelection {
   isInlineMathActive: () => boolean
   allowNative: () => void
 }
-
-export type VisualInlineMark = 'strong' | 'emphasis' | 'strikethrough' | 'inlineCode'
-export type VisualInlineStyle = 'underline' | `color:${string}` | `highlight:${string}`
 
 interface MarkdownParts {
   frontmatter: string
@@ -348,10 +350,7 @@ function visualHtmlAttribute(value: string) {
   return value.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 }
 
-const visualStyledTextSchema = $nodeSchema('visual_styled_text', () => ({
-  group: 'inline',
-  inline: true,
-  content: 'inline*',
+const visualStyledTextSchema = $markSchema('visual_styled_text', () => ({
   attrs: {
     style: {
       default: 'underline',
@@ -368,56 +367,74 @@ const visualStyledTextSchema = $nodeSchema('visual_styled_text', () => ({
       getAttrs: () => ({ style: 'underline' }),
     },
   ],
-  toDOM: (node) => ['span', { 'data-markmap-style': node.attrs.style, style: visualInlineStyleCss(node.attrs.style) }, 0],
+  toDOM: (mark) => ['span', { 'data-markmap-style': mark.attrs.style, style: visualInlineStyleCss(mark.attrs.style) }, 0],
   parseMarkdown: {
     match: ({ type }) => type === 'visualStyledText',
-    runner: (state, node, type) => {
-      state.openNode(type, { style: sanitizeVisualInlineStyle(String(node.style || '')) || 'underline' })
+    runner: (state, node, markType) => {
+      state.openMark(markType, { style: sanitizeVisualInlineStyle(String(node.style || '')) || 'underline' })
       state.next(node.children || [])
-      state.closeNode()
+      state.closeMark(markType)
     },
   },
   toMarkdown: {
-    match: (node) => node.type.name === 'visual_styled_text',
-    runner: (state, node) => {
-      const style = sanitizeVisualInlineStyle(node.attrs.style)
-      if (!style) {
-        state.next(node.content)
-        return
-      }
-      state.addNode('html', undefined, `<span data-markmap-style="${visualHtmlAttribute(style)}" style="${visualHtmlAttribute(visualInlineStyleCss(style))}">`)
-      state.next(node.content)
-      state.addNode('html', undefined, '</span>')
+    match: (mark) => mark.type.name === 'visual_styled_text',
+    runner: (state, mark) => {
+      state.withMark(mark, 'visualStyledText', undefined, { style: sanitizeVisualInlineStyle(mark.attrs.style) || 'underline' })
     },
   },
 }))
 
+const visualStyledTextMarkdownHandler: MarkdownHandler = (node, _parent, state, info) => {
+  const style = sanitizeVisualInlineStyle(String(node.style || '')) || 'underline'
+  const opening = `<span data-markmap-style="${visualHtmlAttribute(style)}" style="${visualHtmlAttribute(visualInlineStyleCss(style))}">`
+  const closing = '</span>'
+  return `${opening}${state.containerPhrasing(node, { ...info, before: opening, after: closing })}${closing}`
+}
+
 const visualStyledTextRemark = $remark('visualStyledTextRemark', () => () => (tree: Root) => {
   const root = tree as unknown as MarkdownNode
-  const convert = (nodes: MarkdownNode[]): MarkdownNode[] => {
+  const openingStyle = (node: MarkdownNode) => typeof node.value === 'string'
+    ? sanitizeVisualInlineStyle(node.value.match(/^<span\s+data-markmap-style="([^"]+)"(?:\s+style="[^"]*")?\s*>$/i)?.[1] || '')
+    : ''
+  const hasVisualStyledText = (nodes: MarkdownNode[]): boolean => nodes.some((node) => node.type === 'visualStyledText' || (node.children ? hasVisualStyledText(node.children) : false))
+  const expand = (nodes: MarkdownNode[]): MarkdownNode[] => nodes.flatMap((node) => {
+    if (node.type === 'visualStyledText') {
+      const style = sanitizeVisualInlineStyle(String(node.style || '')) || 'underline'
+      return [
+        { type: 'html', value: `<span data-markmap-style="${visualHtmlAttribute(style)}" style="${visualHtmlAttribute(visualInlineStyleCss(style))}">` },
+        ...expand(node.children || []),
+        { type: 'html', value: '</span>' },
+      ]
+    }
+    if (node.children) node.children = expand(node.children)
+    return [node]
+  })
+  const collapse = (nodes: MarkdownNode[]): MarkdownNode[] => {
     const result: MarkdownNode[] = []
     for (let index = 0; index < nodes.length; index += 1) {
       const current = nodes[index]
-      const opening = typeof current.value === 'string' ? current.value.match(/^<span\s+data-markmap-style="([^"]+)"(?:\s+style="[^"]*")?\s*>$/i) : null
-      if (opening) {
-        const closingIndex = nodes.slice(index + 1).findIndex((node) => node.type === 'html' && node.value === '</span>')
-        if (closingIndex >= 0) {
-          const end = index + 1 + closingIndex
-          const style = sanitizeVisualInlineStyle(opening[1])
-          if (style) {
-            result.push({ type: 'visualStyledText', style, children: convert(nodes.slice(index + 1, end)) })
-            index = end
-            continue
-          }
+      const style = openingStyle(current)
+      if (style) {
+        let depth = 1
+        let end = index + 1
+        for (; end < nodes.length; end += 1) {
+          if (openingStyle(nodes[end])) depth += 1
+          else if (nodes[end].type === 'html' && nodes[end].value === '</span>') depth -= 1
+          if (depth === 0) break
+        }
+        if (depth === 0) {
+          result.push({ type: 'visualStyledText', style, children: collapse(nodes.slice(index + 1, end)) })
+          index = end
+          continue
         }
       }
-      if (current.children) current.children = convert(current.children)
+      if (current.children) current.children = collapse(current.children)
       result.push(current)
     }
     return result
   }
 
-  if (root.children) root.children = convert(root.children)
+  if (root.children) root.children = hasVisualStyledText(root.children) ? expand(root.children) : collapse(root.children)
   return tree
 })
 
@@ -578,6 +595,13 @@ const VisualMarkdownEditorInner = forwardRef<VisualMarkdownEditorHandle, VisualM
     .config((ctx) => {
       ctx.set(rootCtx, root)
       ctx.set(defaultValueCtx, initialParts.body)
+      ctx.update(remarkStringifyOptionsCtx, (options) => ({
+        ...options,
+        handlers: {
+          ...options.handlers,
+          visualStyledText: visualStyledTextMarkdownHandler,
+        } as typeof options.handlers,
+      }))
       ctx.get(listenerCtx).markdownUpdated((_, markdown) => {
         bodyRef.current = markdown
         const nextValue = joinMarkdown(latestPartsRef.current.frontmatter, markdown)
@@ -925,10 +949,29 @@ const VisualMarkdownEditorInner = forwardRef<VisualMarkdownEditorHandle, VisualM
     })
     if (!positions) return null
 
+    const safePositions = (view: EditorView) => {
+      const maximum = view.state.doc.content.size
+      const from = Math.max(0, Math.min(positions.from, maximum))
+      const to = Math.max(from, Math.min(positions.to, maximum))
+      return { from, to }
+    }
+    const inlineMathInRange = (view: EditorView, mathInline: NodeType) => {
+      const { from, to } = safePositions(view)
+      const matches: Array<{ node: ProseNode; position: number }> = []
+      view.state.doc.nodesBetween(Math.max(0, from - 1), Math.min(view.state.doc.content.size, to + 1), (node, position) => {
+        if (node.type === mathInline && position <= to && position + node.nodeSize >= from) {
+          matches.push({ node, position })
+          return false
+        }
+        return matches.length === 0
+      })
+      return matches[0] || null
+    }
+
     const replace = (insert: string) => {
       editor.action((ctx) => {
         const view = ctx.get(editorViewCtx)
-        const { from, to } = positions
+        const { from, to } = safePositions(view)
         view.dispatch(view.state.tr.insertText(insert, from, to).scrollIntoView())
         view.focus()
       })
@@ -936,7 +979,7 @@ const VisualMarkdownEditorInner = forwardRef<VisualMarkdownEditorHandle, VisualM
     const removeLink = () => {
       editor.action((ctx) => {
         const view = ctx.get(editorViewCtx)
-        const { from, to } = positions
+        const { from, to } = safePositions(view)
         const linkMark = view.state.schema.marks.link
         if (!linkMark) return
         view.dispatch(view.state.tr.removeMark(from, to, linkMark).scrollIntoView())
@@ -946,7 +989,7 @@ const VisualMarkdownEditorInner = forwardRef<VisualMarkdownEditorHandle, VisualM
     const setLink = (href: string) => {
       editor.action((ctx) => {
         const view = ctx.get(editorViewCtx)
-        const { from, to } = positions
+        const { from, to } = safePositions(view)
         const linkMark = view.state.schema.marks.link
         if (!linkMark || from === to) return
         view.dispatch(view.state.tr.addMark(from, to, linkMark.create({ href })).scrollIntoView())
@@ -956,66 +999,69 @@ const VisualMarkdownEditorInner = forwardRef<VisualMarkdownEditorHandle, VisualM
     const toggleMark = (markName: VisualInlineMark) => {
       editor.action((ctx) => {
         const view = ctx.get(editorViewCtx)
-        const markType = view.state.schema.marks[markName]
-        if (!markType || positions.from === positions.to) return
+        const markType = view.state.schema.marks[visualMarkSchemaName(markName)]
+        const { from, to } = safePositions(view)
+        if (!markType || from === to) return
         const transaction = view.state.tr
-        if (view.state.doc.rangeHasMark(positions.from, positions.to, markType)) transaction.removeMark(positions.from, positions.to, markType)
-        else transaction.addMark(positions.from, positions.to, markType.create())
+        if (view.state.doc.rangeHasMark(from, to, markType)) transaction.removeMark(from, to, markType)
+        else transaction.addMark(from, to, markType.create())
         view.dispatch(transaction.scrollIntoView())
         view.focus()
       })
     }
     const isMarkActive = (markName: VisualInlineMark) => editor.action((ctx) => {
       const view = ctx.get(editorViewCtx)
-      const markType = view.state.schema.marks[markName]
-      return Boolean(markType && view.state.doc.rangeHasMark(positions.from, positions.to, markType))
+      const markType = view.state.schema.marks[visualMarkSchemaName(markName)]
+      const { from, to } = safePositions(view)
+      return Boolean(markType && from < to && view.state.doc.rangeHasMark(from, to, markType))
     }) ?? false
     const setInlineStyle = (style: VisualInlineStyle | null) => {
       editor.action((ctx) => {
         const view = ctx.get(editorViewCtx)
-        const styledText = view.state.schema.nodes.visual_styled_text
-        if (!styledText || positions.from === positions.to) return
-        const { from, to } = positions
-        const $from = view.state.doc.resolve(from)
-        const $to = view.state.doc.resolve(to)
-        if (style === null) {
-          for (let depth = $from.depth; depth > 0; depth -= 1) {
-            const node = $from.node(depth)
-            if (node.type !== styledText) continue
-            const nodePosition = $from.before(depth)
-            view.dispatch(view.state.tr.replaceWith(nodePosition, nodePosition + node.nodeSize, node.content).scrollIntoView())
-            view.focus()
-            return
-          }
-          return
-        }
-        if (!$from.sameParent($to) || !$from.parent.inlineContent) return
-        const styledNode = styledText.create({ style: sanitizeVisualInlineStyle(style) }, view.state.doc.slice(from, to).content)
-        const transaction = view.state.tr.replaceWith(from, to, styledNode)
-        transaction.setSelection(TextSelection.create(transaction.doc, from + 1, from + 1 + styledNode.content.size))
+        const styledText = view.state.schema.marks.visual_styled_text
+        const { from, to } = safePositions(view)
+        if (!styledText || from === to) return
+        const transaction = view.state.tr.removeMark(from, to, styledText)
+        if (style !== null) transaction.addMark(from, to, styledText.create({ style: sanitizeVisualInlineStyle(style) }))
         view.dispatch(transaction.scrollIntoView())
         view.focus()
       })
     }
     const isInlineStyleActive = (style: VisualInlineStyle) => editor.action((ctx) => {
       const view = ctx.get(editorViewCtx)
-      const styledText = view.state.schema.nodes.visual_styled_text
+      const styledText = view.state.schema.marks.visual_styled_text
       if (!styledText) return false
-      const $from = view.state.doc.resolve(positions.from)
-      for (let depth = $from.depth; depth > 0; depth -= 1) {
-        const node = $from.node(depth)
-        if (node.type === styledText) return node.attrs.style === sanitizeVisualInlineStyle(style)
-      }
-      return false
+      const { from, to } = safePositions(view)
+      if (from === to) return false
+      const targetStyle = sanitizeVisualInlineStyle(style)
+      let active = false
+      view.state.doc.nodesBetween(from, to, (node) => {
+        if (node.isText && node.marks.some((mark) => mark.type === styledText && mark.attrs.style === targetStyle)) active = true
+        return !active
+      })
+      return active
     }) ?? false
     const setInlineMath = () => {
       editor.action((ctx) => {
         const view = ctx.get(editorViewCtx)
         const mathInline = view.state.schema.nodes.visual_math_inline
-        if (!mathInline || positions.from === positions.to) return
-        const source = view.state.doc.textBetween(positions.from, positions.to, '\n').trim()
+        const { from, to } = safePositions(view)
+        if (!mathInline) return
+        const activeMath = inlineMathInRange(view, mathInline)
+        if (activeMath) {
+          const value = String(activeMath.node.attrs.value || '')
+          const transaction = view.state.tr.replaceWith(activeMath.position, activeMath.position + activeMath.node.nodeSize, view.state.schema.text(value))
+          transaction.setSelection(TextSelection.create(transaction.doc, activeMath.position, activeMath.position + value.length))
+          view.dispatch(transaction.scrollIntoView())
+          view.focus()
+          return
+        }
+        if (from === to) return
+        const source = view.state.doc.textBetween(from, to, '\n').trim()
         if (!source) return
-        view.dispatch(view.state.tr.replaceWith(positions.from, positions.to, mathInline.create({ value: source })).scrollIntoView())
+        const transaction = view.state.tr.replaceWith(from, to, mathInline.create({ value: source }))
+        transaction.setSelection(NodeSelection.create(transaction.doc, from))
+        view.dispatch(transaction.scrollIntoView())
         view.focus()
       })
     }
@@ -1023,8 +1069,7 @@ const VisualMarkdownEditorInner = forwardRef<VisualMarkdownEditorHandle, VisualM
       const view = ctx.get(editorViewCtx)
       const mathInline = view.state.schema.nodes.visual_math_inline
       if (!mathInline) return false
-      const node = view.state.doc.nodeAt(positions.from)
-      return node?.type === mathInline && positions.to <= positions.from + node.nodeSize
+      return inlineMathInRange(view, mathInline) !== null
     }) ?? false
 
     const common = range.commonAncestorContainer instanceof Element ? range.commonAncestorContainer : range.commonAncestorContainer.parentElement

@@ -157,7 +157,11 @@
     }
 
     em {
+      display: inline-block;
       font-style: italic;
+      font-synthesis: style;
+      transform: skewX(-10deg);
+      transform-origin: center 75%;
     }
 
     strong {

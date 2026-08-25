@@ -15,7 +15,7 @@ import type {
 import { getSecureValue, setSecureValue } from './secure-store.js';
 
 const repositoryStoreKey = 'local-git-repositories';
-const markdownExtension = /\.(md|markdown)$/i;
+const documentExtension = /\.(md|markdown|mmd|mermaid)$/i;
 const maxRepositoryFiles = 10_000;
 const maxMarkdownBytes = 20 * 1024 * 1024;
 
@@ -110,7 +110,7 @@ function safeRelativeMarkdownPath(value: string) {
     !normalized ||
     path.posix.isAbsolute(normalized) ||
     normalized.split('/').some((part) => part === '..') ||
-    !markdownExtension.test(normalized)
+    !documentExtension.test(normalized)
   )
     throw new Error('仅允许访问仓库内的 Markdown 文件');
   return normalized;
@@ -122,7 +122,7 @@ function safeRelativeWorkspacePath(value: string, kind: 'file' | 'folder') {
     !normalized ||
     path.posix.isAbsolute(normalized) ||
     normalized.split('/').some((part) => !part || part === '.' || part === '..' || part === '.git') ||
-    (kind === 'file' && !markdownExtension.test(normalized))
+    (kind === 'file' && !documentExtension.test(normalized))
   ) throw new Error(kind === 'file' ? '仅允许操作工作区内的 Markdown 文件' : '文件夹路径无效');
   return normalized;
 }
@@ -151,7 +151,7 @@ async function listMarkdownGitStatus(root: string) {
     const record = records[index]!;
     const code = record.slice(0, 2);
     const relative = record.slice(3).replaceAll('\\', '/');
-    if (markdownExtension.test(relative)) statuses.set(relative, gitStatusCode(code));
+    if (documentExtension.test(relative)) statuses.set(relative, gitStatusCode(code));
     // In -z mode a rename/copy is followed by its original path as a second
     // NUL-delimited field. The first field is the current path shown in the tree.
     if (/R|C/.test(code)) index += 1;
@@ -170,7 +170,7 @@ async function listChangedMarkdownPaths(root: string) {
     'HEAD',
     '--',
   ], false, true).catch(() => '');
-  const trackedChanges = output.split('\0').filter((relative) => markdownExtension.test(relative));
+  const trackedChanges = output.split('\0').filter((relative) => documentExtension.test(relative));
   return Array.from(new Set([
     ...trackedChanges,
     ...(await listMarkdownGitStatus(root)).keys(),
@@ -190,7 +190,7 @@ async function discardMarkdownPaths(
         '-z',
         '--name-only',
         'HEAD',
-      ], false, true)).split('\0').filter((relative) => markdownExtension.test(relative)))
+      ], false, true)).split('\0').filter((relative) => documentExtension.test(relative)))
     : new Set<string>();
   const tracked = paths.filter((relative) => headFiles.has(relative));
   const created = paths.filter((relative) => !headFiles.has(relative));
@@ -242,7 +242,7 @@ async function listMarkdownFiles(root: string, gitStatuses = new Map<string, Des
         : entry.name;
       const absolute = path.join(directory, entry.name);
       if (entry.isDirectory()) await visit(absolute, relative);
-      else if (entry.isFile() && markdownExtension.test(entry.name)) {
+      else if (entry.isFile() && documentExtension.test(entry.name)) {
         const stat = await fs.stat(absolute);
         const normalized = relative.replaceAll('\\', '/');
         seen.add(normalized);
@@ -425,7 +425,7 @@ async function assertManagedDirectory(directory: string) {
     if (entry.name === '.git') throw new Error('不能移动或删除 Git 元数据目录');
     const child = path.join(directory, entry.name);
     if (entry.isDirectory()) await assertManagedDirectory(child);
-    else if (!entry.isFile() || !markdownExtension.test(entry.name))
+    else if (!entry.isFile() || !documentExtension.test(entry.name))
       throw new Error('文件夹包含未显示的非 Markdown 文件，请使用系统文件管理器操作');
   }
 }

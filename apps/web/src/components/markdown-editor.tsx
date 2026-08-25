@@ -105,6 +105,7 @@ const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorProps>(fun
   const nativeSelectionModeRef = useRef(nativeSelectionMode)
   const themeCompartment = useRef(new Compartment())
   const languageCompartment = useRef(new Compartment())
+  const lintCompartment = useRef(new Compartment())
   const externalUpdate = useRef(false)
   const localeRef = useRef(locale)
   const modeRef = useRef(mode)
@@ -120,7 +121,10 @@ const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorProps>(fun
     modeRef.current = mode
     const view = viewRef.current
     if (!view) return
-    view.dispatch({ effects: languageCompartment.current.reconfigure(mode === 'mermaid' ? mermaidLanguage : markdown()) })
+    view.dispatch({ effects: [
+      languageCompartment.current.reconfigure(mode === 'mermaid' ? mermaidLanguage : markdown()),
+      lintCompartment.current.reconfigure(linter((editor) => mode === 'mermaid' ? inspectMermaid(editor.state.doc.toString(), localeRef.current) : inspectMarkdown(editor.state.doc.toString(), localeRef.current), { delay: 250 })),
+    ] })
     forceLinting(view)
   }, [mode])
 
@@ -205,7 +209,7 @@ const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorProps>(fun
         basicSetup,
         languageCompartment.current.of(initialConfigRef.current.mode === 'mermaid' ? mermaidLanguage : markdown()),
         lintGutter(),
-        linter((editor) => modeRef.current === 'mermaid' ? inspectMermaid(editor.state.doc.toString(), localeRef.current) : inspectMarkdown(editor.state.doc.toString(), localeRef.current), { delay: 250 }),
+        lintCompartment.current.of(linter((editor) => initialConfigRef.current.mode === 'mermaid' ? inspectMermaid(editor.state.doc.toString(), localeRef.current) : inspectMarkdown(editor.state.doc.toString(), localeRef.current), { delay: 250 })),
         EditorView.lineWrapping,
         keymap.of([indentWithTab]),
         EditorView.contentAttributes.of({ 'aria-label': 'Markdown 内容', spellcheck: String(initialConfigRef.current.spellCheck), ...(initialConfigRef.current.spellCheckLanguage === 'auto' ? {} : { lang: initialConfigRef.current.spellCheckLanguage }), 'data-user-dictionary': initialConfigRef.current.userDictionary.join('|') }),
@@ -287,7 +291,11 @@ const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorProps>(fun
   }, [value])
 
   useEffect(() => {
-    if (viewRef.current) forceLinting(viewRef.current)
+    const view = viewRef.current
+    if (!view) return
+    localeRef.current = locale
+    view.dispatch({ effects: lintCompartment.current.reconfigure(linter((editor) => modeRef.current === 'mermaid' ? inspectMermaid(editor.state.doc.toString(), locale) : inspectMarkdown(editor.state.doc.toString(), locale), { delay: 250 })) })
+    forceLinting(view)
   }, [locale])
 
   useEffect(() => {

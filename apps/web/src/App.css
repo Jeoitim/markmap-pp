@@ -298,7 +298,7 @@ svg { flex: 0 0 auto; }
 .visual-markdown-content h4, .visual-markdown-content h5, .visual-markdown-content h6 { margin: 20px 0 8px; font-size: 1em; }
 .visual-markdown-content p { margin: 0 0 15px; color: var(--markdown-body-color, var(--text)); }
 .visual-markdown-content strong { font-weight: 760; }
-.visual-markdown-content em { font-style: italic; }
+.visual-markdown-content em { display: inline-block; font-style: italic; font-synthesis: style; transform: skewX(-10deg); transform-origin: center 75%; }
 .visual-markdown-content del { opacity: .72; }
 .visual-markdown-content a { color: var(--markdown-link-color, var(--accent)); text-decoration: underline; text-decoration-color: color-mix(in srgb,var(--markdown-link-color, var(--accent)) 45%,transparent); text-underline-offset: 3px; }
 .visual-markdown-content ul, .visual-markdown-content ol { margin: 0 0 15px; padding-left: 1.7em; }
@@ -676,6 +676,7 @@ svg { flex: 0 0 auto; }
 .selection-action-menu.selection-formatting-menu > button { width: 30px; height: 30px; min-width: 30px; min-height: 30px; box-sizing: border-box; display: inline-flex; flex: 0 0 30px; align-items: center; justify-content: center; padding: 0; border-radius: 6px; font-size: 14px; line-height: 1; text-align: center; vertical-align: middle; }
 .selection-formatting-menu > button > b, .selection-formatting-menu > button > i, .selection-formatting-menu > button > u, .selection-formatting-menu > button > s, .selection-formatting-menu > button > code, .selection-formatting-menu > button > span, .selection-formatting-menu > button > mark { width: 100%; height: 100%; box-sizing: border-box; display: grid; place-items: center; margin: 0; line-height: 1; }
 .selection-formatting-menu > button code { padding: 0; color: inherit; background: transparent; font: 11px "JetBrains Mono Variable",monospace; }
+.selection-formatting-menu .selection-italic-glyph, .mobile-selection-action-bar .selection-italic-glyph { font-family: Georgia,"Times New Roman",serif; font-style: italic; font-weight: 600; transform: skewX(-10deg); }
 .selection-formatting-menu > button > svg { width: 16px; height: 16px; display: block; flex: 0 0 16px; }
 .selection-formatting-menu > button > svg.selection-highlighter-icon { width: 17px; height: 17px; }
 .selection-formatting-menu > button.active { color: var(--accent); background: color-mix(in srgb,var(--accent) 12%,transparent); }
