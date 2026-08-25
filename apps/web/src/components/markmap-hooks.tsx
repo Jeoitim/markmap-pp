@@ -1577,6 +1577,12 @@ export default function MarkmapHooks() {
   const [windowClosePending, setWindowClosePending] = useState(false)
   const [mobileTabsOpen, setMobileTabsOpen] = useState(false)
   const documentTabsRef = useRef(documentTabs)
+  const documentTabsScrollRef = useRef<HTMLDivElement | null>(null)
+  const tabLayoutRef = useRef(new Map<string, number>())
+  const tabDragRef = useRef<{ id: string; pointerId: number; grabOffset: number; pointerX: number; startX: number; startScrollLeft: number; originIndex: number; tabStride: number; dragging: boolean } | null>(null)
+  const suppressTabClickRef = useRef<string | null>(null)
+  const [draggingTabId, setDraggingTabId] = useState<string | null>(null)
+  const [tabScrollState, setTabScrollState] = useState({ overflow: false, canBack: false, canForward: false })
   const [markdown, setMarkdown] = useState(() => documentTabs[0].content)
   const [renderedMarkdown, setRenderedMarkdown] = useState(markdown)
   const [fileName, setFileName] = useState(() => documentTabs[0].name)
@@ -2247,6 +2253,130 @@ export default function MarkmapHooks() {
   const createBlankDocumentTab = useCallback(() => {
     openDocumentTab('未命名.md', '# 新思维导图\n\n- 开始输入内容\n', undefined, null, null, null, { savedContent: null })
   }, [openDocumentTab])
+
+  const updateDocumentTabScrollState = useCallback(() => {
+    const scroller = documentTabsScrollRef.current
+    if (!scroller) return
+    const maxScroll = Math.max(0, scroller.scrollWidth - scroller.clientWidth)
+    const next = { overflow: maxScroll > 2, canBack: scroller.scrollLeft > 2, canForward: scroller.scrollLeft < maxScroll - 2 }
+    setTabScrollState((current) => current.overflow === next.overflow && current.canBack === next.canBack && current.canForward === next.canForward ? current : next)
+  }, [])
+
+  const scrollDocumentTabs = useCallback((direction: -1 | 1) => {
+    const scroller = documentTabsScrollRef.current
+    if (!scroller) return
+    scroller.scrollBy({ left: direction * Math.max(180, scroller.clientWidth * .68), behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
+  }, [])
+
+  const startDocumentTabDrag = useCallback((event: ReactPointerEvent<HTMLButtonElement>, tabId: string) => {
+    if (event.button !== 0 || tabDragRef.current) return
+    const tab = event.currentTarget.closest<HTMLElement>('.document-tab')
+    const scroller = documentTabsScrollRef.current
+    if (!tab || !scroller) return
+    const rect = tab.getBoundingClientRect()
+    tabDragRef.current = { id: tabId, pointerId: event.pointerId, grabOffset: event.clientX - rect.left, pointerX: event.clientX, startX: event.clientX, startScrollLeft: scroller.scrollLeft, originIndex: documentTabsRef.current.findIndex((item) => item.id === tabId), tabStride: rect.width + 3, dragging: false }
+  }, [])
+
+  useEffect(() => {
+    const positionDraggedTab = () => {
+      const drag = tabDragRef.current
+      if (!drag?.dragging) return
+      const element = Array.from(document.querySelectorAll<HTMLElement>('.document-tab')).find((tab) => tab.dataset.tabId === drag.id)
+      if (!element) return
+      const rect = element.getBoundingClientRect()
+      const currentTranslate = Number(element.dataset.dragTranslate || 0)
+      const layoutLeft = rect.left - currentTranslate
+      const translate = drag.pointerX - drag.grabOffset - layoutLeft
+      element.dataset.dragTranslate = String(translate)
+      element.style.transform = `translate3d(${translate}px, -2px, 0) scale(1.015)`
+    }
+    const finishDrag = (event: PointerEvent) => {
+      const drag = tabDragRef.current
+      if (!drag || event.pointerId !== drag.pointerId) return
+      const element = Array.from(document.querySelectorAll<HTMLElement>('.document-tab')).find((tab) => tab.dataset.tabId === drag.id)
+      if (element) { element.style.transform = ''; delete element.dataset.dragTranslate }
+      if (drag.dragging) {
+        suppressTabClickRef.current = drag.id
+        window.setTimeout(() => { if (suppressTabClickRef.current === drag.id) suppressTabClickRef.current = null }, 0)
+      }
+      document.body.classList.remove('document-tab-dragging')
+      tabDragRef.current = null
+      setDraggingTabId(null)
+      updateDocumentTabScrollState()
+    }
+    const moveDrag = (event: PointerEvent) => {
+      const drag = tabDragRef.current
+      if (!drag || event.pointerId !== drag.pointerId) return
+      drag.pointerX = event.clientX
+      if (!drag.dragging && Math.abs(event.clientX - drag.startX) < 5) return
+      if (!drag.dragging) { drag.dragging = true; setDraggingTabId(drag.id); document.body.classList.add('document-tab-dragging') }
+      event.preventDefault()
+      const scroller = documentTabsScrollRef.current
+      if (!scroller) return
+      const scrollerRect = scroller.getBoundingClientRect()
+      if (event.clientX < scrollerRect.left + 42) scroller.scrollBy({ left: -18 })
+      else if (event.clientX > scrollerRect.right - 42) scroller.scrollBy({ left: 18 })
+      const currentTabs = documentTabsRef.current
+      const currentIndex = currentTabs.findIndex((tab) => tab.id === drag.id)
+      const slotDelta = Math.round((event.clientX + scroller.scrollLeft - drag.startX - drag.startScrollLeft) / drag.tabStride)
+      const targetIndex = Math.max(0, Math.min(currentTabs.length - 1, drag.originIndex + slotDelta))
+      if (currentIndex >= 0 && targetIndex !== currentIndex) {
+        const dragged = currentTabs[currentIndex]
+        const nextTabs = currentTabs.filter((tab) => tab.id !== drag.id)
+        nextTabs.splice(targetIndex, 0, dragged)
+        documentTabsRef.current = nextTabs
+        setDocumentTabs(nextTabs)
+      }
+      window.requestAnimationFrame(positionDraggedTab)
+      updateDocumentTabScrollState()
+    }
+    window.addEventListener('pointermove', moveDrag, { passive: false })
+    window.addEventListener('pointerup', finishDrag)
+    window.addEventListener('pointercancel', finishDrag)
+    return () => {
+      window.removeEventListener('pointermove', moveDrag)
+      window.removeEventListener('pointerup', finishDrag)
+      window.removeEventListener('pointercancel', finishDrag)
+      document.body.classList.remove('document-tab-dragging')
+    }
+  }, [updateDocumentTabScrollState])
+
+  useLayoutEffect(() => {
+    const scroller = documentTabsScrollRef.current
+    if (!scroller) return
+    const nextLayout = new Map<string, number>()
+    for (const tab of scroller.querySelectorAll<HTMLElement>('.document-tab')) {
+      const id = tab.dataset.tabId
+      if (!id) continue
+      const left = tab.getBoundingClientRect().left - Number(tab.dataset.dragTranslate || 0)
+      nextLayout.set(id, left)
+      const previousLeft = tabLayoutRef.current.get(id)
+      if (previousLeft !== undefined && id !== draggingTabId) {
+        const delta = previousLeft - left
+        if (Math.abs(delta) > .5 && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) tab.animate([{ transform: `translate3d(${delta}px, 0, 0)` }, { transform: 'translate3d(0, 0, 0)' }], { duration: 190, easing: 'cubic-bezier(.2,.8,.2,1)' })
+      }
+    }
+    tabLayoutRef.current = nextLayout
+    window.requestAnimationFrame(updateDocumentTabScrollState)
+  }, [documentTabs, draggingTabId, updateDocumentTabScrollState])
+
+  useEffect(() => {
+    const scroller = documentTabsScrollRef.current
+    if (!scroller) return
+    const update = () => updateDocumentTabScrollState()
+    scroller.addEventListener('scroll', update, { passive: true })
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(update)
+    observer?.observe(scroller)
+    update()
+    return () => { scroller.removeEventListener('scroll', update); observer?.disconnect() }
+  }, [updateDocumentTabScrollState])
+
+  useEffect(() => {
+    if (tabDragRef.current) return
+    const scroller = documentTabsScrollRef.current
+    const active = Array.from(scroller?.querySelectorAll<HTMLElement>('.document-tab') || []).find((tab) => tab.dataset.tabId === activeTabId)
+    active?.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'nearest', inline: 'nearest' })
+  }, [activeTabId])
 
   const updateMarkdown = useCallback((value: string, source = 'editor') => {
     const current = markdownRef.current
@@ -5583,12 +5713,14 @@ ${documentRenderConfig.style}
         <section className="preview-pane" aria-label="思维导图预览">
           <>
             <nav className="document-tabs-bar" aria-label="打开的文档">
-              <div className="document-tabs-scroll" role="tablist">
-                {documentTabs.map((tab) => <div className={`document-tab ${tab.id === activeTabId ? 'active' : ''}`} key={tab.id}>
-                  <button type="button" className="document-tab-select" role="tab" aria-selected={tab.id === activeTabId} title={tab.name} onClick={() => activateDocumentTab(tab.id)}><Icon name={tab.mode === 'mermaid' ? 'svg-editor' : 'map'} /><span>{tab.name}</span>{tabHasUnsavedChanges(tab.id === activeTabId ? { ...tab, content: markdown } : tab) ? <i className="dirty" title="有未保存的修改" /> : (tab.repositoryPath || tab.localPath || tab.desktopFileId) && <i title={tab.repositoryPath ? 'Git 仓库文档' : tab.localPath ? '本地文件夹文档' : '已保存到磁盘'} />}</button>
+              {tabScrollState.overflow && <button type="button" className="document-tab-scroll-button" disabled={!tabScrollState.canBack} aria-label="向前滚动标签页" title="向前滚动标签页" onClick={() => scrollDocumentTabs(-1)}><Icon name="chevron-left" /></button>}
+              <div ref={documentTabsScrollRef} className="document-tabs-scroll" role="tablist">
+                {documentTabs.map((tab) => <div className={`document-tab ${tab.id === activeTabId ? 'active' : ''} ${tab.id === draggingTabId ? 'dragging' : ''}`} data-tab-id={tab.id} key={tab.id}>
+                  <button type="button" className="document-tab-select" role="tab" aria-selected={tab.id === activeTabId} title={tab.name} onPointerDown={(event) => { startDocumentTabDrag(event, tab.id); if (tab.id !== activeTabId) activateDocumentTab(tab.id) }} onClick={() => { if (suppressTabClickRef.current !== tab.id) activateDocumentTab(tab.id) }}><Icon name={tab.mode === 'mermaid' ? 'svg-editor' : 'map'} /><span>{tab.name}</span>{tabHasUnsavedChanges(tab.id === activeTabId ? { ...tab, content: markdown } : tab) ? <i className="dirty" title="有未保存的修改" /> : (tab.repositoryPath || tab.localPath || tab.desktopFileId) && <i title={tab.repositoryPath ? 'Git 仓库文档' : tab.localPath ? '本地文件夹文档' : '已保存到磁盘'} />}</button>
                    <button type="button" className="document-tab-close" aria-label={`关闭 ${tab.name}`} title={t('关闭标签页')} onClick={() => closeDocumentTab(tab.id)}><Icon name="x" /></button>
                 </div>)}
               </div>
+              {tabScrollState.overflow && <button type="button" className="document-tab-scroll-button" disabled={!tabScrollState.canForward} aria-label="向后滚动标签页" title="向后滚动标签页" onClick={() => scrollDocumentTabs(1)}><Icon name="chevron-right" /></button>}
                <button type="button" className="document-tab-new" aria-label={t('新建空白文档标签页')} title={t('新建标签页')} onClick={createBlankDocumentTab}><Icon name="plus" /></button>
              </nav>
              {!hasOpenDocument && <div className="document-empty-state preview-empty-state"><Icon name="map" /><strong>当前没有打开文件</strong><span>新建或打开 Markdown 后，这里会显示思维导图。</span><div><button type="button" onClick={() => void chooseMarkdownFile()}><Icon name="folder" />打开文件</button><button type="button" className="primary" onClick={createBlankDocumentTab}><Icon name="plus" />{t('新建标签页')}</button></div></div>}
