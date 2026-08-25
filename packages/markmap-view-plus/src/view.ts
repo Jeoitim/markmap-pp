@@ -72,6 +72,10 @@ export class Markmap {
 
   private _disposeList: (() => void)[] = [];
 
+  private _replaceRevealUntil = 0;
+
+  private _deferredRelayoutTimer?: ReturnType<typeof setTimeout>;
+
   /** Manages add / edit / delete overlays and node mutations. */
   private _actions: ActionManager;
 
@@ -151,6 +155,15 @@ export class Markmap {
       debounce(() => {
         // Avoid relayout while editing, otherwise the node may "jump" during input.
         if (this._actions.editingNode) return;
+        const revealRemaining = this._replaceRevealUntil - performance.now();
+        if (revealRemaining > 0) {
+          clearTimeout(this._deferredRelayoutTimer);
+          this._deferredRelayoutTimer = setTimeout(() => {
+            this._deferredRelayoutTimer = undefined;
+            this.renderData();
+          }, revealRemaining + 20);
+          return;
+        }
         this.renderData();
       }, 100),
     );
@@ -159,6 +172,7 @@ export class Markmap {
         this.setData();
       }),
       () => this._actions.hideAddUI(),
+      () => clearTimeout(this._deferredRelayoutTimer),
       () => this._observer.disconnect(),
     );
   }
@@ -396,11 +410,34 @@ export class Markmap {
     this.g.interrupt();
     this.g.selectAll('*').interrupt();
     if (replace) {
-      // Unrelated documents have no useful node-to-node correspondence. Clear
-      // the previous scene before the new layout so colored cards never stack
-      // at one inherited origin during a tab switch.
+      // Unrelated documents have no useful node-to-node correspondence. Keep a
+      // short-lived snapshot at its real coordinates while the next document
+      // reveals, instead of collapsing both documents into the same origin.
       this._actions.hideAddUI();
-      this.g.style('opacity', 0);
+      this.svg
+        .selectAll<SVGGElement, unknown>('g.markmap-transition-outgoing')
+        .interrupt()
+        .remove();
+      const scene = this.g.node();
+      if (scene) {
+        const outgoingNode = scene.cloneNode(true) as SVGGElement;
+        outgoingNode.classList.add('markmap-transition-outgoing');
+        outgoingNode.setAttribute('aria-hidden', 'true');
+        scene.parentNode?.insertBefore(outgoingNode, scene);
+        const outgoing = select(outgoingNode)
+          .style('pointer-events', 'none')
+          .style('opacity', 0.62);
+        this.transition(outgoing, Math.min(this.options.duration, 180))
+          .style('opacity', 0)
+          .remove();
+      }
+      this.g.style('opacity', 1);
+      this.g
+        .selectAll<SVGForeignObjectElement, INode>('foreignObject')
+        .each((d, index, elements) => {
+          const el = elements[index].firstChild?.firstChild as Element | null;
+          if (el) this._observer.unobserve(el);
+        });
       this.g.selectAll('*').remove();
     } else {
       this.g.style('opacity', 1);
@@ -408,13 +445,7 @@ export class Markmap {
     if (data) this.state.data = this._initializeData(data);
     if (!this.state.data) return;
     this.updateStyle();
-    await this.renderData();
-    if (replace) {
-      this.transition(this.g, Math.min(this.options.duration, 180)).style(
-        'opacity',
-        1,
-      );
-    }
+    await this.renderData(undefined, update);
   }
 
   /**
@@ -456,7 +487,7 @@ export class Markmap {
     return rect;
   }
 
-  async renderData(originData?: INode) {
+  async renderData(originData?: INode, update?: IMarkmapUpdateOptions) {
     // Retarget motion from its current visual state during rapid edits instead
     // of queueing transitions that make cards and connectors flicker.
     this.g.selectAll('*').interrupt();
@@ -474,6 +505,16 @@ export class Markmap {
     } = this.options;
     const rootNode = this.state.data;
     if (!rootNode) return;
+    const replacing = update?.mode === 'replace';
+    const reduceMotion =
+      typeof window !== 'undefined' &&
+      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    const revealDuration = Math.min(
+      420,
+      Math.max(280, this.options.duration * 0.72),
+    );
+    this._replaceRevealUntil =
+      performance.now() + (replacing && !reduceMotion ? revealDuration + 300 : 0);
 
     const nodeMap: Record<number, INode> = {};
     const parentMap: Record<number, number> = {};
@@ -612,23 +653,6 @@ export class Markmap {
           ? color(d)
           : 'var(--markmap-circle-open-bg)',
       );
-
-    const mmToggleIcon = mmGMerge
-      .selectAll<SVGPathElement, INode>(
-        childSelector<SVGPathElement>('path.markmap-toggle-icon'),
-      )
-      .data(
-        (d) => (d.children?.length && nodeStyle === 'card' ? [d] : []),
-        (d) => d.state.key,
-      );
-    mmToggleIcon.exit().remove();
-    const mmToggleIconMerge = mmToggleIcon
-      .enter()
-      .append('path')
-      .attr('class', 'markmap-toggle-icon')
-      .merge(mmToggleIcon)
-      .attr('stroke', (d) => color(d))
-      .attr('stroke-width', 1.5);
 
     const observer = this._observer;
     const mmFo = mmGMerge
@@ -811,6 +835,12 @@ export class Markmap {
     await new Promise(requestAnimationFrame);
     // Note: d.state.rect is only available after relayout
     this._relayout();
+    const revealDelay = (node: INode) =>
+      Math.min(
+        280,
+        Math.max(0, node.state.depth - 1) * 55 +
+          Math.min(72, Math.max(0, node.state.id - 1) * 3),
+      );
 
     highlightNodes = highlightNodes
       .data(highlight ? [this._getHighlightRect(highlight)] : [])
@@ -822,10 +852,22 @@ export class Markmap {
       .attr('height', (d) => d.height);
 
     mmGEnter
-      .attr(
-        'transform',
-        (d) => `translate(${d.state.rect.x - 12},${d.state.rect.y})`,
-      )
+      .attr('transform', (d) => {
+        if (!replacing) {
+          return `translate(${d.state.rect.x - 12},${d.state.rect.y})`;
+        }
+        const parent = nodeMap[parentMap[d.state.id]];
+        const offsetX = parent
+          ? Math.min(26, 10 + Math.max(0, d.state.depth - 1) * 4)
+          : 0;
+        const offsetY = parent
+          ? Math.max(
+              -18,
+              Math.min(18, (parent.state.rect.y - d.state.rect.y) * 0.12),
+            )
+          : 0;
+        return `translate(${d.state.rect.x - offsetX},${d.state.rect.y + offsetY})`;
+      })
       .style('opacity', 0);
     this.transition(mmGExit)
       .style('opacity', 0)
@@ -835,7 +877,14 @@ export class Markmap {
       )
       .remove();
 
-    this.transition(mmGMerge)
+    const nodeTransition = this.transition(
+      mmGMerge,
+      replacing ? revealDuration : this.options.duration,
+    );
+    if (replacing && !reduceMotion) {
+      nodeTransition.delay((d) => revealDelay(d));
+    }
+    nodeTransition
       .attr(
         'transform',
         (d) => `translate(${d.state.rect.x},${d.state.rect.y})`,
@@ -886,14 +935,6 @@ export class Markmap {
       )
       .attr('r', 6)
       .attr('stroke-width', 1.5);
-    this.transition(mmToggleIconMerge).attr('d', (d) => {
-      const x = d.state.rect.width + 4;
-      const y = d.state.rect.height / 2;
-      return d.payload?.fold
-        ? `M${x - 2.2},${y}H${x + 2.2}`
-        : `M${x - 2},${y - 1.5}L${x},${y + 1.2}L${x + 2},${y - 1.5}`;
-    });
-
     this.transition(mmFoExit).style('opacity', 0);
     mmFoMerge
       .attr('width', (d) => Math.max(0, d.state.rect.width - paddingX * 2 + 16))
@@ -905,29 +946,58 @@ export class Markmap {
       .attr('stroke-width', 0)
       .remove();
 
-    this.transition(mmPathMerge)
-      .style('opacity', 1)
-      .attr('stroke', (d) => color(d.target))
-      .attr('stroke-width', (d) => lineWidth(d.target))
-      .attr('d', (d) => {
-        const origSource = d.source;
-        const origTarget = d.target;
-        const source: [number, number] = [
-          origSource.state.rect.x + origSource.state.rect.width,
-          origSource.state.rect.y +
-            (nodeStyle === 'card'
-              ? origSource.state.rect.height / 2
-              : origSource.state.rect.height + lineWidth(origSource) / 2),
-        ];
-        const target: [number, number] = [
-          origTarget.state.rect.x,
-          origTarget.state.rect.y +
-            (nodeStyle === 'card'
-              ? origTarget.state.rect.height / 2
-              : origTarget.state.rect.height + lineWidth(origTarget) / 2),
-        ];
-        return linkShape({ source, target });
-      });
+    const getLinkPath = (d: { source: INode; target: INode }) => {
+      const origSource = d.source;
+      const origTarget = d.target;
+      const source: [number, number] = [
+        origSource.state.rect.x + origSource.state.rect.width,
+        origSource.state.rect.y +
+          (nodeStyle === 'card'
+            ? origSource.state.rect.height / 2
+            : origSource.state.rect.height + lineWidth(origSource) / 2),
+      ];
+      const target: [number, number] = [
+        origTarget.state.rect.x,
+        origTarget.state.rect.y +
+          (nodeStyle === 'card'
+            ? origTarget.state.rect.height / 2
+            : origTarget.state.rect.height + lineWidth(origTarget) / 2),
+      ];
+      return linkShape({ source, target });
+    };
+    if (replacing) {
+      mmPathMerge
+        .attr('stroke', (d) => color(d.target))
+        .attr('stroke-width', (d) => lineWidth(d.target))
+        .attr('d', getLinkPath)
+        .each(function () {
+          const length = this.getTotalLength();
+          select(this)
+            .attr('stroke-dasharray', `${length} ${length}`)
+            .attr('stroke-dashoffset', length);
+        })
+        .style('opacity', 0.28);
+      this.transition(mmPathMerge, revealDuration)
+        .delay((d) =>
+          reduceMotion ? 0 : Math.max(0, revealDelay(d.target) - 45),
+        )
+        .style('opacity', 1)
+        .attr('stroke-dashoffset', 0)
+        .on('end', function () {
+          select(this)
+            .attr('stroke-dasharray', null)
+            .attr('stroke-dashoffset', null);
+        });
+    } else {
+      mmPathMerge
+        .attr('stroke-dasharray', null)
+        .attr('stroke-dashoffset', null);
+      this.transition(mmPathMerge)
+        .style('opacity', 1)
+        .attr('stroke', (d) => color(d.target))
+        .attr('stroke-width', (d) => lineWidth(d.target))
+        .attr('d', getLinkPath);
+    }
 
     if (autoFit) this.fit();
   }
