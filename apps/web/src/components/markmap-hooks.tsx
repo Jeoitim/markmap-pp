@@ -1931,6 +1931,7 @@ export default function MarkmapHooks() {
   const previewCodeBackground = configuredPreviewCodeBackground || activeThemePalette.codeBackground || codeBackgroundColor(previewBackgroundColor, previewDarkMode)
   const previewCodeColor = configuredPreviewCodeColor || previewTextColor
   const previewLinkColor = configuredPreviewLinkColor || accessibleLinkColor(previewBackgroundColor, activeThemePalette.link || defaultLinkColor)
+  const previewCircleOpenBackground = cssDeclaration(documentRenderConfig.style, '--markmap-circle-open-bg') || (previewDarkMode ? '#191c22' : '#ffffff')
   const mermaidPreviewRenderOptions = useMemo<MermaidRenderOptions>(() => ({
     enhancedTheme: settings.mermaidEnhancedTheme,
     verticalTimeline: settings.mermaidVerticalTimeline,
@@ -4554,14 +4555,13 @@ export default function MarkmapHooks() {
     document.documentElement.dataset.markdownTheme = activeThemePreset
     const svg = svgRef.current
     if (svg) {
-      const codeStyle = documentRenderConfig.style
       svg.style.setProperty('--markmap-text-color', previewTextColor)
-      svg.style.setProperty('--markmap-circle-open-bg', cssDeclaration(codeStyle, '--markmap-circle-open-bg') || (previewDarkMode ? '#191c22' : '#ffffff'))
+      svg.style.setProperty('--markmap-circle-open-bg', previewCircleOpenBackground)
       svg.style.setProperty('--markmap-code-bg', previewCodeBackground)
       svg.style.setProperty('--markmap-code-color', previewCodeColor)
       svg.style.setProperty('--markmap-a-color', previewLinkColor)
     }
-  }, [activeThemePreset, dark, documentRenderConfig.style, previewCodeBackground, previewCodeColor, previewDarkMode, previewLinkColor, previewTextColor])
+  }, [activeThemePreset, dark, documentRenderConfig.style, previewCircleOpenBackground, previewCodeBackground, previewCodeColor, previewLinkColor, previewTextColor])
 
   useEffect(() => {
     const desktop = desktopApi()
@@ -5739,7 +5739,7 @@ ${documentRenderConfig.style}
                     <button type="button" onClick={() => mmRef.current?.fit()} title={t('适应画布')} aria-label={t('适应画布')}><Icon name="focus" /></button>
                     <button type="button" onClick={() => openPreferencesPanel('preview')} title={t('预览设置')} aria-label={t('预览设置')}><Icon name="settings" /></button>
                   </div>
-                  <svg id={MARKMAP_PREVIEW_ID} ref={svgRef} style={{ '--markmap-font': effectiveMarkmapFont } as React.CSSProperties} />
+                  <svg id={MARKMAP_PREVIEW_ID} ref={svgRef} style={{ '--markmap-font': effectiveMarkmapFont, '--markmap-text-color': previewTextColor, '--markmap-circle-open-bg': previewCircleOpenBackground, '--markmap-code-bg': previewCodeBackground, '--markmap-code-color': previewCodeColor, '--markmap-a-color': previewLinkColor } as React.CSSProperties} />
                 </div>}
           </>
         </section>
