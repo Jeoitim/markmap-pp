@@ -4688,6 +4688,21 @@ export default function MarkmapHooks() {
     const width = Math.max(1, Math.ceil(x2 - x1 + padding * 2))
     const height = Math.max(1, Math.ceil(y2 - y1 + padding * 2))
     const clone = svg.cloneNode(true) as SVGSVGElement
+    clone.querySelectorAll('.markmap-transition-outgoing').forEach((scene) => scene.remove())
+    const sceneGroup = Array.from(clone.children).find((element) => element.tagName.toLowerCase() === 'g') as SVGGElement | undefined
+    // Export only settled geometry. A user may click export during the short
+    // document-reveal window, where opacity and path-dash values are transient.
+    clone.querySelectorAll<SVGGElement>('g.markmap-node').forEach((node) => {
+      node.style.removeProperty('opacity')
+      node.style.removeProperty('pointer-events')
+      node.removeAttribute('visibility')
+    })
+    clone.querySelectorAll<SVGPathElement>('path.markmap-link').forEach((link) => {
+      link.style.removeProperty('opacity')
+      link.removeAttribute('visibility')
+      link.removeAttribute('stroke-dasharray')
+      link.removeAttribute('stroke-dashoffset')
+    })
     // Mermaid 预览只属于屏幕显示。导出副本还原为原始代码块，保持既有 Markmap 导出内容。
     restoreMarkmapMermaidPreviews(clone)
     const tablePadding = clone.querySelectorAll('foreignObject table').length * 20
@@ -4753,18 +4768,21 @@ ${documentRenderConfig.style}
       hitArea.setAttribute('pointer-events', 'all')
       node.append(hitArea)
     })
-    clone.querySelector('g')?.removeAttribute('transform')
+    sceneGroup?.removeAttribute('transform')
     const background = document.createElementNS('http://www.w3.org/2000/svg', 'rect')
     background.setAttribute('x', String(x1 - padding)); background.setAttribute('y', String(y1 - padding))
     background.setAttribute('width', String(width)); background.setAttribute('height', String(outputHeight))
     background.setAttribute('fill', transparentBackground ? 'none' : backgroundColor)
-    const firstGroup = clone.querySelector('g')
-    if (firstGroup) clone.insertBefore(background, firstGroup)
+    if (sceneGroup) clone.insertBefore(background, sceneGroup)
     return { source: new XMLSerializer().serializeToString(clone), width, height: outputHeight }
   }
 
   const prepareExportSvg = async (source: string, darkMode: boolean, backgroundColor: string, transparentBackground = false) => {
-    const liveForeignObjects = Array.from(svgRef.current?.querySelectorAll<SVGForeignObjectElement>('foreignObject') || [])
+    const liveSvg = svgRef.current
+    const liveScene = liveSvg
+      ? Array.from(liveSvg.children).find((element) => element.tagName.toLowerCase() === 'g' && !element.classList.contains('markmap-transition-outgoing'))
+      : null
+    const liveForeignObjects = Array.from(liveScene?.querySelectorAll<SVGForeignObjectElement>('foreignObject') || [])
     const documentNode = new DOMParser().parseFromString(source, 'image/svg+xml')
     documentNode.querySelectorAll('style').forEach((style) => { style.textContent = removeExternalFontFaces(style.textContent || '') })
     if (!transparentBackground && !documentOwnsBranchColors) adjustMarkmapLineColors(documentNode, backgroundColor)
@@ -4863,12 +4881,15 @@ ${documentRenderConfig.style}
     const transform = element.getAttribute('transform') || 'translate(0, 0)';
     const match = transform.match(/translate\\(\\s*(-?[\\d.]+)[,\\s]+(-?[\\d.]+)/);
     const foreignObject = element.querySelector('foreignObject');
+    const card = element.querySelector(':scope > .markmap-node-card');
     return {
       element,
       path: element.getAttribute('data-path'),
       x: match ? Number(match[1]) : 0,
       baseY: match ? Number(match[2]) : 0,
-      height: Number(foreignObject?.getAttribute('height') || 30),
+      width: Number(card?.getAttribute('width') || foreignObject?.getAttribute('width') || 80),
+      height: Number(card?.getAttribute('height') || foreignObject?.getAttribute('height') || 30),
+      card: Boolean(card),
       parent: null,
       children: [],
     };
@@ -4902,7 +4923,22 @@ ${documentRenderConfig.style}
     state.y = worldY - state.height * py;
     render();
   };
-  const fit = () => { state.x = state.base[0]; state.y = state.base[1]; state.width = state.base[2]; state.height = state.base[3]; render(); };
+  const fit = () => {
+    const visible = nodes.filter((node) => node.element.getAttribute('visibility') !== 'hidden' && Number.parseFloat(node.element.style.opacity || '1') > .01);
+    if (!visible.length) {
+      state.x = state.base[0]; state.y = state.base[1]; state.width = state.base[2]; state.height = state.base[3]; render(); return;
+    }
+    const bounds = visible.map((node) => ({ node, point: readTransform(node.element, node.x, node.baseY) }));
+    const padding = 48;
+    const left = Math.min(...bounds.map(({ point }) => point.x));
+    const top = Math.min(...bounds.map(({ point }) => point.y));
+    const right = Math.max(...bounds.map(({ node, point }) => point.x + node.width));
+    const bottom = Math.max(...bounds.map(({ node, point }) => point.y + node.height));
+    state.x = left - padding; state.y = top - padding;
+    state.width = Math.max(1, right - left + padding * 2);
+    state.height = Math.max(1, bottom - top + padding * 2);
+    render();
+  };
   const isCollapsed = (node) => node?.element.getAttribute('data-collapsed') === 'true';
   const isHidden = (node) => {
     let current = node?.parent;
@@ -4917,12 +4953,13 @@ ${documentRenderConfig.style}
     const positions = new Map();
     const leaves = [];
     const cursor = { value: 0 };
+    const verticalGap = nodes.some((node) => node.card) ? 10 : 6;
     const place = (node) => {
       const children = visibleChildren(node);
       if (!children.length) {
         positions.set(node.path, cursor.value);
         leaves.push(node);
-        cursor.value += node.height + 6;
+        cursor.value += node.height + verticalGap;
         return;
       }
       children.forEach(place);
@@ -4946,18 +4983,9 @@ ${documentRenderConfig.style}
     }
     return positions;
   };
-  const visibleAnchor = (node, positions) => {
-    let current = node;
-    while (current) {
-      const y = positions.get(current.path);
-      if (Number.isFinite(y) && !isHidden(current)) return { node: current, y };
-      current = current.parent;
-    }
-    return null;
-  };
-  const transitionDuration = 240;
+  const transitionDuration = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 0 : 260;
   let animationFrame = 0;
-  const easeCubic = (value) => 1 - Math.pow(1 - value, 3);
+  const easeOut = (value) => 1 - Math.pow(1 - value, 4);
   const readTransform = (element, fallbackX, fallbackY) => {
     const match = (element.getAttribute('transform') || '').match(/translate\\(\\s*(-?[\\d.]+)[,\\s]+(-?[\\d.]+)/);
     return { x: match ? Number(match[1]) : fallbackX, y: match ? Number(match[2]) : fallbackY };
@@ -4973,31 +5001,21 @@ ${documentRenderConfig.style}
     const parentY = positions.get(parent.path);
     const nodeY = positions.get(node.path);
     if (!Number.isFinite(parentY) || !Number.isFinite(nodeY)) return null;
-    const startY = parentY + parent.height + .6875;
-    const endY = nodeY + node.height + .6875;
+    const startY = parentY + (parent.card ? parent.height / 2 : parent.height + .6875);
+    const endY = nodeY + (node.card ? node.height / 2 : node.height + .6875);
     const numbers = link.numbers;
     return [numbers[0], startY, numbers[2], startY, numbers[4], endY, numbers[6], endY];
   };
   const pathString = (numbers) => 'M' + numbers[0] + ',' + numbers[1] + 'C' + numbers[2] + ',' + numbers[3] + ',' + numbers[4] + ',' + numbers[5] + ',' + numbers[6] + ',' + numbers[7];
-  const collapsePathForLink = (link, positions) => {
-    const node = nodeByPath.get(link.path);
-    const anchor = visibleAnchor(node?.parent, positions);
-    const numbers = link.numbers;
-    if (!anchor || numbers.length < 8) return null;
-    const x = numbers[0];
-    const y = anchor.y + anchor.node.height + .6875;
-    return [x, y, x, y, x, y, x, y];
-  };
   const applyLayout = (animate = false) => {
     const positions = calculateLayout();
     const nodeAnimations = nodes.map((node) => {
       const hidden = isHidden(node) || !Number.isFinite(positions.get(node.path));
       const current = readTransform(node.element, node.x, node.baseY);
-      const anchor = visibleAnchor(node.parent, positions);
-      const targetY = hidden
-        ? (anchor ? anchor.y : node.baseY)
-        : positions.get(node.path);
-      return { node, hidden, from: { ...current, opacity: readOpacity(node.element) }, to: { x: node.x, y: targetY, opacity: hidden ? 0 : 1 } };
+      const opacity = readOpacity(node.element);
+      const targetY = hidden ? current.y : positions.get(node.path);
+      const targetX = hidden && opacity > .01 ? current.x - 10 : (hidden ? current.x : node.x);
+      return { node, hidden, from: { ...current, opacity }, to: { x: targetX, y: targetY, opacity: hidden ? 0 : 1 } };
     });
     const linkAnimations = links.map((link) => {
       const node = nodeByPath.get(link.path);
@@ -5006,8 +5024,7 @@ ${documentRenderConfig.style}
       const hidden = !node || !parent || isHidden(node) || isHidden(parent) || !target;
       const current = link.element.getAttribute('d')?.match(/-?[\\d.]+/g)?.map(Number) || [];
       const source = current.length >= 8 ? current.slice(0, 8) : (target || [0, 0, 0, 0, 0, 0, 0, 0]);
-      const collapseTarget = collapsePathForLink(link, positions) || source;
-      return { link, hidden, from: source, to: hidden ? collapseTarget : target, fromOpacity: readOpacity(link.element), toOpacity: hidden ? 0 : 1 };
+      return { link, hidden, from: source, to: hidden ? source : target, fromOpacity: readOpacity(link.element), toOpacity: hidden ? 0 : 1 };
     });
     if (!animate) {
       nodeAnimations.forEach(({ node, hidden, to }) => {
@@ -5032,7 +5049,7 @@ ${documentRenderConfig.style}
     const startedAt = performance.now();
     const tick = (now) => {
       const progress = Math.min(1, (now - startedAt) / transitionDuration);
-      const eased = easeCubic(progress);
+      const eased = easeOut(progress);
       nodeAnimations.forEach(({ node, from, to }) => {
         const x = from.x + (to.x - from.x) * eased;
         const y = from.y + (to.y - from.y) * eased;
@@ -5059,6 +5076,7 @@ ${documentRenderConfig.style}
         link.element.style.opacity = String(toOpacity);
         link.element.setAttribute('visibility', hidden ? 'hidden' : 'visible');
       });
+      animationFrame = 0;
     };
     animationFrame = requestAnimationFrame(tick);
   };
@@ -5096,11 +5114,24 @@ ${documentRenderConfig.style}
   document.querySelector('[data-action="fit"]').addEventListener('click', fit);
   document.querySelector('[data-action="zoom-in"]').addEventListener('click', () => zoom(.8));
   document.querySelector('[data-action="zoom-out"]').addEventListener('click', () => zoom(1.25));
-  applyLayout();
+  // The exported SVG already contains the renderer's exact, font-measured
+  // layout. Preserve it on load; only recompute after a collapse interaction.
+  nodes.forEach((node) => {
+    node.element.style.opacity = '1';
+    node.element.style.pointerEvents = '';
+    node.element.removeAttribute('visibility');
+  });
+  links.forEach(({ element }) => {
+    element.style.opacity = '1';
+    element.removeAttribute('visibility');
+    element.removeAttribute('stroke-dasharray');
+    element.removeAttribute('stroke-dashoffset');
+  });
+  render();
 })();
 </script>`
   const toolbarBackground = darkMode ? '#252a33dd' : '#ffffffdd'; const toolbarColor = darkMode ? '#f4f6f9' : '#30333a'; const toolbarBorder = darkMode ? '#4c5666' : '#dfe2e8';
-  return `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>${baseName}</title><style>html,body{margin:0;width:100%;height:100%;overflow:hidden;background:${backgroundColor}}body{font-family:system-ui,sans-serif;user-select:none}svg.markmap{display:block;width:100%;height:100%;touch-action:none}svg.markmap .markmap-node,svg.markmap .markmap-link{transition:none}.markmap-foreign,.markmap-foreign *{user-select:text}.markmap-export-toolbar{position:fixed;z-index:2;top:14px;right:14px;display:flex;gap:6px;padding:6px;border:1px solid ${toolbarBorder};border-radius:10px;background:${toolbarBackground};box-shadow:0 8px 22px #10131a1c}.markmap-export-toolbar button{height:30px;min-width:30px;padding:0 9px;border:1px solid ${toolbarBorder};border-radius:7px;background:${darkMode ? '#303743' : '#fff'};color:${toolbarColor};cursor:pointer;font:12px system-ui,sans-serif;user-select:none}.markmap-export-toolbar button:hover{border-color:#7056e8;color:#7056e8}</style></head><body><div class="markmap-export-toolbar" aria-label="思维导图工具"><button type="button" data-action="zoom-out" aria-label="缩小">−</button><button type="button" data-action="zoom-in" aria-label="放大">＋</button><button type="button" data-action="fit">适应</button></div>${safeSource}${script}</body></html>`
+  return `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>${baseName}</title><style>html,body{margin:0;width:100%;height:100%;overflow:hidden;background:${backgroundColor}}body{font-family:system-ui,sans-serif;user-select:none}svg.markmap{display:block;width:100%;height:100%;touch-action:none}svg.markmap .markmap-node,svg.markmap .markmap-link{transition:none}.markmap-foreign,.markmap-foreign *{user-select:text}.markmap-export-toolbar{position:fixed;z-index:2;top:14px;right:14px;display:flex;gap:6px;padding:6px;border:1px solid ${toolbarBorder};border-radius:10px;background:${toolbarBackground};box-shadow:0 8px 22px #10131a1c}.markmap-export-toolbar button{display:grid;place-items:center;width:30px;height:30px;padding:0;border:1px solid ${toolbarBorder};border-radius:7px;background:${darkMode ? '#303743' : '#fff'};color:${toolbarColor};cursor:pointer;font:16px/1 system-ui,sans-serif;user-select:none}.markmap-export-toolbar button svg{display:block;width:16px;height:16px}.markmap-export-toolbar button:hover{border-color:#7056e8;color:#7056e8}</style></head><body><div class="markmap-export-toolbar" aria-label="思维导图工具"><button type="button" data-action="zoom-out" aria-label="缩小" title="缩小">−</button><button type="button" data-action="zoom-in" aria-label="放大" title="放大">＋</button><button type="button" data-action="fit" aria-label="适应画布" title="适应画布"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v4m0 12v4M2 12h4m12 0h4"/></svg></button></div>${safeSource}${script}</body></html>`
   }
 
   const createStandaloneMermaidExportSvg = (source: string, backgroundColor: string, darkMode: boolean, transparentBackground: boolean, renderScale = exportScale) => {

@@ -157,11 +157,7 @@ export class Markmap {
         if (this._actions.editingNode) return;
         const revealRemaining = this._replaceRevealUntil - performance.now();
         if (revealRemaining > 0) {
-          clearTimeout(this._deferredRelayoutTimer);
-          this._deferredRelayoutTimer = setTimeout(() => {
-            this._deferredRelayoutTimer = undefined;
-            this.renderData();
-          }, revealRemaining + 20);
+          this._scheduleRelayoutAfterReveal();
           return;
         }
         this.renderData();
@@ -175,6 +171,25 @@ export class Markmap {
       () => clearTimeout(this._deferredRelayoutTimer),
       () => this._observer.disconnect(),
     );
+  }
+
+  private _scheduleRelayoutAfterReveal() {
+    clearTimeout(this._deferredRelayoutTimer);
+    const remaining = Math.max(
+      0,
+      this._replaceRevealUntil - performance.now(),
+    );
+    this._deferredRelayoutTimer = setTimeout(() => {
+      this._deferredRelayoutTimer = undefined;
+      // A rapid tab switch may have started a newer reveal while this timer was
+      // waiting. Re-check the active deadline instead of interrupting it with a
+      // stale relayout.
+      if (this._replaceRevealUntil > performance.now()) {
+        this._scheduleRelayoutAfterReveal();
+        return;
+      }
+      this.renderData();
+    }, remaining + 20);
   }
 
   getStyleContent(): string {
