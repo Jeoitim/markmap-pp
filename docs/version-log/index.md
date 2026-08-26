@@ -18,6 +18,7 @@ Markdown 编辑、文档模式与多标签工作流继续完善：
 - 修复重复应用文字颜色产生嵌套 `span` 和异常 HTML 的问题；相同颜色不会重复包裹，已有的嵌套颜色标签会在重新解析时归一化。
 - 改进 Markdown / Mermaid 模式切换：恢复此前的 Markdown 编辑方式并同步重建语法诊断，避免错误提示残留；修复暗色主题下切回 Markdown 后思维导图文字变为深色的问题。
 - 标签页支持拖动排序，并加入跟手悬浮与平滑让位动画；标签过多时保持可读宽度，使用前进、后退按钮手动滚动，不再相互覆盖。
+- 新增 macOS Apple Silicon（arm64）社区构建下载指引：Mac 用户可前往 [@KwoMingde 维护的 Releases](https://github.com/KwoMingde/markmap-pp/releases) 下载 DMG；感谢 @KwoMingde 完成适配、打包与发布。
 
 ## 1.2.3
 

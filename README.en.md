@@ -140,7 +140,7 @@ chmod +x markmap-plus-plus-*.AppImage
 
 ### macOS
 
-Sorry, macOS builds are not currently published: GitHub-hosted macOS runners remained queued long enough to block the entire release. macOS users can download the source and try a native build instead. It produces a DMG for the local CPU architecture, but it is unsigned and may need to be allowed manually in macOS System Settings on first launch.
+The official Releases currently automate Windows and Linux packages only. macOS users on Apple Silicon (arm64) can download a DMG from the community-maintained [macOS Releases](https://github.com/KwoMingde/markmap-pp/releases) provided by [@KwoMingde](https://github.com/KwoMingde). The build is unsigned; right-click the app and choose **Open** on first launch. Many thanks to @KwoMingde for adapting, packaging and publishing the macOS build.
 
 ```bash
 git clone https://github.com/Jeoitim/markmap-pp.git
@@ -246,6 +246,8 @@ markmap-pp/
 ## Contributors and thanks
 
 Thanks to all contributors who submit code, improve documentation, report issues and share ideas for markmap++. The avatar strip updates automatically from the GitHub contribution graph:
+
+Special thanks to [@KwoMingde](https://github.com/KwoMingde) for providing and maintaining the [macOS Apple Silicon build](https://github.com/KwoMingde/markmap-pp/releases), giving Mac users a direct way to download and install markmap++.
 
 <a href="https://github.com/Jeoitim/markmap-pp/graphs/contributors"><img src="https://contrib.rocks/image?repo=Jeoitim/markmap-pp" alt="markmap++ contributors" /></a>
 

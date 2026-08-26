@@ -210,8 +210,8 @@ chmod +x markmap-plus-plus-*.AppImage
 ./markmap-plus-plus-*.AppImage
 ```
 
-::: warning macOS 发行说明
-抱歉，GitHub-hosted macOS runner 长时间排队会阻塞整次发布，因此当前不提供 macOS 的自动构建或下载包。macOS 用户可以下载源码并在本机尝试构建；该过程会生成与本机 CPU 架构匹配的 DMG，但产物未签名，首次打开可能需要在系统设置中手动允许。
+::: warning macOS 下载
+官方 Releases 当前仍只自动发布 Windows 和 Linux 安装包。macOS Apple Silicon（arm64）用户可前往贡献者 [@KwoMingde](https://github.com/KwoMingde) 维护的 [macOS Releases](https://github.com/KwoMingde/markmap-pp/releases) 下载 DMG。该社区构建未签名，首次启动时请右键应用并选择“打开”。感谢 @KwoMingde 为 macOS 用户完成适配、打包与发布。
 :::
 
 ```bash
@@ -347,6 +347,8 @@ markmap-pp/
 ## 贡献者与鸣谢
 
 感谢所有为 markmap++ 提交代码、完善文档、报告问题和提出建议的贡献者。头像图标会随 GitHub 贡献记录自动更新：
+
+特别感谢 [@KwoMingde](https://github.com/KwoMingde) 提供并维护 [macOS Apple Silicon 版本](https://github.com/KwoMingde/markmap-pp/releases)，让 Mac 用户可以直接下载安装 markmap++。
 
 <a href="https://github.com/Jeoitim/markmap-pp/graphs/contributors"><img src="https://contrib.rocks/image?repo=Jeoitim/markmap-pp" alt="markmap++ contributors" /></a>
 

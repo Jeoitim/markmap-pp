@@ -18,6 +18,7 @@ Markdown editing, document modes and the multi-tab workflow received another rou
 - Fixed repeated text-color actions producing nested `span` elements and malformed HTML. Reapplying the same color no longer adds wrappers, and existing nested color markup is normalized when parsed again.
 - Improved Markdown / Mermaid switching by restoring the previous Markdown editor mode and rebuilding diagnostics in sync, preventing stale syntax errors. Dark-theme Markmap text also keeps its correct light color after switching back to Markdown.
 - Added drag-to-reorder tabs with a responsive lift and smooth displacement animation. Overflowing tabs keep readable widths and can be navigated with explicit back and forward scroll buttons instead of overlapping.
+- Added a download path for the community macOS Apple Silicon (arm64) build. Mac users can get the DMG from the [Releases maintained by @KwoMingde](https://github.com/KwoMingde/markmap-pp/releases); many thanks to @KwoMingde for adapting, packaging and publishing it.
 
 ## 1.2.3
 
