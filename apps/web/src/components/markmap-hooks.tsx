@@ -28,11 +28,12 @@ import guideEnglish from '../content/markmap++ guide.md?raw'
 import guideChinese from '../content/markmap++ 操作指南.md?raw'
 import { useI18n } from '../i18n-hook'
 import type { Locale } from '../i18n'
-import { desktopApi, saveBlob, type DesktopAppInfo, type DesktopLocalGitCommit, type DesktopLocalGitFile, type DesktopLocalGitGraph, type DesktopLocalGitState } from './desktop-api'
+import { desktopApi, saveBlob, type DesktopAppInfo, type DesktopLocalGitCommit, type DesktopLocalGitFile, type DesktopLocalGitGraph, type DesktopLocalGitRepository, type DesktopLocalGitState } from './desktop-api'
 import { createStaticPdfHtml, openPdfPrintWindow, printStaticPdf } from './pdf-export'
 import { inspectMarkdown } from './markdown-lint'
 import { MobileSelectionActionBar, NoteLinksPanel, RepositoryLinkPicker, SelectionActionMenu, type BacklinkEntry, type LinkTarget, type OutgoingLinkEntry } from './note-link-ui'
-import { indexRepositoryNote, repositoryLinkHref, repositoryMarkdownLink, resolveHeading, resolveRepositoryLink, rewriteRepositoryLinks } from './repository-links'
+import { externalDocumentUrl, indexRepositoryNote, repositoryLinkHref, repositoryMarkdownLink, resolveHeading, resolveRepositoryLink, rewriteRepositoryLinks } from './repository-links'
+import RepositoryCreateDialog, { type RepositoryEntryKind } from './repository-create-dialog'
 import {
   downloadMarkdown,
   downloadMarkdownAtCommit,
@@ -367,6 +368,7 @@ function RepositoryContextMenuPortal({ x, y, children }: { x: number; y: number;
 interface PendingRepositoryNavigation {
   path: string
   fragment: string
+  localRepositoryId?: string
   line?: number
 }
 
@@ -694,8 +696,8 @@ function sortRepositoryRows(rows: RepositoryRow[], collapsedFolders: Set<string>
   return sorted
 }
 
-function buildLocalRepositoryRows(files: DesktopLocalGitFile[], collapsedFolders: Set<string>, sortMode: RepositorySort = 'name', sortDirection: RepositorySortDirection = 'asc'): RepositoryRow[] {
-  const folders = new Set<string>()
+function buildLocalRepositoryRows(files: DesktopLocalGitFile[], folderPaths: string[], collapsedFolders: Set<string>, sortMode: RepositorySort = 'name', sortDirection: RepositorySortDirection = 'asc'): RepositoryRow[] {
+  const folders = new Set(folderPaths)
   files.forEach((file) => {
     const parts = file.path.split('/')
     for (let index = 0; index < parts.length - 1; index += 1) folders.add(parts.slice(0, index + 1).join('/'))
@@ -708,6 +710,14 @@ function buildLocalRepositoryRows(files: DesktopLocalGitFile[], collapsedFolders
 }
 
 type RepositoryTarget = Pick<RepositoryRow, 'type' | 'path' | 'name'> | { type: 'root'; path: ''; name: '仓库根目录' }
+const repositoryRoot: RepositoryTarget = { type: 'root', path: '', name: '仓库根目录' }
+type RepositoryCreation = { kind: RepositoryEntryKind; folder: string; location: string; repositoryId?: string }
+const repositoryCreationActions = [
+  { kind: 'markdown', label: '新建 Markdown 文件', shortLabel: 'Markdown', icon: 'file-plus' },
+  { kind: 'mermaid', label: '新建 Mermaid 文档', shortLabel: 'Mermaid', icon: 'mermaid-svg' },
+  { kind: 'folder', label: '新建文件夹', shortLabel: '文件夹', icon: 'folder-plus' },
+] as const
+const newMermaidSource = 'flowchart TD\n  A --> B\n'
 type RepositoryClipboard = { mode: 'copy' | 'cut'; target: RepositoryTarget }
 type RepositoryHistoryState = {
   target: RepositoryTarget
@@ -816,7 +826,7 @@ function buildRepositoryRows(remoteFiles: RemoteMarkdownFile[], cachedFiles: Cac
   return sortRepositoryRows(rows, collapsedFolders, sortMode, sortDirection)
 }
 
-type IconName = 'bot' | 'branch' | 'check' | 'chevron-down' | 'chevron-left' | 'chevron-right' | 'clock' | 'collapse' | 'copy' | 'download' | 'edit' | 'expand' | 'focus' | 'folder' | 'github' | 'globe' | 'help' | 'link' | 'map' | 'menu' | 'mermaid-svg' | 'minus' | 'moon' | 'more' | 'plus' | 'refresh' | 'settings' | 'sun' | 'svg-editor' | 'sync' | 'tabs' | 'trash' | 'undo' | 'warning' | 'window-minimize' | 'window-maximize' | 'window-restore' | 'x'
+type IconName = 'bot' | 'branch' | 'check' | 'chevron-down' | 'chevron-left' | 'chevron-right' | 'clock' | 'collapse' | 'copy' | 'download' | 'edit' | 'expand' | 'file-plus' | 'focus' | 'folder' | 'folder-plus' | 'github' | 'globe' | 'help' | 'link' | 'map' | 'menu' | 'mermaid-svg' | 'minus' | 'moon' | 'more' | 'plus' | 'refresh' | 'settings' | 'spinner' | 'sun' | 'svg-editor' | 'sync' | 'tabs' | 'trash' | 'undo' | 'warning' | 'window-minimize' | 'window-maximize' | 'window-restore' | 'x'
 
 const iconPaths: Record<IconName, React.ReactNode> = {
   bot: <><rect x="4" y="7" width="16" height="12" rx="3"/><path d="M12 3v4M9 12h.01M15 12h.01M8 16c2 1.3 6 1.3 8 0"/></>,
@@ -831,8 +841,10 @@ const iconPaths: Record<IconName, React.ReactNode> = {
   download: <><path d="M12 3v12m0 0 4-4m-4 4-4-4"/><path d="M5 19h14"/></>,
   edit: <><path d="m4 16-.8 4.8L8 20l11.2-11.2a2.8 2.8 0 0 0-4-4Z"/><path d="m13.8 6.2 4 4"/></>,
   expand: <path d="M8 3H3v5M16 3h5v5M8 21H3v-5M16 21h5v-5"/>,
+  'file-plus': <path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9l-6-6v6h6M9 15h6m-3-3v6"/>,
   focus: <><circle cx="12" cy="12" r="3"/><path d="M12 2v4m0 12v4M2 12h4m12 0h4"/></>,
   folder: <><path d="M3 7.5V6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3Z"/><path d="M3 9h18"/></>,
+  'folder-plus': <><path d="M3 7.5V6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3Z"/><path d="M9 13h6m-3-3v6"/></>,
   github: <><circle cx="6" cy="5" r="2"/><circle cx="18" cy="6" r="2"/><circle cx="8" cy="19" r="2"/><path d="M6 7v5a3 3 0 0 0 3 3h5a4 4 0 0 0 4-4V8M8 17v-2"/></>,
   globe: <><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.4 2.5 3.5 5.5 3.5 9s-1.1 6.5-3.5 9c-2.4-2.5-3.5-5.5-3.5-9S9.6 5.5 12 3Z"/></>,
   help: <><circle cx="12" cy="12" r="9"/><path d="M9.8 9a2.3 2.3 0 1 1 3.4 2c-.8.5-1.2 1-1.2 2"/><path d="M12 17h.01"/></>,
@@ -846,6 +858,7 @@ const iconPaths: Record<IconName, React.ReactNode> = {
   plus: <path d="M12 5v14M5 12h14"/>,
   refresh: <><path d="M20 7v5h-5"/><path d="M18.2 16.5A8 8 0 1 1 19.8 9L20 12"/></>,
   settings: <><path d="M4 7h10m4 0h2M4 12h3m4 0h9M4 17h8m4 0h4"/><circle cx="16" cy="7" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="14" cy="17" r="2"/></>,
+  spinner: <><circle cx="12" cy="12" r="8" opacity=".24"/><path d="M12 4a8 8 0 0 1 8 8"/></>,
   sun: <><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.42 1.42m11.3 11.3 1.42 1.42M2 12h2m16 0h2M4.93 19.07l1.42-1.42m11.3-11.3 1.42-1.42"/></>,
   'svg-editor': <><rect x="3" y="4" width="18" height="16" rx="2"/><path d="m8 9-3 3 3 3m8-6 3 3-3 3m-3-7-2 8"/></>,
   sync: <><path d="m8 15 4-4 4 4m-4-4v9"/><path d="M7 18H5.8A3.8 3.8 0 0 1 5 10.5 7 7 0 0 1 18.5 9a4.5 4.5 0 0 1 .5 8.9"/></>,
@@ -859,8 +872,9 @@ const iconPaths: Record<IconName, React.ReactNode> = {
   x: <path d="m6 6 12 12M18 6 6 18"/>,
 }
 
-function Icon({ name, className }: { name: IconName; className?: string }) {
-  return <svg className={className} aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">{iconPaths[name]}</svg>
+function Icon({ name, className, busy = false }: { name: IconName; className?: string; busy?: boolean }) {
+  const displayed = busy && name !== 'refresh' ? 'spinner' : name
+  return <svg className={className} data-spinning={busy || displayed === 'spinner' || undefined} aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">{iconPaths[displayed]}</svg>
 }
 
 const XHTML_NS = 'http://www.w3.org/1999/xhtml'
@@ -1570,7 +1584,7 @@ export default function MarkmapHooks() {
   const [activeTabId, setActiveTabId] = useState(() => documentTabs[0].id)
   const activeTabIdRef = useRef(activeTabId)
   activeTabIdRef.current = activeTabId
-  const lastRenderedMarkmapTabIdRef = useRef(activeTabId)
+  const lastRenderedMarkmapTabIdRef = useRef<string | null>(null)
   const [pendingCloseTabId, setPendingCloseTabId] = useState<string | null>(null)
   const [pendingCloseBusy, setPendingCloseBusy] = useState(false)
   const [pendingCloseError, setPendingCloseError] = useState('')
@@ -1604,6 +1618,14 @@ export default function MarkmapHooks() {
   const [helpTipIndex, setHelpTipIndex] = useState(0)
   const [editorWidth, setEditorWidth] = useState(38)
   const [editorCollapsed, setEditorCollapsed] = useState(false)
+  const [compactWorkspace, setCompactWorkspace] = useState(() => window.matchMedia('(max-width: 45rem)').matches)
+  const editorHidden = editorCollapsed && !compactWorkspace
+  useEffect(() => {
+    const media = window.matchMedia('(max-width: 45rem)')
+    const onResize = () => setCompactWorkspace(media.matches)
+    media.addEventListener('change', onResize)
+    return () => media.removeEventListener('change', onResize)
+  }, [])
   const [canUndo, setCanUndo] = useState(false)
   const [canRedo, setCanRedo] = useState(false)
   const [fullscreen, setFullscreen] = useState(false)
@@ -1655,7 +1677,7 @@ export default function MarkmapHooks() {
   const [localGitLoaded, setLocalGitLoaded] = useState(false)
   const [localAgentContext, setLocalAgentContext] = useState<{ repositoryId: string | null; files: AgentSourceFile[] }>({ repositoryId: null, files: [] })
   const [localGitBusy, setLocalGitBusy] = useState(false)
-  const [localGitActivity, setLocalGitActivity] = useState<'refresh' | 'sync' | 'commit' | 'push' | 'move' | 'remove' | 'discard' | 'graph' | 'switch' | null>(null)
+  const [localGitActivity, setLocalGitActivity] = useState<'open-folder' | 'refresh' | 'sync' | 'commit' | 'push' | 'move' | 'remove' | 'discard' | 'graph' | 'switch' | null>(null)
   const [localGitError, setLocalGitError] = useState('')
   const [localGitNotice, setLocalGitNotice] = useState('')
   const [githubBusyAction, setGithubBusyAction] = useState<GitHubBusyAction | null>(null)
@@ -1670,6 +1692,7 @@ export default function MarkmapHooks() {
   const [localRepositoryClipboard, setLocalRepositoryClipboard] = useState<RepositoryClipboard | null>(null)
   const [repositoryMenu, setRepositoryMenu] = useState<{ x: number; y: number; target: RepositoryTarget } | null>(null)
   const [localRepositoryMenu, setLocalRepositoryMenu] = useState<{ x: number; y: number; target: RepositoryTarget } | null>(null)
+  const [repositoryCreation, setRepositoryCreation] = useState<RepositoryCreation | null>(null)
   const [localRepositoryGraph, setLocalRepositoryGraph] = useState<(DesktopLocalGitGraph & { loading: boolean; error: string }) | null>(null)
   const [localRepositoryGraphBranchesOpen, setLocalRepositoryGraphBranchesOpen] = useState(false)
   const [localRepositoryHistory, setLocalRepositoryHistory] = useState<LocalRepositoryHistoryState | null>(null)
@@ -1719,7 +1742,6 @@ export default function MarkmapHooks() {
     setRenderedMarkdown(nextContent)
     setFileName(nextName)
   }, [activeTabId, locale])
-  const initialMarkdownRef = useRef(markdown)
   const markdownEditorRef = useRef<MarkdownEditorHandle | null>(null)
   const visualMarkdownEditorRef = useRef<VisualMarkdownEditorHandle | null>(null)
   const svgRef = useRef<SVGSVGElement | null>(null)
@@ -1943,8 +1965,6 @@ export default function MarkmapHooks() {
     timelineWidth: settings.mermaidTimelineWidth,
   }), [activeThemePreset, previewBackgroundColor, selectedFontFamily, settings.mermaidEnhancedTheme, settings.mermaidTimelineWidth, settings.mermaidVerticalTimeline, settings.previewFontSize, settings.previewWeight])
   const documentOwnsBranchColors = Array.isArray(documentRenderConfig.jsonOptions.color) && documentRenderConfig.jsonOptions.color.length > 0
-  const previewBackgroundRef = useRef(previewBackgroundColor)
-  previewBackgroundRef.current = previewBackgroundColor
   const exportAutoDarkMode = shouldUseDarkTheme(exportBackgroundColor)
   const exportDarkMode = exportTextTheme === 'auto' ? exportAutoDarkMode : exportTextTheme === 'dark'
   const exportMermaidThemeKey: MarkdownThemeKey = settings.exportThemePreset === 'follow' || settings.exportThemePreset === 'custom' ? activeThemePreset : settings.exportThemePreset
@@ -2089,7 +2109,7 @@ export default function MarkmapHooks() {
   const openExternalLink = (url: string) => {
     const api = desktopApi()
     if (api) {
-      void api.openExternal(url)
+      void api.openExternal(url).catch(() => setLinkNotice(t('无法打开外部链接')))
       return
     }
     window.open(url, '_blank', 'noopener,noreferrer')
@@ -2254,6 +2274,13 @@ export default function MarkmapHooks() {
   const createBlankDocumentTab = useCallback(() => {
     openDocumentTab('未命名.md', '# 新思维导图\n\n- 开始输入内容\n', undefined, null, null, null, { savedContent: null })
   }, [openDocumentTab])
+
+  const createMermaidDocumentTab = () => {
+    openDocumentTab(t('未命名.mmd'), newMermaidSource, undefined, null, null, null, { savedContent: null })
+    setEditorView('markdown')
+    setEditorCollapsed(false)
+    setMobilePane('editor')
+  }
 
   const updateDocumentTabScrollState = useCallback(() => {
     const scroller = documentTabsScrollRef.current
@@ -2740,7 +2767,7 @@ export default function MarkmapHooks() {
   const openLocalGitFolder = async () => {
     const desktop = desktopApi()
     if (!desktop) { setLocalGitError('网页端不能直接打开本地文件夹，请使用桌面应用。'); return }
-    setLocalGitBusy(true); setLocalGitError(''); setLocalGitNotice('')
+    setLocalGitBusy(true); setLocalGitActivity('open-folder'); setLocalGitError(''); setLocalGitNotice('')
     try {
       const state = await desktop.localGit.open()
       if (!state) return
@@ -2749,9 +2776,9 @@ export default function MarkmapHooks() {
       setEditorView('repository')
       setActivePanel(null)
       const opened = state.repositories.find((item) => item.id === state.activeId)
-      setLocalGitNotice(opened?.isGitRepository ? '本地 Git 仓库已打开，文档会自动保存。' : '本地文件夹已打开；未检测到 Git，仅提供文件浏览、编辑与自动保存。')
+      setLocalGitNotice(opened?.isGitRepository ? '本地 Git 仓库已打开，文档会自动保存。' : t('本地文件夹已打开'))
     } catch (error) { setLocalGitError(error instanceof Error ? error.message : '打开本地文件夹失败') }
-    finally { setLocalGitBusy(false) }
+    finally { setLocalGitBusy(false); setLocalGitActivity(null) }
   }
 
   const selectLocalRepository = async (id: string, targetView: EditorView = 'repository') => {
@@ -2780,7 +2807,7 @@ export default function MarkmapHooks() {
 
   const openLocalRepositoryFile = async (repositoryId: string, path: string) => {
     const desktop = desktopApi()
-    if (!desktop) return
+    if (!desktop) return false
     setLocalGitBusy(true); setLocalGitError(''); setLocalGitNotice('')
     try {
       const file = await desktop.localGit.read(repositoryId, path)
@@ -2791,7 +2818,11 @@ export default function MarkmapHooks() {
       openDocumentTab(file.path, file.content, `local-git:${repositoryId}:${file.path}`, null, repositoryId, file.path)
       setRepositorySource('local')
       setActivePanel(null)
-    } catch (error) { setLocalGitError(error instanceof Error ? error.message : '读取本地 Markdown 失败') }
+      return true
+    } catch (error) {
+      setLocalGitError(error instanceof Error ? error.message : '读取本地 Markdown 失败')
+      return false
+    }
     finally { setLocalGitBusy(false) }
   }
 
@@ -2842,7 +2873,7 @@ export default function MarkmapHooks() {
       setLocalRepositoryClipboard(null)
       return
     }
-    const occupied = new Set(buildLocalRepositoryRows(repository.files, new Set()).map((row) => row.path))
+    const occupied = new Set(buildLocalRepositoryRows(repository.files, repository.folders || [], new Set()).map((row) => row.path))
     const extension = clipboard.target.type === 'file' ? clipboard.target.name.match(/(\.(?:md|markdown|mmd|mermaid))$/i)?.[1] || '' : ''
     const stem = extension ? clipboard.target.name.slice(0, -extension.length) : clipboard.target.name
     let destinationName = clipboard.target.name
@@ -3391,7 +3422,7 @@ export default function MarkmapHooks() {
   }
 
   const openRepositoryFile = async (remote: RemoteMarkdownFile) => {
-    if (!githubConfig) return
+    if (!githubConfig) return false
     setRepositoryLoadingPath(remote.path)
     setGithubBusyAction('open-file'); setGithubError(''); setGithubNotice('')
     try {
@@ -3404,33 +3435,63 @@ export default function MarkmapHooks() {
         activateCachedFile(file)
       }
       setActivePanel(null)
+      return true
     } catch (error) {
       setGithubError(error instanceof Error ? error.message : '下载文件失败')
+      return false
     } finally { setRepositoryLoadingPath(null); setGithubBusyAction(null) }
   }
 
-  const openRepositoryLink = async (href: string, sourcePath = activeRepoPath || fileName) => {
+  const openRepositoryLink = async (href: string) => {
+    const sourcePath = activeLocalFile?.path || activeRepoPath || fileName
     const resolution = resolveRepositoryLink(href, sourcePath)
     if (resolution.kind === 'external') {
-      window.open(resolution.href, '_blank', 'noopener,noreferrer')
+      const url = externalDocumentUrl(resolution.href)
+      if (url) openExternalLink(url)
+      else setLinkNotice(`${t('无法打开链接')} · ${href}`)
       return
     }
-    if (resolution.kind === 'invalid') { setLinkNotice(resolution.reason); return }
-    const local = cachedFilesRef.current.find((file) => file.status !== 'deleted' && file.path === resolution.path)
-    const remote = remoteFiles.find((file) => file.path === resolution.path)
-    if (!local && !remote) { setLinkNotice(`找不到仓库笔记：${resolution.path}`); return }
-    setPendingRepositoryNavigation({ path: resolution.path, fragment: resolution.fragment })
-    if (local) activateCachedFile(local)
-    else if (remote) await openRepositoryFile(remote)
+    if (resolution.kind === 'invalid') { setLinkNotice(t(resolution.reason)); return }
+    const { path, fragment } = resolution
+    const localRepositoryId = activeLocalFile?.repositoryId
+    if (path === sourcePath && (activeRepoPath || localRepositoryId || href.trim().startsWith('#'))) {
+      if (fragment) setPendingRepositoryNavigation({ path, fragment, localRepositoryId })
+      return
+    }
+    const missing = () => setLinkNotice(`${t('目标笔记不存在')} · ${path}`)
+    const unavailable = () => setLinkNotice(`${t('无法打开链接')} · ${path}`)
+    if (localRepositoryId) {
+      const repository = localGitState.repositories.find((item) => item.id === localRepositoryId)
+      if (!repository?.files.some((file) => file.path === path && file.gitStatus !== 'D')) { missing(); return }
+      const tab = documentTabsRef.current.find((item) => item.localRepositoryId === localRepositoryId && item.localPath === path)
+      if (tab) activateDocumentTab(tab.id)
+      else if (!await openLocalRepositoryFile(localRepositoryId, path)) { unavailable(); return }
+      if (fragment) setPendingRepositoryNavigation({ path, fragment, localRepositoryId })
+      return
+    }
+    if (!activeRepoPath) { missing(); return }
+    const remote = remoteFiles.find((file) => file.path === path)
+    const cached = cachedFilesRef.current.find((file) => file.path === path)
+    const moved = cachedFilesRef.current.some((file) => file.status === 'renamed' && file.originalPath === path)
+    if (cached?.status === 'deleted' || (!cached && (!remote || moved || repositoryCommitRef))) { missing(); return }
+    const sourceKey = githubConfig ? `repository:${repoKeyOf(githubConfig)}:${path}` : ''
+    const tab = documentTabsRef.current.find((item) => item.sourceKey === sourceKey)
+    if (tab) activateDocumentTab(tab.id)
+    else if (cached) activateCachedFile(cached)
+    else if (remote && !await openRepositoryFile(remote)) { unavailable(); return }
+    if (fragment) setPendingRepositoryNavigation({ path, fragment })
   }
 
   const openRepositoryLocation = async (path: string, line: number) => {
     const local = cachedFilesRef.current.find((file) => file.status !== 'deleted' && file.path === path)
     const remote = remoteFiles.find((file) => file.path === path)
     if (!local && !remote) { setLinkNotice(`找不到仓库笔记：${path}`); return }
-    setPendingRepositoryNavigation({ path, fragment: '', line })
     if (local) activateCachedFile(local)
-    else if (remote) await openRepositoryFile(remote)
+    else if (remote && !await openRepositoryFile(remote)) {
+      setLinkNotice(`${t('无法打开链接')} · ${path}`)
+      return
+    }
+    setPendingRepositoryNavigation({ path, fragment: '', line })
   }
 
   const buildPreviewSelection = (selection: Selection, x = 0, y = 0): Extract<TextSelectionTarget, { source: 'preview' }> | null => {
@@ -3475,13 +3536,17 @@ export default function MarkmapHooks() {
   }, [mobilePane, touchSelectionMode])
 
   const handlePreviewLinkClick = (event: React.MouseEvent<HTMLDivElement>) => {
-    const target = event.target instanceof Element ? event.target.closest<HTMLAnchorElement>('a[href]') : null
-    if (!target || !activeRepoPath) return
-    const resolution = resolveRepositoryLink(target.getAttribute('href') || '', activeRepoPath)
-    if (resolution.kind !== 'internal') return
+    const target = event.target instanceof Element ? event.target.closest('a') : null
+    const href = target?.getAttribute('href') ?? target?.getAttribute('xlink:href')
+    if (href == null || target?.hasAttribute('download')) return false
     event.preventDefault()
     event.stopPropagation()
-    void openRepositoryLink(target.getAttribute('href') || '', activeRepoPath)
+    void openRepositoryLink(href)
+    return true
+  }
+
+  const handlePreviewAuxClick = (event: React.MouseEvent<HTMLDivElement>) => {
+    if (event.button === 1) handlePreviewLinkClick(event)
   }
 
   const handlePreviewNodeClick = (event: React.MouseEvent<HTMLDivElement>) => {
@@ -3507,12 +3572,7 @@ export default function MarkmapHooks() {
   }
 
   const handlePreviewClick = (event: React.MouseEvent<HTMLDivElement>) => {
-    const target = event.target instanceof Element ? event.target : null
-    if (target?.closest('a[href]')) {
-      handlePreviewLinkClick(event)
-      return
-    }
-    handlePreviewNodeClick(event)
+    if (!handlePreviewLinkClick(event)) handlePreviewNodeClick(event)
   }
 
   const handlePreviewBlankPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
@@ -3805,38 +3865,84 @@ export default function MarkmapHooks() {
     void renameRepositoryTarget(target, name)
   }
 
-  const createRepositoryFile = async (folder: string) => {
-    if (!githubConfig || !remoteHead) return
-    let name = window.prompt(t('新建 Markdown 文件'), '未命名.md')?.trim()
-    if (!name) return
-    if (!/\.md$/i.test(name)) name += '.md'
-    const path = joinPath(folder, name)
-    const occupied = buildRepositoryRows(remoteFiles, cachedFiles, virtualFolders, new Set()).some((row) => row.path === path)
-    if (!validRepositoryPath(path) || occupied) { setGithubError(occupied ? '该位置已存在同名文件' : '文件名无效'); return }
-    const content = `# ${name.replace(/\.md$/i, '')}\n`
-    const file: CachedMarkdownFile = { id: `${repoKeyOf(githubConfig)}:${path}`, repoKey: repoKeyOf(githubConfig), path, originalPath: path, content, baseContent: '', baseSha: '', baseCommit: remoteHead, status: 'added', updatedAt: Date.now() }
-    await putCachedFile(file)
-    setCachedFiles((current) => [...current, file].sort((a, b) => a.path.localeCompare(b.path)))
-    activateCachedFile(file)
-  }
-
   const createRepositoryFolderAt = (folder: string, requestedName: string) => {
-    if (!githubConfig) return null
+    if (!githubConfig) throw new Error('请先绑定 GitHub 仓库')
     const name = requestedName.trim()
-    if (!name) return null
     const path = joinPath(folder, name)
-    const occupied = buildRepositoryRows(remoteFiles, cachedFiles, virtualFolders, new Set()).some((row) => row.path === path)
-    if (!validRepositoryPath(path) || /[\\/]/.test(name) || name === '.' || name === '..' || occupied) { setGithubError(occupied ? '文件夹或文件已存在' : '文件夹名称无效'); return null }
+    const occupied = buildRepositoryRows(remoteFiles, cachedFilesRef.current, virtualFolders, new Set()).some((row) => row.path === path)
+    if (!name || !validRepositoryPath(path) || /[\\/]/.test(name)) throw new Error('文件夹名称无效')
+    if (occupied) throw new Error('文件夹或文件已存在')
     const next = [...virtualFolders, path].sort()
     setVirtualFolders(next); saveVirtualFolders(repoKeyOf(githubConfig), next)
     setCollapsedFolders((current) => { const value = new Set(current); value.delete(folder); return value })
     return path
   }
 
-  const createRepositoryFolder = (folder: string) => {
-    if (!githubConfig) return
-    const name = window.prompt(t('新建文件夹'), t('新建文件夹'))?.trim()
-    if (name) createRepositoryFolderAt(folder, name)
+  const beginRepositoryCreation = (kind: RepositoryEntryKind, target: RepositoryTarget, repository?: DesktopLocalGitRepository) => {
+    const folder = target.type === 'file' ? parentPath(target.path) : target.path
+    const location = joinPath(repository?.name || githubConfig?.repo || t('仓库根目录'), folder)
+    setLocalRepositoryMenu(null)
+    setRepositoryMenu(null)
+    setRepositoryCreation({ kind, folder, location, repositoryId: repository?.id })
+  }
+
+  const renderRepositoryCreationActions = (target: RepositoryTarget, toolbar: boolean, repository?: DesktopLocalGitRepository) => (
+    <div className="repository-create-actions">
+      {repositoryCreationActions.map(({ kind, label, shortLabel, icon }) => (
+        <button key={kind} type="button" className={toolbar ? 'repository-icon-button repository-create-action' : undefined}
+          title={toolbar ? t(label) : undefined} aria-label={t(label)}
+          disabled={repository ? localGitBusy : githubBusy || Boolean(repositoryCommitRef)}
+          onClick={() => beginRepositoryCreation(kind, target, repository)}>
+          <Icon name={icon} />
+          <span>{t(toolbar ? shortLabel : label)}</span>
+        </button>
+      ))}
+    </div>
+  )
+
+  const createRepositoryEntry = async ({ kind, folder, repositoryId }: RepositoryCreation, requestedName: string) => {
+    const isFile = kind !== 'folder'
+    let name = requestedName
+    if (kind === 'markdown' && !/\.(?:md|markdown)$/i.test(name)) name += '.md'
+    if (kind === 'mermaid' && !/\.(?:mmd|mermaid)$/i.test(name)) name += '.mmd'
+    const path = joinPath(folder, name)
+    const content = kind === 'markdown' ? `# ${name.replace(/\.(?:md|markdown)$/i, '')}\n` : kind === 'mermaid' ? newMermaidSource : ''
+    if (repositoryId) {
+      const desktop = desktopApi()
+      if (!desktop) throw new Error('请先打开本地文件夹')
+      const repository = await desktop.localGit.create(repositoryId, path, isFile ? 'file' : 'folder', content)
+      setLocalGitState((current) => ({ ...current, repositories: current.repositories.map((item) => item.id === repositoryId ? repository : item) }))
+      setLocalCollapsedFolders((current) => { const next = new Set(current); next.delete(folder); return next })
+      setLocalGitError('')
+      setLocalGitNotice('')
+      if (isFile) {
+        openDocumentTab(path, content, `local-git:${repositoryId}:${path}`, null, repositoryId, path)
+        setEditorView('markdown')
+        setEditorCollapsed(false)
+        setMobilePane('editor')
+      }
+      return
+    }
+    if (!isFile) {
+      createRepositoryFolderAt(folder, name)
+      setGithubError('')
+      return
+    }
+    if (!githubConfig || !remoteHead || repositoryCommitRef) throw new Error('请先绑定并刷新 GitHub 仓库')
+    const occupied = buildRepositoryRows(remoteFiles, cachedFilesRef.current, virtualFolders, new Set()).some((row) => row.path === path)
+    if (occupied) throw new Error('文件夹或文件已存在')
+    const repoKey = repoKeyOf(githubConfig)
+    const file: CachedMarkdownFile = { id: `${repoKey}:${path}`, repoKey, path, originalPath: path, content, baseContent: '', baseSha: '', baseCommit: remoteHead, status: 'added', updatedAt: Date.now() }
+    await putCachedFile(file)
+    const next = [...cachedFilesRef.current, file].sort((a, b) => a.path.localeCompare(b.path))
+    cachedFilesRef.current = next
+    setCachedFiles(next)
+    setCollapsedFolders((current) => { const next = new Set(current); next.delete(folder); return next })
+    setGithubError('')
+    activateCachedFile(file)
+    setEditorView('markdown')
+    setEditorCollapsed(false)
+    setMobilePane('editor')
   }
 
   const beginRepositoryFolderCreation = () => {
@@ -3847,13 +3953,14 @@ export default function MarkmapHooks() {
 
   const finishRepositoryFolderCreation = () => {
     if (repositoryNewFolderParent === null) return
-    const path = createRepositoryFolderAt(repositoryNewFolderParent, repositoryNewFolderName)
-    if (path) {
+    try {
+      const path = createRepositoryFolderAt(repositoryNewFolderParent, repositoryNewFolderName)
       setRepositorySaveCollapsedFolders((current) => { const next = new Set(current); next.delete(repositoryNewFolderParent); return next })
       setRepositorySaveFolder(path)
       setRepositoryNewFolderParent(null)
       setRepositoryNewFolderName('')
-    }
+      setGithubError('')
+    } catch (error) { setGithubError(error instanceof Error ? error.message : '新建失败，请重试') }
   }
 
   const deleteRepositoryTarget = async (target: RepositoryTarget) => {
@@ -4265,26 +4372,27 @@ export default function MarkmapHooks() {
   }
 
   useEffect(() => {
-    if (documentMode === 'mermaid') return
-    if (!svgRef.current) return
-    const initialConfig = buildDocumentRenderConfig(initialMarkdownRef.current)
-    const initialOptions = deriveOptions({
-      ...initialConfig.jsonOptions,
-      colorFreezeLevel: initialConfig.colorFreezeLevel ?? defaultSettings.colorFreezeLevel,
-    })
-    const initialOwnsBranchColors = Array.isArray(initialConfig.jsonOptions.color) && initialConfig.jsonOptions.color.length > 0
-    const mm = Markmap.create(svgRef.current, viewOptions(initialOptions, previewBackgroundRef.current, initialOwnsBranchColors))
+    const svg = svgRef.current
+    if (documentMode === 'mermaid' || !svg) return
+    const mm = Markmap.create(svg)
     mmRef.current = mm
-    lastRenderedMarkmapTabIdRef.current = activeTabIdRef.current
-    void mm.setData(initialConfig.root).then(() => {
-      const { width, height } = svgRef.current?.getBoundingClientRect() || { width: 0, height: 0 }
-      if (width > 0 && height > 0) return mm.fit()
+    lastRenderedMarkmapTabIdRef.current = null
+    let fitTimer = 0
+    const observer = new ResizeObserver(() => {
+      window.clearTimeout(fitTimer)
+      fitTimer = window.setTimeout(() => {
+        const { width, height } = svg.getBoundingClientRect()
+        if (width > 0 && height > 0 && mm.getData()) void mm.fit()
+      }, 160)
     })
+    observer.observe(svg)
     return () => {
+      observer.disconnect()
+      window.clearTimeout(fitTimer)
       if (imageRelayoutTimerRef.current !== null) window.clearTimeout(imageRelayoutTimerRef.current)
       mm.destroy(); mmRef.current = null
     }
-  }, [documentMode, viewOptions])
+  }, [documentMode])
 
   useEffect(() => {
     const syncAfterDelete = (event: KeyboardEvent) => {
@@ -4382,14 +4490,23 @@ export default function MarkmapHooks() {
   }, [linkNotice])
 
   useEffect(() => {
-    if (!pendingRepositoryNavigation || activeRepoPath !== pendingRepositoryNavigation.path) return
+    const currentPath = activeLocalFile?.path || activeRepoPath || fileName
+    if (!pendingRepositoryNavigation || currentPath !== pendingRepositoryNavigation.path || activeLocalFile?.repositoryId !== pendingRepositoryNavigation.localRepositoryId) return
     let disposed = false
     const timer = window.setTimeout(() => {
       if (disposed) return
-      const currentIndex = indexRepositoryNote(activeRepoPath, markdown)
-      const line = pendingRepositoryNavigation.line || resolveHeading(currentIndex, pendingRepositoryNavigation.fragment)?.line || 1
-      markdownEditorRef.current?.revealLine(line)
-      const root = mmRef.current?.getData()
+      const { fragment } = pendingRepositoryNavigation
+      const heading = fragment ? resolveHeading(indexRepositoryNote(currentPath, markdown), fragment) : undefined
+      if (fragment && !heading) {
+        setLinkNotice(`${t('目标标题不存在')} · ${fragment}`)
+        setPendingRepositoryNavigation(null)
+        return
+      }
+      const line = pendingRepositoryNavigation.line || heading?.line || 1
+      if (documentEditorMode === 'visual') visualMarkdownEditorRef.current?.revealLine(line, heading?.text)
+      else markdownEditorRef.current?.revealLine(line)
+      const mm = mmRef.current
+      const root = mm?.getData()
       if (root) {
         let target: typeof root | undefined
         let targetAncestors: Array<typeof root> = []
@@ -4401,17 +4518,17 @@ export default function MarkmapHooks() {
         visit(root, [])
         if (target) {
           targetAncestors.forEach((node) => { if (node.payload?.fold) node.payload.fold = 0 })
-          void mmRef.current?.renderData().then(async () => {
-            if (!target) return
-            await mmRef.current?.setHighlight(target)
-            await mmRef.current?.centerNode(target, { left: 48, right: 48, top: 48, bottom: 48 })
+          void mm?.renderData().then(async () => {
+            if (!target || mmRef.current !== mm || activeTabIdRef.current !== activeTabId) return
+            await mm.setHighlight(target)
+            await mm.centerNode(target, { left: 48, right: 48, top: 48, bottom: 48 })
           })
         }
       }
       setPendingRepositoryNavigation(null)
     }, 280)
     return () => { disposed = true; window.clearTimeout(timer) }
-  }, [activeRepoPath, markdown, pendingRepositoryNavigation])
+  }, [activeLocalFile, activeRepoPath, activeTabId, documentEditorMode, fileName, markdown, pendingRepositoryNavigation, t])
 
   useEffect(() => {
     if (!activeRepoPath) return
@@ -4457,10 +4574,11 @@ export default function MarkmapHooks() {
       await waitForFontReady(effectiveMarkmapFont)
       if (disposed) return
       const updateMode = lastRenderedMarkmapTabIdRef.current === activeTabId ? 'update' : 'replace'
-      lastRenderedMarkmapTabIdRef.current = activeTabId
       await mm.setData(documentRenderConfig.root, viewOptions(effectiveMarkmapOptions, previewBackgroundColor, documentOwnsBranchColors), { mode: updateMode })
-      if (updateMode === 'replace') void mm.fit()
       if (disposed) return
+      lastRenderedMarkmapTabIdRef.current = activeTabId
+      const { width, height } = svg.getBoundingClientRect()
+      if (updateMode === 'replace' && width > 0 && height > 0) void mm.fit()
       svg.querySelectorAll('img').forEach((image) => {
         if (image.complete) return
         const source = image.currentSrc || image.src
@@ -4624,21 +4742,6 @@ export default function MarkmapHooks() {
   }, [])
 
   useEffect(() => {
-    if (mobilePane !== 'preview') return
-    let secondFrame = 0
-    const firstFrame = window.requestAnimationFrame(() => {
-      secondFrame = window.requestAnimationFrame(() => {
-        const mm = mmRef.current
-        if (mm) void mm.setData().then(() => mm.fit())
-      })
-    })
-    return () => {
-      window.cancelAnimationFrame(firstFrame)
-      if (secondFrame) window.cancelAnimationFrame(secondFrame)
-    }
-  }, [mobilePane])
-
-  useEffect(() => {
     if (!actionMenuOpen) return
     const closeMenu = (event: PointerEvent) => {
       if (!actionsRef.current?.contains(event.target as Node)) setActionMenuOpen(false)
@@ -4733,6 +4836,7 @@ export default function MarkmapHooks() {
 
   useEffect(() => {
     const handleApplicationShortcut = (event: KeyboardEvent) => {
+      if (repositoryCreation) return
       if (shortcutEditing && activePanel === 'preferences' && preferenceSection === 'shortcuts') return
       const binding = shortcutBindingFromEvent(event)
       if (!binding) return
@@ -4771,14 +4875,15 @@ export default function MarkmapHooks() {
     }
     window.addEventListener('keydown', handleApplicationShortcut, true)
     return () => window.removeEventListener('keydown', handleApplicationShortcut, true)
-  }, [activeLocalFile, activePanel, activeRepoPath, activeTabId, chooseMarkdownFile, closeDocumentTab, createBlankDocumentTab, defaultShortcutBinding, documentEditorMode, editorView, hasShortcutOverride, openPreferencesPanel, preferenceSection, redoLastChange, runEditorCommand, saveActiveLocalDocument, saveStandaloneDocument, shortcutBinding, shortcutEditing, toggleFullscreen, undoLastChange])
+  }, [activeLocalFile, activePanel, activeRepoPath, activeTabId, chooseMarkdownFile, closeDocumentTab, createBlankDocumentTab, defaultShortcutBinding, documentEditorMode, editorView, hasShortcutOverride, openPreferencesPanel, preferenceSection, redoLastChange, repositoryCreation, runEditorCommand, saveActiveLocalDocument, saveStandaloneDocument, shortcutBinding, shortcutEditing, toggleFullscreen, undoLastChange])
 
   const startResize = (event: React.PointerEvent) => {
-    if (editorCollapsed) return
+    if (editorHidden || event.button !== 0) return
     event.preventDefault()
     const handle = event.currentTarget
     const pointerId = event.pointerId
     const controller = new AbortController()
+    resizeWidthRef.current = editorWidth
     handle.setPointerCapture(pointerId)
     workspaceRef.current?.classList.add('resizing')
     const move = (pointer: PointerEvent) => {
@@ -4787,10 +4892,11 @@ export default function MarkmapHooks() {
       if (!rect) return
       const width = Math.max(24, Math.min(76, ((pointer.clientX - rect.left) / rect.width) * 100))
       resizeWidthRef.current = width
-      workspaceRef.current!.style.gridTemplateColumns = `${width}% 18px 1fr`
+      workspaceRef.current?.style.setProperty('--editor-share', `${width}%`)
     }
-    const stop = () => {
+    const stop = (pointer?: PointerEvent) => {
       if (controller.signal.aborted) return
+      if (pointer && pointer.pointerId !== pointerId) return
       controller.abort()
       if (handle.hasPointerCapture(pointerId)) handle.releasePointerCapture(pointerId)
       setEditorWidth(resizeWidthRef.current)
@@ -4799,12 +4905,19 @@ export default function MarkmapHooks() {
     document.addEventListener('pointermove', move, { signal: controller.signal })
     document.addEventListener('pointerup', stop, { signal: controller.signal })
     document.addEventListener('pointercancel', stop, { signal: controller.signal })
-    window.addEventListener('blur', stop, { signal: controller.signal })
+    window.addEventListener('blur', () => stop(), { signal: controller.signal })
+  }
+
+  const resizeWithKeyboard = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    const sizes: Record<string, number> = { ArrowLeft: editorWidth - 4, ArrowRight: editorWidth + 4, Home: 24, End: 76 }
+    const width = sizes[event.key]
+    if (width === undefined) return
+    event.preventDefault()
+    setEditorWidth(Math.max(24, Math.min(76, width)))
   }
 
   const toggleEditor = () => {
     setEditorCollapsed((value) => !value)
-    window.setTimeout(() => mmRef.current?.fit(), 250)
   }
 
   const createExportSvg = (backgroundColor: string, darkMode: boolean, transparentBackground: boolean, renderScale = exportScale) => {
@@ -5382,7 +5495,6 @@ ${documentRenderConfig.style}
     }
   }
 
-  const gridColumns = editorCollapsed ? '0 18px 1fr' : `${editorWidth}% 18px 1fr`
   const hasOpenDocument = Boolean(activeDocumentTab)
   const lineCount = hasOpenDocument ? markdown.split('\n').length : 0
   const activeCachedFile = activeRepoPath ? cachedFiles.find((file) => file.path === activeRepoPath) : undefined
@@ -5460,7 +5572,7 @@ ${documentRenderConfig.style}
   const repositoryDisplayCachedFiles = repositoryCommitRef ? [] : cachedFiles
   const repositoryDisplayVirtualFolders = repositoryCommitRef ? [] : virtualFolders
   const repositoryRows = buildRepositoryRows(remoteFiles, repositoryDisplayCachedFiles, repositoryDisplayVirtualFolders, collapsedFolders, settings.repositorySort, settings.repositorySortDirection)
-  const localRepositoryRows = buildLocalRepositoryRows(activeLocalRepository?.files || [], localCollapsedFolders, settings.repositorySort, settings.repositorySortDirection)
+  const localRepositoryRows = buildLocalRepositoryRows(activeLocalRepository?.files || [], activeLocalRepository?.folders || [], localCollapsedFolders, settings.repositorySort, settings.repositorySortDirection)
   const repositorySaveRows = buildRepositoryRows(remoteFiles, cachedFiles, virtualFolders, repositorySaveCollapsedFolders, settings.repositorySort, settings.repositorySortDirection)
   const repositoryMenuFile = repositoryMenu?.target.type === 'file' ? repositoryRows.find((row) => row.type === 'file' && row.path === repositoryMenu.target.path) : undefined
   const repositoryRefreshLoading = githubBusyAction === 'load-repository' || githubBusyAction === 'refresh' || githubBusyAction === 'switch-branch' || githubBusyAction === 'open-commit'
@@ -5544,7 +5656,8 @@ ${documentRenderConfig.style}
                   <button className={locale === 'en-US' ? 'active' : ''} onClick={() => { setLocale('en-US'); setDesktopMenuOpen(false); setDesktopMenuLanguageOpen(false) }} aria-pressed={locale === 'en-US'}><span>{t('English')}</span></button>
                 </div>
               </> : desktopMenuSection === 'file' ? <>
-                <button onClick={() => { setDesktopMenuOpen(false); createBlankDocumentTab() }}><span>{t('新建标签页')}</span><kbd>{shortcutLabel('newTab')}</kbd></button>
+                <button onClick={() => { setDesktopMenuOpen(false); createBlankDocumentTab() }}><span>{t('新建 Markdown 文件')}</span><kbd>{shortcutLabel('newTab')}</kbd></button>
+                <button onClick={() => { setDesktopMenuOpen(false); createMermaidDocumentTab() }}><span>{t('新建 Mermaid 文档')}</span></button>
                 <button onClick={() => { setDesktopMenuOpen(false); void chooseMarkdownFile() }}><span>{t('打开文件…')}</span><kbd>{shortcutLabel('openFile')}</kbd></button>
                 {desktopApi() && <button onClick={() => { setDesktopMenuOpen(false); void openLocalGitFolder() }}><span>{t('打开本地文件夹…')}</span></button>}
                 <hr />
@@ -5586,7 +5699,7 @@ ${documentRenderConfig.style}
           <input ref={fileInputRef} className="visually-hidden" type="file" accept=".md,.markdown,.mmd,.mermaid,text/markdown,text/plain" onChange={openFile} />
           <button type="button" className="button secondary collapsible-action" onClick={() => void chooseMarkdownFile()}><Icon name="folder" /><span>打开</span></button>
           <button type="button" className="button secondary collapsible-action" onClick={undoLastChange} disabled={!canUndo} title="撤回上一次修改"><Icon name="undo" /><span>撤回</span></button>
-          <button type="button" className="button primary" disabled={!hasOpenDocument} onClick={() => { setExportError(''); setExportTab('file'); setActivePanel('export') }}><Icon name="download" /><span>导出</span></button>
+          <button type="button" className="button primary" aria-label={t('导出')} title={t('导出')} disabled={!hasOpenDocument} onClick={() => { setExportError(''); setExportTab('file'); setActivePanel('export') }}><Icon name="download" /><span>导出</span></button>
           <button type="button" className="icon-button" aria-label={fullscreen ? t('退出全屏') : t('进入全屏')} title={fullscreen ? t('退出全屏') : t('全屏')} onClick={() => void toggleFullscreen()}><Icon name={fullscreen ? 'collapse' : 'expand'} /></button>
           <button type="button" className="icon-button" aria-label={dark ? t('切换浅色模式') : t('切换深色模式')} title={dark ? t('切换浅色模式') : t('切换深色模式')} onClick={toggleThemeMode}><Icon name={dark ? 'sun' : 'moon'} /></button>
           <button type="button" className="icon-button mobile-tabs-trigger" aria-label={`打开文档标签页，共 ${documentTabs.length} 个`} title={t('文档标签页')} aria-expanded={mobileTabsOpen} onClick={() => setMobileTabsOpen(true)}><Icon name="tabs" /><b>{documentTabs.length}</b></button>
@@ -5602,9 +5715,9 @@ ${documentRenderConfig.style}
         </nav>
       </header>
 
-      <section ref={workspaceRef} className={`workspace mobile-${mobilePane}`} style={{ gridTemplateColumns: gridColumns }}>
-        <section className={`editor-pane ${editorCollapsed ? 'collapsed' : ''} ${editorView === 'repository' || editorView === 'agent' ? 'repository-view' : ''}`} aria-label="编辑器">
-          {!editorCollapsed && <>
+      <section ref={workspaceRef} className={`workspace mobile-${mobilePane}${editorHidden ? ' editor-hidden' : ''}`} style={{ '--editor-share': `${editorWidth}%` } as CSSProperties}>
+        <section id="workspace-editor" className={`editor-pane ${editorHidden ? 'collapsed' : ''} ${editorView === 'repository' || editorView === 'agent' ? 'repository-view' : ''}`} aria-label="编辑器">
+          {!editorHidden && <>
             <div className="pane-header">
               <div className="editor-view-tabs"><button className={editorView === 'markdown' ? 'active' : ''} onClick={() => setEditorView('markdown')}><Icon name="svg-editor" />{t('编辑器')}</button><button className={editorView === 'repository' ? 'active' : ''} onClick={openGitHubPanel}><Icon name="github" />仓库{changedFiles.length > 0 && <b>{changedFiles.length}</b>}</button><button className={editorView === 'agent' ? 'active' : ''} onClick={() => setEditorView('agent')} title="Agent"><Icon name="bot" />Agent</button></div>
               <button type="button" className="mobile-pane-switch" onClick={() => setMobilePane('preview')} title={t(documentMode === 'mermaid' ? '切换到 Mermaid SVG 预览' : '切换到预览')}><Icon name={documentMode === 'mermaid' ? 'mermaid-svg' : 'map'} /><span>{t('预览')}</span></button>
@@ -5627,19 +5740,18 @@ ${documentRenderConfig.style}
               {showDiagnostics && <div className="diagnostics-popover"><header><strong>{t('语法检查')}</strong><button className="header-icon" onClick={() => setShowDiagnostics(false)} aria-label={t('关闭问题列表')}><Icon name="x" /></button></header>{diagnostics.length ? diagnostics.map((item, index) => { const line = markdown.slice(0, item.from).split('\n').length; const lineLabel = locale === 'en-US' ? `Line ${line}` : `第 ${line} 行`; const jumpLabel = locale === 'en-US' ? `Jump to line ${line}` : `跳转到第 ${line} 行`; return <button key={`${item.from}-${index}`} onClick={() => { if (documentEditorMode !== 'source') changeDocumentEditorMode('source'); window.setTimeout(() => markdownEditorRef.current?.revealLine(line), 0); setShowDiagnostics(false) }} title={jumpLabel}><Icon name="warning" /><span><strong>{lineLabel}</strong><small>{item.message}</small></span></button> }) : <div className="diagnostics-empty"><Icon name="check" /><span>{t('没有发现语法错误')}</span></div>}</div>}
             </> : editorView === 'agent' ? <AgentPanel workspaceKey={agentWorkspaceKey} workspaceLabel={agentWorkspaceLabel} workspaceKind={agentWorkspaceKind} workspaceLocator={agentWorkspace.locator} onSelectWorkspace={selectAgentWorkspace} repositoryScopeEnabled={!agentUsesStandaloneFile} canCreateFiles={!agentUsesStandaloneFile} canCommit={!agentUsesStandaloneFile && (!agentUsesLocalRepository || Boolean(agentLocalRepository?.isGitRepository))} files={agentFiles} activePath={agentActivePath} onApplyChange={agentApplyChange} onCreateFile={agentCreateFile} onOpenFile={(path) => { if (agentUsesLocalRepository && agentLocalRepository) void openLocalRepositoryFile(agentLocalRepository.id, path); else if (!agentUsesStandaloneFile) { const file = cachedFilesRef.current.find((item) => item.path === path); if (file) activateCachedFile(file) } }} onCommit={agentCommit} getGitContext={agentGitContext} remoteFileCount={agentFileCount} remotePaths={agentPaths} repositoryBranch={agentUsesLocalRepository && agentLocalRepository?.isGitRepository ? agentLocalRepository.branch : agentUsesStandaloneFile ? undefined : githubConfig?.branch} onLoadAllFiles={loadAgentFiles} loadingFiles={agentUsesStandaloneFile ? false : agentUsesLocalRepository ? localGitBusy : githubBusyAction === 'load-repository'} fontSize={settings.editorFontSize} fontFamily={previewFonts[settings.editorFont].family} fontWeight={settings.editorWeight} /> : <div className="repository-workspace" style={{ fontSize: settings.editorFontSize, fontFamily: previewFonts[settings.editorFont].family, fontWeight: settings.editorWeight }}>
               {repositorySource === 'local' ? !activeLocalRepository ? <div className="repository-unbound"><Icon name="folder" /><strong>{t('尚未打开本地文件夹')}</strong><span>{desktopApi() ? t('Git 仓库和普通文件夹都可以打开并编辑 Markdown。') : t('网页端不能直接访问本地文件夹，请使用桌面应用。')}</span><button onClick={() => { setRepositorySettingsTab('local'); setActivePanel('github') }}>{t('管理本地文件夹')}</button></div> : <>
-                <div className="repository-toolbar local-repository-toolbar"><div><strong>{activeLocalRepository.name}</strong><small>{activeLocalRepository.isGitRepository ? `${activeLocalRepository.branch} · ${activeLocalRepository.remoteLabel || '仅本地'} · ${activeLocalRepository.head || '暂无提交'}` : '普通本地文件夹 · 自动保存'}</small></div>{activeLocalRepository.isGitRepository && <button className="discard-button" title="放弃所有未提交的 Markdown 修改" onClick={() => void discardLocalRepositoryChanges()} disabled={localGitBusy || !activeLocalRepository.markdownChangedCount}><Icon name="undo" className={localGitActivity === 'discard' ? 'loading-icon' : undefined} /><span>放弃</span></button>}<button className="repository-icon-button" title="文件夹设置" aria-label="文件夹设置" onClick={() => { setRepositorySettingsTab('local'); setActivePanel('github') }}><i><Icon name="settings" /></i></button><button className="repository-icon-button" title={activeLocalRepository.isGitRepository ? '检查本地与远端状态' : '刷新文件树'} aria-label={activeLocalRepository.isGitRepository ? '检查本地与远端状态' : '刷新文件树'} onClick={() => void refreshLocalGitState()} disabled={localGitBusy}><i><Icon name="refresh" className={localGitActivity === 'refresh' ? 'loading-icon' : undefined} /></i></button>{activeLocalRepository.isGitRepository && <button className={`repository-icon-button local-source-action ${localRepositoryAction}`} title={localRepositoryActionTitle} aria-label={localRepositoryActionTitle} onClick={() => { if (localRepositoryAction === 'sync') void syncLocalRepository(); else if (localRepositoryAction === 'push') void pushLocalRepository(); else if (localRepositoryAction === 'commit') void commitLocalRepository() }} disabled={localGitBusy || localRepositoryAction === 'clean' || (localRepositoryAction === 'sync' && activeTabUnsaved)}><i><Icon name={localRepositoryAction === 'sync' ? 'download' : localRepositoryAction === 'push' ? 'sync' : 'check'} className={localGitActivity === localRepositoryAction ? 'loading-icon' : undefined} /></i>{localRepositoryAction === 'sync' && <b>{activeLocalRepository.behindCount}</b>}{localRepositoryAction === 'push' && activeLocalRepository.aheadCount > 0 && <b>{activeLocalRepository.aheadCount}</b>}</button>}</div>
+                <div className="repository-toolbar local-repository-toolbar"><div><strong>{activeLocalRepository.name}</strong><small>{activeLocalRepository.isGitRepository ? `${activeLocalRepository.branch} · ${activeLocalRepository.remoteLabel || '仅本地'} · ${activeLocalRepository.head || '暂无提交'}` : '普通本地文件夹 · 自动保存'}</small></div>{activeLocalRepository.isGitRepository && <button className="discard-button" title="放弃所有未提交的 Markdown 修改" onClick={() => void discardLocalRepositoryChanges()} disabled={localGitBusy || !activeLocalRepository.markdownChangedCount}><Icon name="undo" busy={localGitActivity === 'discard'} /><span>放弃</span></button>}{renderRepositoryCreationActions(repositoryRoot, true, activeLocalRepository)}<button className="repository-icon-button" title="文件夹设置" aria-label="文件夹设置" onClick={() => { setRepositorySettingsTab('local'); setActivePanel('github') }}><i><Icon name="settings" /></i></button><button className="repository-icon-button" title={activeLocalRepository.isGitRepository ? '检查本地与远端状态' : '刷新文件树'} aria-label={activeLocalRepository.isGitRepository ? '检查本地与远端状态' : '刷新文件树'} onClick={() => void refreshLocalGitState()} disabled={localGitBusy}><i><Icon name="refresh" busy={localGitActivity === 'refresh'} /></i></button>{activeLocalRepository.isGitRepository && <button className={`repository-icon-button local-source-action ${localRepositoryAction}`} title={localRepositoryActionTitle} aria-label={localRepositoryActionTitle} onClick={() => { if (localRepositoryAction === 'sync') void syncLocalRepository(); else if (localRepositoryAction === 'push') void pushLocalRepository(); else if (localRepositoryAction === 'commit') void commitLocalRepository() }} disabled={localGitBusy || localRepositoryAction === 'clean' || (localRepositoryAction === 'sync' && activeTabUnsaved)}><i><Icon name={localRepositoryAction === 'sync' ? 'download' : localRepositoryAction === 'push' ? 'sync' : 'check'} busy={localGitActivity === localRepositoryAction} /></i>{localRepositoryAction === 'sync' && <b>{activeLocalRepository.behindCount}</b>}{localRepositoryAction === 'push' && activeLocalRepository.aheadCount > 0 && <b>{activeLocalRepository.aheadCount}</b>}</button>}</div>
                 {localGitError && <div className="repository-error"><Icon name="warning" />{localGitError}</div>}
                 {localGitNotice && <div className="repository-notice"><Icon name="check" />{localGitNotice}</div>}
-                {!activeLocalRepository.isGitRepository && <div className="repository-warning"><Icon name="warning" /><span><strong>{t('这不是 Git 仓库')}</strong><small>{t('可以浏览、编辑并自动保存文件，但不能提交、推送或查看版本历史。')}</small></span></div>}
-                <div className={`repository-tree ${localRepositoryDropFolder === '' ? 'drop-root' : ''}`} role="tree" aria-label="本地 Markdown 文件树" data-repository-type="root" data-repository-path="" onContextMenu={(event) => openLocalRepositoryMenu(event, { type: 'root', path: '', name: '仓库根目录' })} onDragOver={(event) => { event.preventDefault(); event.dataTransfer.dropEffect = 'move'; const target = draggedLocalRepositoryTarget; setLocalRepositoryDropFolder(target ? normalizeRepositoryDropFolder(target, '') : null) }} onDrop={(event) => { event.preventDefault(); void dropLocalRepositoryTarget('') }}>
+                <div className={`repository-tree ${localRepositoryDropFolder === '' ? 'drop-root' : ''}`} role="tree" aria-label="本地 Markdown 文件树" data-repository-type="root" data-repository-path="" onContextMenu={(event) => openLocalRepositoryMenu(event, repositoryRoot)} onDragOver={(event) => { event.preventDefault(); event.dataTransfer.dropEffect = 'move'; const target = draggedLocalRepositoryTarget; setLocalRepositoryDropFolder(target ? normalizeRepositoryDropFolder(target, '') : null) }} onDrop={(event) => { event.preventDefault(); void dropLocalRepositoryTarget('') }}>
                   {localRepositoryRows.length ? localRepositoryRows.map((row) => {
                     const isRenaming = renamingLocalRepositoryTarget?.type === row.type && renamingLocalRepositoryTarget.path === row.path
                     const isDropZone = localRepositoryDropFolder !== null && localRepositoryDropFolder !== '' && (row.path === localRepositoryDropFolder || row.path.startsWith(`${localRepositoryDropFolder}/`))
                     if (row.type === 'folder') return <div className={`tree-folder ${isDropZone ? 'drop-zone' : ''}`} role="treeitem" aria-expanded={!localCollapsedFolders.has(row.path)} data-repository-type="folder" data-repository-path={row.path} draggable={!isRenaming && !localGitBusy} key={`local-folder:${row.path}`} style={{ paddingLeft: 8 + row.depth * 16 }} onDragStart={(event) => { event.stopPropagation(); event.dataTransfer.effectAllowed = 'move'; event.dataTransfer.setData('text/plain', row.path); event.dataTransfer.setData('application/x-markmap-local-path', row.path); setDraggedLocalRepositoryTarget(row); setLocalRepositoryDropFolder(null) }} onDragEnd={() => { setDraggedLocalRepositoryTarget(null); setLocalRepositoryDropFolder(null) }} onDragOver={(event) => { event.preventDefault(); event.stopPropagation(); event.dataTransfer.dropEffect = 'move'; const target = draggedLocalRepositoryTarget; setLocalRepositoryDropFolder(target ? normalizeRepositoryDropFolder(target, row.path) : null) }} onDrop={(event) => { event.preventDefault(); event.stopPropagation(); void dropLocalRepositoryTarget(row.path) }} onContextMenu={(event) => openLocalRepositoryMenu(event, row)}><span className="tree-indent-guides" aria-hidden="true" style={{ width: row.depth * 16 }} />{isRenaming ? <div className="tree-inline-edit"><Icon name="folder" /><input autoFocus value={localRepositoryRenameValue} onFocus={(event) => event.currentTarget.select()} onChange={(event) => setLocalRepositoryRenameValue(event.target.value)} onBlur={() => void finishLocalRepositoryRename()} onContextMenu={(event) => event.stopPropagation()} onKeyDown={(event) => { if (event.key === 'Enter') event.currentTarget.blur(); if (event.key === 'Escape') setRenamingLocalRepositoryTarget(null) }} /></div> : <button onClick={() => setLocalCollapsedFolders((current) => { const next = new Set(current); if (next.has(row.path)) next.delete(row.path); else next.add(row.path); return next })}><Icon name={localCollapsedFolders.has(row.path) ? 'chevron-right' : 'chevron-down'} /><Icon name="folder" /><span>{row.name}</span></button>}</div>
                     const destination = parentPath(row.path)
                     const status = row.local?.gitStatus
-                    return <div className={`tree-file ${activeLocalFile?.repositoryId === activeLocalRepository.id && activeLocalFile.path === row.path ? 'active' : ''} ${status === 'D' ? 'deleted' : ''} ${isDropZone ? 'drop-zone' : ''}`} role="treeitem" data-repository-type="file" data-repository-path={row.path} draggable={!isRenaming && !localGitBusy && status !== 'D'} key={`local-file:${row.path}`} style={{ paddingLeft: 12 + row.depth * 16 }} onDragStart={(event) => { event.stopPropagation(); event.dataTransfer.effectAllowed = 'move'; event.dataTransfer.setData('text/plain', row.path); event.dataTransfer.setData('application/x-markmap-local-path', row.path); setDraggedLocalRepositoryTarget(row); setLocalRepositoryDropFolder(null) }} onDragEnd={() => { setDraggedLocalRepositoryTarget(null); setLocalRepositoryDropFolder(null) }} onDragOver={(event) => { event.preventDefault(); event.stopPropagation(); event.dataTransfer.dropEffect = 'move'; const target = draggedLocalRepositoryTarget; setLocalRepositoryDropFolder(target ? normalizeRepositoryDropFolder(target, destination) : null) }} onDrop={(event) => { event.preventDefault(); event.stopPropagation(); void dropLocalRepositoryTarget(destination) }} onContextMenu={(event) => openLocalRepositoryMenu(event, row)}><span className="tree-indent-guides" aria-hidden="true" style={{ width: row.depth * 16 }} />{isRenaming ? <div className="tree-open tree-inline-edit"><Icon name="map" /><input autoFocus value={localRepositoryRenameValue} onFocus={(event) => event.currentTarget.select()} onChange={(event) => setLocalRepositoryRenameValue(event.target.value)} onBlur={() => void finishLocalRepositoryRename()} onContextMenu={(event) => event.stopPropagation()} onKeyDown={(event) => { if (event.key === 'Enter') event.currentTarget.blur(); if (event.key === 'Escape') setRenamingLocalRepositoryTarget(null) }} /></div> : <button className="tree-open" disabled={status === 'D'} onClick={() => void openLocalRepositoryFile(activeLocalRepository.id, row.path)}><Icon name="map" /><span>{row.name}</span></button>}{activeLocalRepository.isGitRepository ? status ? <b title={status === '?' ? '未跟踪' : status === 'M' ? '已修改' : status === 'A' ? '已添加' : status === 'D' ? '已删除' : status === 'R' ? '已重命名' : '存在冲突'}>{status === '?' ? 'U' : status}</b> : <i className="cached" title="Git 工作区干净" /> : null}</div>
-                  }) : <div className="github-empty">文件夹中没有 Markdown 文件</div>}
+                    return <div className={`tree-file ${activeLocalFile?.repositoryId === activeLocalRepository.id && activeLocalFile.path === row.path ? 'active' : ''} ${status === 'D' ? 'deleted' : ''} ${isDropZone ? 'drop-zone' : ''}`} role="treeitem" data-repository-type="file" data-repository-path={row.path} draggable={!isRenaming && !localGitBusy && status !== 'D'} key={`local-file:${row.path}`} style={{ paddingLeft: 12 + row.depth * 16 }} onDragStart={(event) => { event.stopPropagation(); event.dataTransfer.effectAllowed = 'move'; event.dataTransfer.setData('text/plain', row.path); event.dataTransfer.setData('application/x-markmap-local-path', row.path); setDraggedLocalRepositoryTarget(row); setLocalRepositoryDropFolder(null) }} onDragEnd={() => { setDraggedLocalRepositoryTarget(null); setLocalRepositoryDropFolder(null) }} onDragOver={(event) => { event.preventDefault(); event.stopPropagation(); event.dataTransfer.dropEffect = 'move'; const target = draggedLocalRepositoryTarget; setLocalRepositoryDropFolder(target ? normalizeRepositoryDropFolder(target, destination) : null) }} onDrop={(event) => { event.preventDefault(); event.stopPropagation(); void dropLocalRepositoryTarget(destination) }} onContextMenu={(event) => openLocalRepositoryMenu(event, row)}><span className="tree-indent-guides" aria-hidden="true" style={{ width: row.depth * 16 }} />{isRenaming ? <div className="tree-open tree-inline-edit"><Icon name="map" /><input autoFocus value={localRepositoryRenameValue} onFocus={(event) => event.currentTarget.select()} onChange={(event) => setLocalRepositoryRenameValue(event.target.value)} onBlur={() => void finishLocalRepositoryRename()} onContextMenu={(event) => event.stopPropagation()} onKeyDown={(event) => { if (event.key === 'Enter') event.currentTarget.blur(); if (event.key === 'Escape') setRenamingLocalRepositoryTarget(null) }} /></div> : <button className="tree-open" disabled={status === 'D'} onClick={() => void openLocalRepositoryFile(activeLocalRepository.id, row.path)}><Icon name={documentModeForName(row.name) === 'mermaid' ? 'mermaid-svg' : 'map'} /><span>{row.name}</span></button>}{activeLocalRepository.isGitRepository ? status ? <b title={status === '?' ? '未跟踪' : status === 'M' ? '已修改' : status === 'A' ? '已添加' : status === 'D' ? '已删除' : status === 'R' ? '已重命名' : '存在冲突'}>{status === '?' ? 'U' : status}</b> : <i className="cached" title="Git 工作区干净" /> : null}</div>
+                  }) : <div className="github-empty">{t('此文件夹为空')}<button className="button" onClick={() => beginRepositoryCreation('markdown', repositoryRoot, activeLocalRepository)}><Icon name="plus" />{t('新建 Markdown 文件')}</button></div>}
                 </div>
                 <footer className="repository-status"><span className={activeLocalRepository.isGitRepository && (activeLocalRepository.changedCount || activeLocalRepository.aheadCount || activeLocalRepository.behindCount) ? 'dirty' : 'clean'} /><span className="repository-status-label">{!activeLocalRepository.isGitRepository ? '普通本地文件夹 · 文档自动保存' : activeLocalRepository.behindCount ? `远端有 ${activeLocalRepository.behindCount} 个新提交 · 请先同步` : activeLocalRepository.markdownChangedCount ? `${activeLocalRepository.markdownChangedCount} 个 Markdown 变更 · 已自动保存` : activeLocalRepository.changedCount ? `${activeLocalRepository.changedCount} 个非 Markdown 变更 · 不会由应用提交` : activeLocalRepository.aheadCount ? `${activeLocalRepository.aheadCount} 个本地提交待推送` : 'Git 工作区干净 · 文档自动保存'}</span>{activeLocalRepository.isGitRepository && <button className="repository-branch-button" title={`查看分支与提交历史${activeLocalRepository.aheadCount || activeLocalRepository.behindCount ? ` · 本地 ↑${activeLocalRepository.aheadCount} ↓${activeLocalRepository.behindCount}` : ''}`} aria-label="查看本地仓库分支与提交历史" aria-expanded={Boolean(localRepositoryGraph)} onClick={() => { if (localRepositoryGraph) setLocalRepositoryGraph(null); else void openLocalRepositoryGraph() }}><Icon name="branch" /><span>{activeLocalRepository.branch}{activeLocalRepository.aheadCount || activeLocalRepository.behindCount ? ` ↑${activeLocalRepository.aheadCount} ↓${activeLocalRepository.behindCount}` : ''}</span></button>}</footer>
                 {localRepositoryGraph && <div className="repository-graph-popover local-repository-graph" onMouseDown={(event) => event.stopPropagation()}>
@@ -5647,28 +5759,30 @@ ${documentRenderConfig.style}
                   {localRepositoryGraph.error && <div className="repository-graph-error"><Icon name="warning" /><span>{localRepositoryGraph.error}</span></div>}
                   <button className="repository-graph-branch-toggle" aria-expanded={localRepositoryGraphBranchesOpen} onClick={() => setLocalRepositoryGraphBranchesOpen((value) => !value)}><Icon name="branch" /><span>分支</span><strong>{activeLocalRepository.branch}</strong><Icon name={localRepositoryGraphBranchesOpen ? 'chevron-down' : 'chevron-right'} /></button>
                   {localRepositoryGraphBranchesOpen && <div className="repository-graph-branches">{localRepositoryGraph.branches.length ? localRepositoryGraph.branches.map((branch) => <button className={branch.current ? 'active' : ''} key={`${branch.remote ? 'remote' : 'local'}:${branch.name}`} disabled={localGitBusy || localRepositoryGraph.loading} onClick={() => void switchLocalRepositoryBranch(branch.name)}><Icon name="branch" /><span>{branch.name}<em>{branch.remote ? '远程' : '本地'}</em></span><small>{branch.sha.slice(0, 7)}</small></button>) : <span>没有可用分支</span>}</div>}
-                  {localRepositoryGraph.loading && !localRepositoryGraph.commits.length ? <div className="repository-graph-state"><Icon name="refresh" className="loading-icon" /><span>正在读取本地提交历史…</span></div> : localRepositoryGraph.commits.length ? <div className="repository-graph-list">{localRepositoryGraph.commits.map((commit) => <article className="repository-graph-commit local-graph-commit" key={commit.sha}><span className="repository-graph-rail"><i /></span><span className="repository-graph-commit-info"><strong title={commit.message}>{commit.message.split('\n')[0]}</strong>{commit.refs.length > 0 && <span className="local-commit-refs">{commit.refs.map((ref) => <b className={ref.includes('/') ? 'remote' : ''} key={ref}>{ref}</b>)}</span>}<small><code title={commit.sha}>{commit.sha.slice(0, 7)}</code><em> · {commit.author} · {formatCommitDate(commit.date)}</em></small></span></article>)}</div> : <div className="repository-graph-state"><Icon name="clock" /><span>没有找到提交记录</span></div>}
+                  {localRepositoryGraph.loading && !localRepositoryGraph.commits.length ? <div className="repository-graph-state"><Icon name="spinner" /><span>正在读取本地提交历史…</span></div> : localRepositoryGraph.commits.length ? <div className="repository-graph-list">{localRepositoryGraph.commits.map((commit) => <article className="repository-graph-commit local-graph-commit" key={commit.sha}><span className="repository-graph-rail"><i /></span><span className="repository-graph-commit-info"><strong title={commit.message}>{commit.message.split('\n')[0]}</strong>{commit.refs.length > 0 && <span className="local-commit-refs">{commit.refs.map((ref) => <b className={ref.includes('/') ? 'remote' : ''} key={ref}>{ref}</b>)}</span>}<small><code title={commit.sha}>{commit.sha.slice(0, 7)}</code><em> · {commit.author} · {formatCommitDate(commit.date)}</em></small></span></article>)}</div> : <div className="repository-graph-state"><Icon name="clock" /><span>没有找到提交记录</span></div>}
                 </div>}
                 {localRepositoryMenu && <RepositoryContextMenuPortal x={localRepositoryMenu.x} y={localRepositoryMenu.y}>
-                  <strong>{localRepositoryMenu.target.name}</strong>
+                  <strong>{t(localRepositoryMenu.target.name)}</strong>
+                  {renderRepositoryCreationActions(localRepositoryMenu.target, false, activeLocalRepository)}
+                  <hr />
                   {localRepositoryMenu.target.type === 'file' && <button disabled={localRepositoryMenu.target.path.endsWith('/') || activeLocalRepository.files.find((file) => file.path === localRepositoryMenu.target.path)?.gitStatus === 'D'} onClick={() => { const target = localRepositoryMenu.target; setLocalRepositoryMenu(null); void openLocalRepositoryFile(activeLocalRepository.id, target.path) }}>{t('打开')}</button>}
                   {activeLocalRepository.isGitRepository && localRepositoryMenu.target.type === 'file' && <button disabled={['?', 'A'].includes(activeLocalRepository.files.find((file) => file.path === localRepositoryMenu.target.path)?.gitStatus || '')} title={['?', 'A'].includes(activeLocalRepository.files.find((file) => file.path === localRepositoryMenu.target.path)?.gitStatus || '') ? t('新增文件还没有提交历史') : t('查看该文件的历史提交')} onClick={() => { const menu = localRepositoryMenu; if (menu) void openLocalRepositoryHistory(menu.target, menu.x, menu.y) }}>{t('查看历史提交')}</button>}
                   {activeLocalRepository.isGitRepository && localRepositoryMenu.target.type === 'file' && <button disabled={!activeLocalRepository.files.find((file) => file.path === localRepositoryMenu.target.path)?.gitStatus} onClick={() => { const target = localRepositoryMenu.target; setLocalRepositoryMenu(null); void discardLocalRepositoryFile(target) }}>{t('放弃该文件修改')}</button>}
                   {localRepositoryMenu.target.type !== 'root' && <><button onClick={() => { const target = localRepositoryMenu.target; setLocalRepositoryMenu(null); startLocalRepositoryRename(target) }}>{t('重命名')}</button><button onClick={() => { setLocalRepositoryClipboard({ mode: 'copy', target: localRepositoryMenu.target }); setLocalRepositoryMenu(null); setLocalGitNotice(`${t('已复制')} ${localRepositoryMenu.target.name}，${t('请在目标文件夹右键粘贴')}`) }}>{t('复制')}</button><button onClick={() => { setLocalRepositoryClipboard({ mode: 'cut', target: localRepositoryMenu.target }); setLocalRepositoryMenu(null); setLocalGitNotice(`${t('已剪切')} ${localRepositoryMenu.target.name}，${t('请在目标文件夹右键粘贴')}`) }}>{t('剪切')}</button><button onClick={() => { void navigator.clipboard.writeText(localRepositoryMenu.target.path); setLocalRepositoryMenu(null); setLocalGitNotice(t('已复制相对路径')) }}>{t('复制相对路径')}</button></>}
-                  {(localRepositoryMenu.target.type === 'folder' || localRepositoryMenu.target.type === 'root') && <><hr/><button disabled={!localRepositoryClipboard} onClick={() => { const folder = localRepositoryMenu.target.path; setLocalRepositoryMenu(null); void pasteLocalRepositoryClipboard(folder) }}>{t('粘贴')}{localRepositoryClipboard ? `“${localRepositoryClipboard.target.name}”` : ''}</button></>}
+                  {(localRepositoryMenu.target.type === 'folder' || localRepositoryMenu.target.type === 'root') && <><button disabled={!localRepositoryClipboard} onClick={() => { const folder = localRepositoryMenu.target.path; setLocalRepositoryMenu(null); void pasteLocalRepositoryClipboard(folder) }}>{t('粘贴')}{localRepositoryClipboard ? `“${localRepositoryClipboard.target.name}”` : ''}</button></>}
                   {localRepositoryMenu.target.type !== 'root' && <><hr/><button className="danger" onClick={() => { const target = localRepositoryMenu.target; setLocalRepositoryMenu(null); void removeLocalRepositoryTarget(target) }}>{t('删除')}</button></>}
                   {localRepositoryMenu.target.type === 'root' && <button onClick={() => { void navigator.clipboard.writeText(activeLocalRepository.root); setLocalRepositoryMenu(null); setLocalGitNotice(t('已复制文件夹路径')) }}>{t('复制文件夹路径')}</button>}
                 </RepositoryContextMenuPortal>}
                 {localRepositoryHistory && <div className="repository-history-popover" style={{ left: localRepositoryHistory.x, top: localRepositoryHistory.y }} onPointerDown={(event) => event.stopPropagation()}>
                   <header><div><strong>文件历史</strong><small title={localRepositoryHistory.target.path}>{localRepositoryHistory.target.path}</small></div><button className="header-icon" aria-label="关闭历史记录" onClick={() => setLocalRepositoryHistory(null)}><Icon name="x" /></button></header>
                   {localRepositoryHistory.error && <div className="repository-history-error"><Icon name="warning" /><span>{localRepositoryHistory.error}</span></div>}
-                  {localRepositoryHistory.loading && !localRepositoryHistory.commits.length ? <div className="repository-history-state"><Icon name="refresh" className="loading-icon" /><span>正在读取提交历史…</span></div> : localRepositoryHistory.commits.length ? <div className="repository-history-list" role="list">{localRepositoryHistory.commits.map((commit) => <button className="repository-history-item" key={commit.sha} disabled={localRepositoryHistory.loading} onClick={() => void openLocalRepositoryHistoryVersion(commit)}><Icon name="clock" className={localRepositoryHistory.loading ? 'loading-icon' : undefined} /><span><strong>{formatCommitDate(commit.date)}</strong><small><code title={commit.sha}>{commit.sha.slice(0, 7)}</code><em> · {activeLocalRepository.branch} · {commit.author}</em></small><b title={commit.message}>{commit.message.split('\n')[0]}</b></span><Icon name="chevron-right" /></button>)}</div> : <div className="repository-history-state"><Icon name="clock" /><span>没有找到该文件的提交记录</span></div>}
+                  {localRepositoryHistory.loading && !localRepositoryHistory.commits.length ? <div className="repository-history-state"><Icon name="spinner" /><span>正在读取提交历史…</span></div> : localRepositoryHistory.commits.length ? <div className="repository-history-list" role="list">{localRepositoryHistory.commits.map((commit) => <button className="repository-history-item" key={commit.sha} disabled={localRepositoryHistory.loading} onClick={() => void openLocalRepositoryHistoryVersion(commit)}><Icon name="clock" /><span><strong>{formatCommitDate(commit.date)}</strong><small><code title={commit.sha}>{commit.sha.slice(0, 7)}</code><em> · {activeLocalRepository.branch} · {commit.author}</em></small><b title={commit.message}>{commit.message.split('\n')[0]}</b></span><Icon name="chevron-right" /></button>)}</div> : <div className="repository-history-state"><Icon name="clock" /><span>没有找到该文件的提交记录</span></div>}
                 </div>}
               </> : !githubConfig ? <div className="repository-unbound"><Icon name="github" /><strong>尚未绑定 GitHub 仓库</strong><span>绑定后可浏览 Markdown 文件并在本地暂存修改。</span><button onClick={() => { setRepositorySettingsTab('remote'); setActivePanel('github') }}>绑定仓库</button></div> : <>
-                <div className="repository-toolbar"><div><strong>{githubConfig.owner}/{githubConfig.repo}</strong><small>{repositoryCommitRef ? `commit ${repositoryCommitRef.slice(0, 7)}` : githubConfig.branch}</small></div><button className="discard-button" title={repositoryCommitRef ? '查看 commit 阶段时不能放弃当前分支修改' : '放弃所有本地修改'} onClick={() => void discardRepositoryChanges()} disabled={githubBusy || Boolean(repositoryCommitRef) || !hasRepositoryDrafts}><Icon name="undo" className={repositoryDiscardLoading ? 'loading-icon' : undefined} /><span>放弃</span></button><button className="repository-icon-button" title="仓库设置" aria-label="仓库设置" onClick={() => setActivePanel('github')}><i><Icon name="settings" /></i></button><button className="repository-icon-button" title="刷新当前分支" aria-label="刷新当前分支" onClick={() => void refreshRepositoryView()} disabled={githubBusy}><i><Icon name="refresh" className={repositoryRefreshLoading ? 'loading-icon' : undefined} /></i></button><button className="repository-icon-button sync-button" title={repositoryCommitRef ? '查看 commit 阶段时不能同步' : changedFiles.length ? `同步 ${changedFiles.length} 个修改` : '没有待同步修改'} aria-label={repositoryCommitRef ? '查看 commit 阶段时不能同步' : changedFiles.length ? `同步 ${changedFiles.length} 个修改` : '没有待同步修改'} onClick={() => void pushRepositoryChanges()} disabled={githubBusy || Boolean(repositoryCommitRef) || !changedFiles.length}><i><Icon name="sync" className={repositorySyncLoading ? 'loading-icon' : undefined} /></i></button></div>
+                <div className="repository-toolbar"><div><strong>{githubConfig.owner}/{githubConfig.repo}</strong><small>{repositoryCommitRef ? `commit ${repositoryCommitRef.slice(0, 7)}` : githubConfig.branch}</small></div><button className="discard-button" title={repositoryCommitRef ? '查看 commit 阶段时不能放弃当前分支修改' : '放弃所有本地修改'} onClick={() => void discardRepositoryChanges()} disabled={githubBusy || Boolean(repositoryCommitRef) || !hasRepositoryDrafts}><Icon name="undo" busy={repositoryDiscardLoading} /><span>放弃</span></button>{renderRepositoryCreationActions(repositoryRoot, true)}<button className="repository-icon-button" title="仓库设置" aria-label="仓库设置" onClick={() => setActivePanel('github')}><i><Icon name="settings" /></i></button><button className="repository-icon-button" title="刷新当前分支" aria-label="刷新当前分支" onClick={() => void refreshRepositoryView()} disabled={githubBusy}><i><Icon name="refresh" busy={repositoryRefreshLoading} /></i></button><button className="repository-icon-button sync-button" title={repositoryCommitRef ? '查看 commit 阶段时不能同步' : changedFiles.length ? `同步 ${changedFiles.length} 个修改` : '没有待同步修改'} aria-label={repositoryCommitRef ? '查看 commit 阶段时不能同步' : changedFiles.length ? `同步 ${changedFiles.length} 个修改` : '没有待同步修改'} onClick={() => void pushRepositoryChanges()} disabled={githubBusy || Boolean(repositoryCommitRef) || !changedFiles.length}><i><Icon name="sync" busy={repositorySyncLoading} /></i></button></div>
                 {githubError && <div className="repository-error"><Icon name="warning" />{githubError}</div>}
                 {githubNotice && <div className="repository-notice"><Icon name="check" />{githubNotice}</div>}
-                <div className={`repository-tree ${(repositoryTouchDrag ? repositoryTouchDrag.dropFolder : repositoryDropFolder) === '' ? 'drop-root' : ''} ${repositoryTouchDrag?.dragging ? 'touch-dragging' : ''}`} role="tree" aria-label="GitHub Markdown 文件树" data-repository-type="root" data-repository-path="" onContextMenu={(event) => openRepositoryMenu(event, { type: 'root', path: '', name: '仓库根目录' })} onTouchStart={(event) => startRepositoryTouch(event, { type: 'root', path: '', name: '仓库根目录' })} onTouchMove={moveRepositoryTouch} onTouchEnd={endRepositoryTouch} onTouchCancel={cancelRepositoryTouchGesture} onDragOver={(event) => { event.preventDefault(); event.dataTransfer.dropEffect = 'move'; const target = draggedRepositoryTarget; setRepositoryDropFolder(target ? normalizeRepositoryDropFolder(target, '') : null) }} onDrop={(event) => { event.preventDefault(); void dropRepositoryTarget('') }}>
+                <div className={`repository-tree ${(repositoryTouchDrag ? repositoryTouchDrag.dropFolder : repositoryDropFolder) === '' ? 'drop-root' : ''} ${repositoryTouchDrag?.dragging ? 'touch-dragging' : ''}`} role="tree" aria-label="GitHub Markdown 文件树" data-repository-type="root" data-repository-path="" onContextMenu={(event) => openRepositoryMenu(event, repositoryRoot)} onTouchStart={(event) => startRepositoryTouch(event, { type: 'root', path: '', name: '仓库根目录' })} onTouchMove={moveRepositoryTouch} onTouchEnd={endRepositoryTouch} onTouchCancel={cancelRepositoryTouchGesture} onDragOver={(event) => { event.preventDefault(); event.dataTransfer.dropEffect = 'move'; const target = draggedRepositoryTarget; setRepositoryDropFolder(target ? normalizeRepositoryDropFolder(target, '') : null) }} onDrop={(event) => { event.preventDefault(); void dropRepositoryTarget('') }}>
                   {repositoryRows.length ? repositoryRows.map((row) => {
                     const isRenaming = renamingRepositoryTarget?.type === row.type && renamingRepositoryTarget.path === row.path
                     const activeDropFolder = repositoryTouchDrag ? repositoryTouchDrag.dropFolder : repositoryDropFolder
@@ -5677,7 +5791,7 @@ ${documentRenderConfig.style}
                     const isLoading = repositoryLoadingPath === row.path
                     if (row.type === 'folder') return <div className={`tree-folder ${isDropZone ? 'drop-zone' : ''} ${isTouchSource ? 'touch-source' : ''}`} role="treeitem" aria-expanded={!collapsedFolders.has(row.path)} data-repository-type="folder" data-repository-path={row.path} draggable={!repositoryCommitRef && !isRenaming} key={`folder:${row.path}`} style={{ paddingLeft: 8 + row.depth * 16 }} onTouchStart={(event) => startRepositoryTouch(event, row)} onTouchMove={moveRepositoryTouch} onTouchEnd={endRepositoryTouch} onTouchCancel={cancelRepositoryTouchGesture} onDragStart={(event) => { event.stopPropagation(); event.dataTransfer.effectAllowed = 'move'; event.dataTransfer.setData('text/plain', row.path); event.dataTransfer.setData('application/x-markmap-repository-path', row.path); setDraggedRepositoryTarget(row); setRepositoryDropFolder(null) }} onDragEnd={() => { setDraggedRepositoryTarget(null); setRepositoryDropFolder(null) }} onDragOver={(event) => { event.preventDefault(); event.stopPropagation(); event.dataTransfer.dropEffect = 'move'; const target = draggedRepositoryTarget; setRepositoryDropFolder(target ? normalizeRepositoryDropFolder(target, row.path) : null) }} onDrop={(event) => { event.preventDefault(); event.stopPropagation(); void dropRepositoryTarget(row.path) }} onContextMenu={(event) => openRepositoryMenu(event, row)}><span className="tree-indent-guides" aria-hidden="true" style={{ width: row.depth * 16 }} />{isRenaming ? <div className="tree-inline-edit"><Icon name="folder" /><input autoFocus value={repositoryRenameValue} onFocus={(event) => event.currentTarget.select()} onChange={(event) => setRepositoryRenameValue(event.target.value)} onBlur={finishRepositoryRename} onContextMenu={(event) => event.stopPropagation()} onKeyDown={(event) => { if (event.key === 'Enter') finishRepositoryRename(); if (event.key === 'Escape') setRenamingRepositoryTarget(null) }} /></div> : <button onClick={() => { if (consumeRepositoryLongPressClick()) return; setCollapsedFolders((current) => { const next = new Set(current); if (next.has(row.path)) next.delete(row.path); else next.add(row.path); return next }) }}><Icon name={collapsedFolders.has(row.path) ? 'chevron-right' : 'chevron-down'} /><Icon name="folder" /><span>{row.name}</span></button>}</div>
                     const destination = parentPath(row.path)
-                    return <div className={`tree-file ${activeRepoPath === row.path ? 'active' : ''} ${row.cached?.status === 'deleted' ? 'deleted' : ''} ${isDropZone ? 'drop-zone' : ''} ${isTouchSource ? 'touch-source' : ''}`} role="treeitem" data-repository-type="file" data-repository-path={row.path} draggable={!repositoryCommitRef && !isRenaming && row.cached?.status !== 'deleted'} key={`file:${row.path}`} style={{ paddingLeft: 12 + row.depth * 16 }} onTouchStart={(event) => startRepositoryTouch(event, row)} onTouchMove={moveRepositoryTouch} onTouchEnd={endRepositoryTouch} onTouchCancel={cancelRepositoryTouchGesture} onDragStart={(event) => { event.stopPropagation(); event.dataTransfer.effectAllowed = 'move'; event.dataTransfer.setData('text/plain', row.path); event.dataTransfer.setData('application/x-markmap-repository-path', row.path); setDraggedRepositoryTarget(row); setRepositoryDropFolder(null) }} onDragEnd={() => { setDraggedRepositoryTarget(null); setRepositoryDropFolder(null) }} onDragOver={(event) => { event.preventDefault(); event.stopPropagation(); event.dataTransfer.dropEffect = 'move'; const target = draggedRepositoryTarget; setRepositoryDropFolder(target ? normalizeRepositoryDropFolder(target, destination) : null) }} onDrop={(event) => { event.preventDefault(); event.stopPropagation(); void dropRepositoryTarget(destination) }} onContextMenu={(event) => openRepositoryMenu(event, row)}><span className="tree-indent-guides" aria-hidden="true" style={{ width: row.depth * 16 }} />{isRenaming ? <div className="tree-open tree-inline-edit"><Icon name="map" /><input autoFocus value={repositoryRenameValue} onFocus={(event) => event.currentTarget.select()} onChange={(event) => setRepositoryRenameValue(event.target.value)} onBlur={finishRepositoryRename} onContextMenu={(event) => event.stopPropagation()} onKeyDown={(event) => { if (event.key === 'Enter') finishRepositoryRename(); if (event.key === 'Escape') setRenamingRepositoryTarget(null) }} /></div> : <button className="tree-open" disabled={row.cached?.status === 'deleted'} onClick={() => { if (!consumeRepositoryLongPressClick()) openRepositoryRow(row) }}><Icon name={isLoading ? 'refresh' : 'map'} className={isLoading ? 'loading-icon' : undefined} /><span>{repositoryCommitRef ? historicalFileName(row.name, repositoryCommitRef) : row.name}</span></button>}{row.cached ? row.cached.status !== 'clean' ? <b>{row.cached.status === 'renamed' ? 'R' : row.cached.status === 'added' ? 'A' : row.cached.status === 'deleted' ? 'D' : 'M'}</b> : <i className="cached" title="已拉取并同步" /> : <i className="remote" title="尚未拉取" />}</div>
+                    return <div className={`tree-file ${activeRepoPath === row.path ? 'active' : ''} ${row.cached?.status === 'deleted' ? 'deleted' : ''} ${isDropZone ? 'drop-zone' : ''} ${isTouchSource ? 'touch-source' : ''}`} role="treeitem" data-repository-type="file" data-repository-path={row.path} draggable={!repositoryCommitRef && !isRenaming && row.cached?.status !== 'deleted'} key={`file:${row.path}`} style={{ paddingLeft: 12 + row.depth * 16 }} onTouchStart={(event) => startRepositoryTouch(event, row)} onTouchMove={moveRepositoryTouch} onTouchEnd={endRepositoryTouch} onTouchCancel={cancelRepositoryTouchGesture} onDragStart={(event) => { event.stopPropagation(); event.dataTransfer.effectAllowed = 'move'; event.dataTransfer.setData('text/plain', row.path); event.dataTransfer.setData('application/x-markmap-repository-path', row.path); setDraggedRepositoryTarget(row); setRepositoryDropFolder(null) }} onDragEnd={() => { setDraggedRepositoryTarget(null); setRepositoryDropFolder(null) }} onDragOver={(event) => { event.preventDefault(); event.stopPropagation(); event.dataTransfer.dropEffect = 'move'; const target = draggedRepositoryTarget; setRepositoryDropFolder(target ? normalizeRepositoryDropFolder(target, destination) : null) }} onDrop={(event) => { event.preventDefault(); event.stopPropagation(); void dropRepositoryTarget(destination) }} onContextMenu={(event) => openRepositoryMenu(event, row)}><span className="tree-indent-guides" aria-hidden="true" style={{ width: row.depth * 16 }} />{isRenaming ? <div className="tree-open tree-inline-edit"><Icon name="map" /><input autoFocus value={repositoryRenameValue} onFocus={(event) => event.currentTarget.select()} onChange={(event) => setRepositoryRenameValue(event.target.value)} onBlur={finishRepositoryRename} onContextMenu={(event) => event.stopPropagation()} onKeyDown={(event) => { if (event.key === 'Enter') finishRepositoryRename(); if (event.key === 'Escape') setRenamingRepositoryTarget(null) }} /></div> : <button className="tree-open" disabled={row.cached?.status === 'deleted'} onClick={() => { if (!consumeRepositoryLongPressClick()) openRepositoryRow(row) }}><Icon name={documentModeForName(row.name) === 'mermaid' ? 'mermaid-svg' : 'map'} busy={isLoading} /><span>{repositoryCommitRef ? historicalFileName(row.name, repositoryCommitRef) : row.name}</span></button>}{row.cached ? row.cached.status !== 'clean' ? <b>{row.cached.status === 'renamed' ? 'R' : row.cached.status === 'added' ? 'A' : row.cached.status === 'deleted' ? 'D' : 'M'}</b> : <i className="cached" title="已拉取并同步" /> : <i className="remote" title="尚未拉取" />}</div>
                   }) : <div className="github-empty">{githubBusy ? '正在读取仓库…' : '仓库中没有 Markdown 文件'}</div>}
                 </div>
                 <footer className="repository-status"><span className={changedFiles.length && !repositoryCommitRef ? 'dirty' : 'clean'} /><span className="repository-status-label">{repositoryCommitRef ? `查看 commit ${repositoryCommitRef.slice(0, 7)} · 文件打开后为独立缓存` : changedFiles.length ? `${changedFiles.length} 个文件已暂存但未推送` : '所有缓存文件均已同步'}</span><button className="repository-branch-button" title="查看仓库 Git Graph 与切换分支" aria-label="查看仓库 Git Graph 与切换分支" aria-expanded={Boolean(repositoryGraph)} onClick={() => { if (repositoryGraph) setRepositoryGraph(null); else void openRepositoryGraph() }}><Icon name="branch" /><span>{githubConfig.branch}</span></button></footer>
@@ -5686,20 +5800,22 @@ ${documentRenderConfig.style}
                   {repositoryGraph.error && <div className="repository-graph-error"><Icon name="warning" /><span>{repositoryGraph.error}</span></div>}
                   <button className="repository-graph-branch-toggle" aria-expanded={repositoryGraphBranchesOpen} onClick={() => setRepositoryGraphBranchesOpen((value) => !value)}><Icon name="branch" /><span>分支</span><strong>{githubConfig.branch}</strong><Icon name={repositoryGraphBranchesOpen ? 'chevron-down' : 'chevron-right'} /></button>
                   {repositoryGraphBranchesOpen && <div className="repository-graph-branches">{repositoryGraph.branches.length ? repositoryGraph.branches.map((branch) => <button className={branch.name === githubConfig.branch ? 'active' : ''} key={branch.name} disabled={githubBusy || repositoryGraph.loading} onClick={() => void switchRepositoryBranch(branch)}><Icon name="branch" /><span>{branch.name}</span><small>{branch.sha.slice(0, 7)}</small></button>) : <span>没有可用分支</span>}</div>}
-                  {repositoryGraph.loading && !repositoryGraph.commits.length ? <div className="repository-graph-state"><Icon name="refresh" className="loading-icon" /><span>正在读取仓库提交历史…</span></div> : repositoryGraph.commits.length ? <div className="repository-graph-list">{repositoryGraph.commits.map((commit) => <button className={`repository-graph-commit ${repositoryCommitRef === commit.sha ? 'active' : ''}`} key={commit.sha} disabled={repositoryGraph.loading || githubBusy} onClick={() => void openRepositoryCommit(commit)}><span className="repository-graph-rail"><i /></span><span className="repository-graph-commit-info"><strong title={commit.message}>{commit.message.split('\n')[0]}</strong><small><code title={commit.sha}>{commit.sha.slice(0, 7)}</code><em> · {githubConfig.branch} · {commit.author} · {formatCommitDate(commit.date)}</em></small></span><Icon name="chevron-right" /></button>)}</div> : <div className="repository-graph-state"><Icon name="clock" /><span>没有找到仓库提交记录</span></div>}
+                  {repositoryGraph.loading && !repositoryGraph.commits.length ? <div className="repository-graph-state"><Icon name="spinner" /><span>正在读取仓库提交历史…</span></div> : repositoryGraph.commits.length ? <div className="repository-graph-list">{repositoryGraph.commits.map((commit) => <button className={`repository-graph-commit ${repositoryCommitRef === commit.sha ? 'active' : ''}`} key={commit.sha} disabled={repositoryGraph.loading || githubBusy} onClick={() => void openRepositoryCommit(commit)}><span className="repository-graph-rail"><i /></span><span className="repository-graph-commit-info"><strong title={commit.message}>{commit.message.split('\n')[0]}</strong><small><code title={commit.sha}>{commit.sha.slice(0, 7)}</code><em> · {githubConfig.branch} · {commit.author} · {formatCommitDate(commit.date)}</em></small></span><Icon name="chevron-right" /></button>)}</div> : <div className="repository-graph-state"><Icon name="clock" /><span>没有找到仓库提交记录</span></div>}
                 </div>}
                 {repositoryMenu && <RepositoryContextMenuPortal x={repositoryMenu.x} y={repositoryMenu.y}>
-                  <strong>{repositoryMenu.target.name}</strong>
+                  <strong>{t(repositoryMenu.target.name)}</strong>
+                  {renderRepositoryCreationActions(repositoryMenu.target, false)}
+                  <hr />
                   {repositoryMenu.target.type !== 'root' && <><button onClick={() => { const target = repositoryMenu.target; setRepositoryMenu(null); startRepositoryRename(target) }}>{t('重命名')}</button><button onClick={() => { setRepositoryClipboard({ mode: 'copy', target: repositoryMenu.target }); setRepositoryMenu(null) }}>{t('复制')}</button><button onClick={() => { setRepositoryClipboard({ mode: 'cut', target: repositoryMenu.target }); setRepositoryMenu(null) }}>{t('剪切')}</button></>}
                   {repositoryMenu.target.type === 'file' && <button disabled={!repositoryMenuFile?.remote} title={repositoryMenuFile?.remote ? t('查看该文件的历史提交') : t('本地新增文件还没有远程提交记录')} onClick={() => { const menu = repositoryMenu; if (menu) void openRepositoryHistory(menu.target, menu.x, menu.y) }}>{t('查看历史提交')}</button>}
                   {repositoryMenu.target.type === 'file' && <button disabled={!repositoryMenuFile?.cached || repositoryMenuFile.cached.status === 'clean'} onClick={() => { const target = repositoryMenu.target; setRepositoryMenu(null); void discardRepositoryFile(target) }}>{t('放弃该文件修改')}</button>}
-                  {(repositoryMenu.target.type === 'folder' || repositoryMenu.target.type === 'root') && <><hr/><button disabled={!repositoryClipboard} onClick={() => { const folder = repositoryMenu.target.path; setRepositoryMenu(null); void pasteRepositoryClipboard(folder) }}>{t('粘贴')}{repositoryClipboard ? `“${repositoryClipboard.target.name}”` : ''}</button><button onClick={() => { const folder = repositoryMenu.target.path; setRepositoryMenu(null); void createRepositoryFile(folder) }}>{t('新建 Markdown')}</button><button onClick={() => { const folder = repositoryMenu.target.path; setRepositoryMenu(null); createRepositoryFolder(folder) }}>{t('新建文件夹')}</button></>}
+                  {(repositoryMenu.target.type === 'folder' || repositoryMenu.target.type === 'root') && <><button disabled={!repositoryClipboard} onClick={() => { const folder = repositoryMenu.target.path; setRepositoryMenu(null); void pasteRepositoryClipboard(folder) }}>{t('粘贴')}{repositoryClipboard ? `“${repositoryClipboard.target.name}”` : ''}</button></>}
                   {repositoryMenu.target.type !== 'root' && <><hr/><button className="danger" onClick={() => { const target = repositoryMenu.target; setRepositoryMenu(null); void deleteRepositoryTarget(target) }}>{t('删除')}</button></>}
                 </RepositoryContextMenuPortal>}
                 {repositoryHistory && <div className="repository-history-popover" style={{ left: repositoryHistory.x, top: repositoryHistory.y }} onPointerDown={(event) => event.stopPropagation()}>
                   <header><div><strong>文件历史</strong><small title={repositoryHistory.target.path}>{repositoryHistory.target.path}</small></div><button className="header-icon" aria-label="关闭历史记录" onClick={() => setRepositoryHistory(null)}><Icon name="x" /></button></header>
                   {repositoryHistory.error && <div className="repository-history-error"><Icon name="warning" /><span>{repositoryHistory.error}</span></div>}
-                  {repositoryHistory.loading && !repositoryHistory.commits.length ? <div className="repository-history-state"><Icon name="refresh" className="loading-icon" /><span>正在读取提交历史…</span></div> : repositoryHistory.commits.length ? <div className="repository-history-list" role="list">{repositoryHistory.commits.map((commit) => <button className="repository-history-item" key={commit.sha} disabled={repositoryHistory.loading} onClick={() => void openRepositoryHistoryVersion(commit)}><Icon name="clock" className={repositoryHistory.loading ? 'loading-icon' : undefined} /><span><strong>{formatCommitDate(commit.date)}</strong><small><code title={commit.sha}>{commit.sha.slice(0, 7)}</code><em> · {githubConfig?.branch || '当前分支'} · {commit.author}</em></small><b title={commit.message}>{commit.message.split('\n')[0]}</b></span><Icon name="chevron-right" /></button>)}</div> : <div className="repository-history-state"><Icon name="clock" /><span>没有找到该文件的提交记录</span></div>}
+                  {repositoryHistory.loading && !repositoryHistory.commits.length ? <div className="repository-history-state"><Icon name="spinner" /><span>正在读取提交历史…</span></div> : repositoryHistory.commits.length ? <div className="repository-history-list" role="list">{repositoryHistory.commits.map((commit) => <button className="repository-history-item" key={commit.sha} disabled={repositoryHistory.loading} onClick={() => void openRepositoryHistoryVersion(commit)}><Icon name="clock" /><span><strong>{formatCommitDate(commit.date)}</strong><small><code title={commit.sha}>{commit.sha.slice(0, 7)}</code><em> · {githubConfig?.branch || '当前分支'} · {commit.author}</em></small><b title={commit.message}>{commit.message.split('\n')[0]}</b></span><Icon name="chevron-right" /></button>)}</div> : <div className="repository-history-state"><Icon name="clock" /><span>没有找到该文件的提交记录</span></div>}
                 </div>}
                 {repositoryTouchDrag?.dragging && <div className={`repository-touch-drag-ghost ${repositoryTouchDrag.dropFolder === null ? 'invalid' : ''}`} style={{ left: Math.min(repositoryTouchDrag.x + 14, window.innerWidth - 190), top: Math.min(repositoryTouchDrag.y + 14, window.innerHeight - 48) }}><Icon name={repositoryTouchDrag.target.type === 'folder' ? 'folder' : 'map'} /><span>{repositoryTouchDrag.target.name}</span></div>}
                 {repositoryTouchDrag && <div className="repository-touch-drag-indicator"><Icon name={repositoryTouchDrag.dragging ? 'folder' : 'more'} /><span>{repositoryTouchDrag.dragging ? repositoryTouchDrag.dropFolder !== null ? `移动到 ${repositoryTouchDrag.dropFolder || '仓库根目录'}` : '这里不能放置' : '松开打开菜单，移动手指可拖拽'}</span></div>}
@@ -5708,7 +5824,7 @@ ${documentRenderConfig.style}
           </>}
         </section>
 
-        <div className="split-handle"><div className="grab-zone" onPointerDown={startResize} role="separator" aria-label="调整编辑器与预览宽度"><span /></div><button className="split-toggle" onClick={toggleEditor} title={editorCollapsed ? '展开编辑器' : '收起编辑器'} aria-label={editorCollapsed ? '展开编辑器' : '收起编辑器'}><Icon name={editorCollapsed ? 'chevron-right' : 'chevron-left'} /></button></div>
+        <div className="split-handle">{!editorHidden && <div className="grab-zone" onPointerDown={startResize} onKeyDown={resizeWithKeyboard} role="separator" aria-orientation="vertical" aria-controls="workspace-editor" tabIndex={0} aria-valuemin={24} aria-valuemax={76} aria-valuenow={Math.round(editorWidth)} aria-label={t('调整编辑器与预览宽度')}><span /></div>}<button className="split-toggle" aria-controls="workspace-editor" aria-expanded={!editorHidden} onClick={toggleEditor} title={t(editorCollapsed ? '展开编辑器' : '收起编辑器')} aria-label={t(editorCollapsed ? '展开编辑器' : '收起编辑器')}><Icon name={editorCollapsed ? 'chevron-right' : 'chevron-left'} /></button></div>
 
         <section className="preview-pane" aria-label="思维导图预览">
           <>
@@ -5721,11 +5837,12 @@ ${documentRenderConfig.style}
                 </div>)}
               </div>
               {tabScrollState.overflow && <button type="button" className="document-tab-scroll-button" disabled={!tabScrollState.canForward} aria-label="向后滚动标签页" title="向后滚动标签页" onClick={() => scrollDocumentTabs(1)}><Icon name="chevron-right" /></button>}
-               <button type="button" className="document-tab-new" aria-label={t('新建空白文档标签页')} title={t('新建标签页')} onClick={createBlankDocumentTab}><Icon name="plus" /></button>
+               <button type="button" className="document-tab-new" aria-label={t('新建 Markdown 文件')} title={t('新建 Markdown 文件')} onClick={createBlankDocumentTab}><Icon name="file-plus" /></button>
+              <button type="button" className="document-tab-new" aria-label={t('新建 Mermaid 文档')} title={t('新建 Mermaid 文档')} onClick={createMermaidDocumentTab}><Icon name="mermaid-svg" /></button>
              </nav>
              {!hasOpenDocument && <div className="document-empty-state preview-empty-state"><Icon name="map" /><strong>当前没有打开文件</strong><span>新建或打开 Markdown 后，这里会显示思维导图。</span><div><button type="button" onClick={() => void chooseMarkdownFile()}><Icon name="folder" />打开文件</button><button type="button" className="primary" onClick={createBlankDocumentTab}><Icon name="plus" />{t('新建标签页')}</button></div></div>}
             {documentMode === 'mermaid'
-              ? <div className={effectiveShowGrid ? 'standalone-mermaid-canvas' : 'standalone-mermaid-canvas no-grid'} style={{ '--preview-background': previewBackgroundColor, '--preview-foreground': previewTextColor, '--mermaid-font-family': previewFonts[settings.previewFont].family, '--mermaid-font-size': String(settings.previewFontSize) + 'px', '--mermaid-font-weight': settings.previewWeight } as React.CSSProperties}>
+              ? <div className={effectiveShowGrid ? 'standalone-mermaid-canvas' : 'standalone-mermaid-canvas no-grid'} onClickCapture={handlePreviewLinkClick} onAuxClickCapture={handlePreviewAuxClick} style={{ '--preview-background': previewBackgroundColor, '--preview-foreground': previewTextColor, '--mermaid-font-family': previewFonts[settings.previewFont].family, '--mermaid-font-size': String(settings.previewFontSize) + 'px', '--mermaid-font-weight': settings.previewWeight } as React.CSSProperties}>
                   <div className="preview-floating-tools">
                     <button type="button" className="mobile-pane-switch" onClick={() => setMobilePane('editor')} title={t('返回编辑器')}><Icon name="svg-editor" /><span>{t('编辑器')}</span></button>
                     <button type="button" onClick={() => standaloneMermaidFit?.()} disabled={!standaloneMermaidFit} title={t('适应画布')} aria-label={t('适应画布')}><Icon name="focus" /></button>
@@ -5733,7 +5850,7 @@ ${documentRenderConfig.style}
                   </div>
                   <StandaloneMermaidPreview key={`${previewDarkMode ? 'dark' : 'default'}:${JSON.stringify(mermaidPreviewRenderOptions)}:${renderedMarkdown}`} source={renderedMarkdown} theme={previewDarkMode ? 'dark' : 'default'} renderOptions={mermaidPreviewRenderOptions} onRendered={setStandaloneMermaidViewer} onFitReady={registerStandaloneMermaidFit} />
                 </div>
-              : <div className={effectiveShowGrid ? 'map-canvas' : 'map-canvas no-grid'} onContextMenu={handlePreviewContextMenu} onPointerDown={handlePreviewBlankPointerDown} onClickCapture={handlePreviewClick} style={{ '--preview-background': previewBackgroundColor, '--preview-foreground': previewTextColor } as React.CSSProperties}>
+              : <div className={effectiveShowGrid ? 'map-canvas' : 'map-canvas no-grid'} onContextMenu={handlePreviewContextMenu} onPointerDown={handlePreviewBlankPointerDown} onClickCapture={handlePreviewClick} onAuxClickCapture={handlePreviewAuxClick} style={{ '--preview-background': previewBackgroundColor, '--preview-foreground': previewTextColor } as React.CSSProperties}>
                   <div className="preview-floating-tools">
                     <button type="button" className="mobile-pane-switch" onClick={() => setMobilePane('editor')} title={t('返回编辑器')}><Icon name="svg-editor" /><span>{t('编辑器')}</span></button>
                     <button type="button" onClick={() => mmRef.current?.fit()} title={t('适应画布')} aria-label={t('适应画布')}><Icon name="focus" /></button>
@@ -5752,14 +5869,14 @@ ${documentRenderConfig.style}
             <button type="button" className="mobile-tab-select" role="tab" aria-selected={tab.id === activeTabId} onClick={() => activateDocumentTab(tab.id)}><span><Icon name={tab.mode === 'mermaid' ? 'svg-editor' : 'map'} /><b>{index + 1}</b></span><span><strong>{tab.name}</strong><small>{tabHasUnsavedChanges(tab.id === activeTabId ? { ...tab, content: markdown } : tab) ? t('未保存的修改') : tab.repositoryPath ? t('Git 仓库文档') : tab.localPath ? t('本地文件夹文档') : tab.desktopFileId ? t('已保存到磁盘') : tab.id === activeTabId ? t('当前文档') : tab.mode === 'mermaid' ? t('Mermaid 文档') : t('Markdown 文档')}</small></span></button>
             <button type="button" className="mobile-tab-close" aria-label={`关闭 ${tab.name}`} onClick={() => closeDocumentTab(tab.id)}><Icon name="x" /></button>
           </article>)}</div>
-          <footer><button type="button" onClick={() => { setMobileTabsOpen(false); void chooseMarkdownFile() }}><Icon name="folder" />打开文件</button><button type="button" className="primary" onClick={createBlankDocumentTab}><Icon name="plus" />{t('新建标签页')}</button></footer>
+          <footer><button type="button" onClick={() => { setMobileTabsOpen(false); void chooseMarkdownFile() }}><Icon name="folder" />{t('打开文件')}</button><button type="button" onClick={createBlankDocumentTab} aria-label={t('新建 Markdown 文件')}><Icon name="file-plus" />Markdown</button><button type="button" onClick={createMermaidDocumentTab} aria-label={t('新建 Mermaid 文档')}><Icon name="mermaid-svg" />Mermaid</button></footer>
         </section>
       </div>}
 
       {pendingCloseTab && <div className="unsaved-dialog-backdrop" onMouseDown={() => !pendingCloseBusy && setPendingCloseTabId(null)}>
         <section className="unsaved-dialog" role="alertdialog" aria-modal="true" aria-labelledby="unsaved-dialog-title" onMouseDown={(event) => event.stopPropagation()}>
           <header><span><Icon name="warning" /></span><div><strong id="unsaved-dialog-title">保存对“{pendingCloseTab.name}”的修改？</strong><small>{pendingCloseTab.localPath || pendingCloseTab.desktopPath || t('当前标签页还没有可持续写入的位置')}</small></div></header>
-          <p>{pendingCloseTab.localRepositoryId || pendingCloseTab.desktopFileId ? t('保存会把当前内容写回磁盘，然后关闭标签页。') : t('可以先下载一份 Markdown 副本，再关闭标签页。')}</p>
+          <p>{pendingCloseTab.localRepositoryId || pendingCloseTab.desktopFileId ? t('保存会把当前内容写回磁盘，然后关闭标签页。') : t('可以先保存一份源文件，再关闭标签页。')}</p>
           {pendingCloseError && <div className="export-error"><Icon name="warning" />{pendingCloseError}</div>}
           <footer><button type="button" disabled={pendingCloseBusy} onClick={() => setPendingCloseTabId(null)}>取消</button><button type="button" className="danger" disabled={pendingCloseBusy} onClick={() => { const id = pendingCloseTab.id; setPendingCloseTabId(null); closeDocumentTab(id, true) }}>不保存</button><button type="button" className="primary" disabled={pendingCloseBusy} onClick={() => void savePendingDocumentAndClose()}>{pendingCloseBusy ? '正在保存…' : pendingCloseTab.localRepositoryId || pendingCloseTab.desktopFileId ? '保存并关闭' : '下载副本并关闭'}</button></footer>
         </section>
@@ -5776,6 +5893,7 @@ ${documentRenderConfig.style}
        {mobileSelection && !linkPickerSelection && <MobileSelectionActionBar hasLink={mobileSelection.source === 'editor' ? Boolean(mobileSelection.link) : Boolean(mobileSelection.anchor)} onLink={() => { const selection = mobileSelection; if (!selection) return; setLinkPickerSelection(selection); setMobileSelection(null) }} onRemoveLink={() => { const selection = mobileSelection; if (!selection) return; removeSelectionLink(selection); setMobileSelection(null) }} onInlineMath={() => { const selection = mobileSelection; if (!selection) return; applyInlineMath(selection); setMobileSelection(null) }} formatting={mobileSelection.source === 'visual' ? { toggleMark: mobileSelection.toggleMark, isMarkActive: mobileSelection.isMarkActive, setInlineStyle: mobileSelection.setInlineStyle, isInlineStyleActive: mobileSelection.isInlineStyleActive, setInlineMath: mobileSelection.setInlineMath, isInlineMathActive: mobileSelection.isInlineMathActive } : undefined} />}
        {selectionMenu && <SelectionActionMenu x={selectionMenu.x} y={selectionMenu.y} text={selectionMenu.text} hasLink={selectionMenu.source === 'editor' ? Boolean(selectionMenu.link) : Boolean(selectionMenu.anchor)} onCopy={() => void copySelection(selectionMenu)} onCut={() => void cutSelection(selectionMenu)} onPaste={() => void pasteSelection(selectionMenu)} onInlineMath={() => { const selection = selectionMenu; applyInlineMath(selection); setSelectionMenu(null) }} onLink={() => { setLinkPickerSelection(selectionMenu); setSelectionMenu(null) }} onRemoveLink={() => removeSelectionLink(selectionMenu)} onNativeMenu={() => allowNativeSelectionMenu(selectionMenu)} showNativeMenu={selectionMenu.source !== 'visual' && !desktopApi() && !touchSelectionMode} shortcutModifier={shortcutModifier} formatting={selectionMenu.source === 'visual' ? { toggleMark: selectionMenu.toggleMark, isMarkActive: selectionMenu.isMarkActive, setInlineStyle: selectionMenu.setInlineStyle, isInlineStyleActive: selectionMenu.isInlineStyleActive, setInlineMath: selectionMenu.setInlineMath, isInlineMathActive: selectionMenu.isInlineMathActive } : undefined} />}
       {linkPickerSelection && <RepositoryLinkPicker selectionText={linkPickerSelection.text} paths={repositoryPaths} indexes={repositoryIndexes} onChoose={(target) => chooseRepositoryLink(linkPickerSelection, target)} onCreate={async (path) => (await createAgentFile(path, `# ${linkPickerSelection.text}\n`)).ok} onClose={() => setLinkPickerSelection(null)} />}
+      {repositoryCreation && <RepositoryCreateDialog kind={repositoryCreation.kind} location={repositoryCreation.location} onCreate={(name) => createRepositoryEntry(repositoryCreation, name)} onClose={() => setRepositoryCreation(null)} />}
       {linkNotice && <div className="link-notice" role="status" aria-live="polite">{linkNotice}</div>}
 
       {activePanel && <div className="panel-backdrop" onMouseDown={() => { if (repositorySaveMode) cancelRepositorySave(); setActivePanel(null) }}>
@@ -5789,7 +5907,7 @@ ${documentRenderConfig.style}
               <label className="field"><span>GitHub 令牌</span><input type="password" value={tokenInput} onChange={(event) => setTokenInput(event.target.value)} placeholder="Fine-grained personal access token" /></label>
               <div className="settings-note"><Icon name="github" /><span>{desktopApi() ? t('令牌由操作系统加密后保存在本机。') : t('令牌保存在当前浏览器的站点存储中。')} {t('请选择该仓库，并授予 Contents 读写权限。')}</span></div>
               {githubError && <div className="export-error"><Icon name="warning" />{githubError}</div>}
-              <div className="repository-bind-actions"><button className="export-submit" disabled={githubBusy} onClick={() => void bindRepository()}><Icon name="github" className={githubBusy ? 'loading-icon' : undefined} />{githubBusy ? '正在连接…' : githubConfig ? '添加仓库' : '绑定仓库'}</button>{githubConfig && <button type="button" onClick={() => setAddingRemoteRepository(false)}>取消</button>}</div>
+              <div className="repository-bind-actions"><button className="export-submit" disabled={githubBusy} onClick={() => void bindRepository()}><Icon name="github" busy={githubBusyAction === 'bind'} />{githubBusy ? '正在连接…' : githubConfig ? '添加仓库' : '绑定仓库'}</button>{githubConfig && <button type="button" onClick={() => setAddingRemoteRepository(false)}>取消</button>}</div>
             </div> : <div className="github-bound-settings">
               {githubProfiles.length > 1 && <label className="field repository-profile-select"><span>当前远程仓库</span><select value={repositoryProfileId(githubConfig)} onChange={(event) => void switchRemoteRepository(event.target.value)}>{githubProfiles.map((profile) => <option key={profile.id} value={profile.id}>{profile.config.owner}/{profile.config.repo} · {profile.config.branch}</option>)}</select></label>}
               <div className="github-repo-card"><Icon name="github" /><span><strong>{githubConfig.owner}/{githubConfig.repo}</strong><small>{githubConfig.branch} · {remoteHead ? remoteHead.slice(0, 7) : '尚未刷新'}</small></span></div>
@@ -5799,7 +5917,7 @@ ${documentRenderConfig.style}
               <div className="repository-profile-actions"><button type="button" onClick={() => { setRepositoryInput(''); setBranchInput('main'); setTokenInput(''); setAddingRemoteRepository(true) }}><Icon name="plus" />{t('绑定其他仓库')}</button><button className="github-unbind" type="button" onClick={() => void removeRemoteRepository()}>{t('移除当前绑定')}</button></div>
             </div> : <div className="local-repositories-panel">
               <div className="local-repositories-intro"><Icon name="folder" /><span><strong>{t('本地文件夹')}</strong><small>{desktopApi() ? t('通过受限接口浏览和自动保存 Markdown；检测到 Git 时再启用提交、同步与历史。路径记录使用系统加密缓存。') : t('浏览器无法直接访问本地文件夹，请在 markmap++ 桌面版中打开。')}</small></span></div>
-              <button className="local-repository-open" type="button" disabled={localGitBusy || !desktopApi()} onClick={() => void openLocalGitFolder()}><Icon name="folder" className={localGitBusy ? 'loading-icon' : undefined} />{localGitBusy ? t('正在打开…') : t('打开本地文件夹')}</button>
+              <button className="local-repository-open" type="button" disabled={localGitBusy || !desktopApi()} onClick={() => void openLocalGitFolder()}><Icon name="folder" busy={localGitActivity === 'open-folder'} />{localGitActivity === 'open-folder' ? t('正在打开…') : t('打开本地文件夹')}</button>
               {localGitError && <div className="export-error"><Icon name="warning" />{localGitError}</div>}
               {localGitNotice && <div className="github-notice"><Icon name="check" />{localGitNotice}</div>}
               <div className="local-repository-cards">{localGitState.repositories.map((repository) => <article className={repository.id === localGitState.activeId ? 'active' : ''} key={repository.id}><button type="button" className="local-repository-select" onClick={() => void selectLocalRepository(repository.id)}><Icon name={repository.isGitRepository ? 'branch' : 'folder'} /><span><strong>{repository.name}</strong><small title={repository.root}>{repository.root}</small><em>{repository.isGitRepository ? `${repository.branch} · ${repository.remoteLabel || '仅本地'}` : '非 Git 文件夹'} · {repository.files.length} 个 Markdown</em></span></button><button type="button" className="local-repository-forget" aria-label={`移除 ${repository.name} 的打开记录`} title="仅移除记录，不删除文件" onClick={() => void forgetLocalRepository(repository.id)}><Icon name="x" /></button></article>)}</div>
@@ -5994,7 +6112,7 @@ ${documentRenderConfig.style}
               </div>
               {exportFormat === 'pdf' && <div className="settings-note"><Icon name="check" /><span>{t('矢量文档 PDF；网页端会打开打印对话框')}</span></div>}
               {exportError && <div className="export-error"><Icon name="warning" />{exportError}</div>}
-              <button className="export-submit" disabled={exporting} onClick={() => void exportDocument()}><Icon name="download" />{exporting ? t('正在生成…') : `${t('导出')} ${exportFormat === 'md' ? 'MMD' : exportFormat.toUpperCase()}`}</button>
+              <button className="export-submit" disabled={exporting} onClick={() => void exportDocument()}><Icon name="download" busy={exporting} />{exporting ? t('正在生成…') : `${t('导出')} ${exportFormat === 'md' ? 'MMD' : exportFormat.toUpperCase()}`}</button>
             </> : <>
               <div className="format-grid markdown-format-grid">{(['png', 'jpeg', 'svg', 'pdf', 'html', 'md'] as ExportFormat[]).map((format) => <button key={format} className={exportFormat === format ? 'active' : ''} onClick={() => { setExportError(''); setExportFormat(format) }}><strong>{format === 'md' ? 'MD' : format.toUpperCase()}</strong><small>{format === 'png' ? t('无损位图') : format === 'jpeg' ? t('体积更小') : format === 'svg' ? t('矢量图像') : format === 'pdf' ? t('矢量文档') : format === 'html' ? t('网页文件') : t('源文件')}</small></button>)}</div>
               <label className="field"><span>{t('渲染倍率')} <b>{exportScale}×</b></span><input type="range" min="1" max="4" step="1" value={exportScale} onChange={(event) => setExportScale(Number(event.target.value))} disabled={exportFormat === 'md' || exportFormat === 'pdf'} /><small>{exportFormat === 'svg' ? t('倍率设置 SVG 的画布尺寸，矢量内容始终清晰') : exportFormat === 'pdf' ? t('PDF 使用自定义页面尺寸，矢量内容无需倍率') : exportFormat === 'html' ? t('HTML 将保留可缩放矢量图') : exportFormat === 'md' ? t('Markdown 源文件无需倍率') : locale === 'en-US' ? `Expected output: ${exportScale}× the current content size` : `预计输出为当前内容尺寸的 ${exportScale} 倍`}</small></label>
@@ -6008,7 +6126,7 @@ ${documentRenderConfig.style}
               </div>
               {exportFormat === 'pdf' && <div className="settings-note"><Icon name="check" /><span>{t('静态矢量 PDF；网页端会打开打印对话框')}</span></div>}
               {exportError && <div className="export-error"><Icon name="warning" />{exportError}</div>}
-              <button className="export-submit" disabled={exporting} onClick={() => void exportDocument()}><Icon name="download" />{exporting ? t('正在生成…') : `${t('导出')} ${exportFormat.toUpperCase()}`}</button>
+              <button className="export-submit" disabled={exporting} onClick={() => void exportDocument()}><Icon name="download" busy={exporting} />{exporting ? t('正在生成…') : `${t('导出')} ${exportFormat.toUpperCase()}`}</button>
             </> : repositorySaveMode ? <div className="repository-save-dialog">
               <div className="repository-save-dialog-head">
                 <div className="repository-save-breadcrumbs"><button onClick={() => setRepositorySaveFolder('')} className={!repositorySaveFolder ? 'active' : ''}><Icon name="github" /><span>{githubConfig?.repo || '仓库'}</span></button>{repositorySaveFolder.split('/').filter(Boolean).map((part, index, parts) => { const path = parts.slice(0, index + 1).join('/'); return <span className="repository-save-breadcrumb" key={path}><Icon name="chevron-right" /><button onClick={() => setRepositorySaveFolder(path)} className={path === repositorySaveFolder ? 'active' : ''}>{part}</button></span> })}</div>

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { extractRepositoryHeadings, indexRepositoryNote, repositoryMarkdownLink, resolveHeading, resolveRepositoryLink, rewriteRepositoryLinks } from './repository-links'
+import { externalDocumentUrl, extractRepositoryHeadings, indexRepositoryNote, repositoryMarkdownLink, resolveHeading, resolveRepositoryLink, rewriteRepositoryLinks } from './repository-links'
 
 describe('repository links', () => {
   it('distinguishes repository Markdown links from normal browser links', () => {
@@ -10,6 +10,21 @@ describe('repository links', () => {
     expect(resolveRepositoryLink('https://example.com/guide.md', 'notes/start.md')).toEqual({ kind: 'external', href: 'https://example.com/guide.md' })
     expect(resolveRepositoryLink('mailto:notes@example.com', 'notes/start.md')).toEqual({ kind: 'external', href: 'mailto:notes@example.com' })
     expect(resolveRepositoryLink('/assets/logo.svg', 'notes/start.md').kind).toBe('external')
+  })
+
+  it('resolves Markdown and Mermaid extensions in repository paths', () => {
+    expect(resolveRepositoryLink('../other.markdown#section', 'notes/start.md')).toEqual({ kind: 'internal', path: 'other.markdown', fragment: 'section' })
+    expect(resolveRepositoryLink('diagram%2Emmd', 'notes/start.md')).toEqual({ kind: 'internal', path: 'notes/diagram.mmd', fragment: '' })
+    expect(resolveRepositoryLink('../../missing.md', 'notes/start.md').kind).toBe('invalid')
+  })
+
+  it('only opens supported external URL protocols', () => {
+    expect(externalDocumentUrl('//example.com/missing')).toBe('https://example.com/missing')
+    expect(externalDocumentUrl('http://example.com/path')).toBe('http://example.com/path')
+    expect(externalDocumentUrl('mailto:team@example.com')).toBe('mailto:team@example.com')
+    expect(externalDocumentUrl('/missing')).toBeNull()
+    expect(externalDocumentUrl('markmap://app/missing')).toBeNull()
+    expect(externalDocumentUrl('https://')).toBeNull()
   })
 
   it('creates stable Chinese and duplicate heading slugs', () => {

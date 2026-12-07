@@ -75,6 +75,7 @@ export interface DesktopLocalGitRepository {
   aheadCount: number;
   behindCount: number;
   files: DesktopLocalGitFile[];
+  folders: string[];
   lastOpenedAt: number;
 }
 
@@ -126,6 +127,7 @@ export const desktopChannels = {
   localGitFileHistory: 'desktop:local-git-file-history',
   localGitReadVersion: 'desktop:local-git-read-version',
   localGitWrite: 'desktop:local-git-write',
+  localGitCreate: 'desktop:local-git-create',
   localGitInspect: 'desktop:local-git-inspect',
   localGitWatch: 'desktop:local-git-watch',
   localGitChanged: 'desktop:local-git-changed',

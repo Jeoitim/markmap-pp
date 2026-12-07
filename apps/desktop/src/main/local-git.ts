@@ -224,8 +224,9 @@ async function discardMarkdownPaths(
   }
 }
 
-async function listMarkdownFiles(root: string, gitStatuses = new Map<string, DesktopLocalGitFile['gitStatus']>()) {
+async function listWorkspaceEntries(root: string, gitStatuses = new Map<string, DesktopLocalGitFile['gitStatus']>()) {
   const files: DesktopLocalGitFile[] = [];
+  const folders: string[] = [];
   const seen = new Set<string>();
   const visit = async (directory: string, relativeDirectory: string) => {
     if (files.length >= maxRepositoryFiles) return;
@@ -234,14 +235,17 @@ async function listMarkdownFiles(root: string, gitStatuses = new Map<string, Des
       if (
         files.length >= maxRepositoryFiles ||
         entry.isSymbolicLink() ||
-        entry.name === '.git'
+        entry.name.toLowerCase() === '.git'
       )
         continue;
       const relative = relativeDirectory
         ? `${relativeDirectory}/${entry.name}`
         : entry.name;
       const absolute = path.join(directory, entry.name);
-      if (entry.isDirectory()) await visit(absolute, relative);
+      if (entry.isDirectory()) {
+        if (folders.length < maxRepositoryFiles) folders.push(relative);
+        await visit(absolute, relative);
+      }
       else if (entry.isFile() && documentExtension.test(entry.name)) {
         const stat = await fs.stat(absolute);
         const normalized = relative.replaceAll('\\', '/');
@@ -259,7 +263,8 @@ async function listMarkdownFiles(root: string, gitStatuses = new Map<string, Des
   for (const [relative, gitStatus] of gitStatuses) {
     if (!seen.has(relative)) files.push({ path: relative, size: 0, updatedAt: 0, gitStatus });
   }
-  return files.sort((left, right) => left.path.localeCompare(right.path));
+  files.sort((left, right) => left.path.localeCompare(right.path));
+  return { files, folders };
 }
 
 async function inspectRepository(
@@ -284,7 +289,7 @@ async function inspectRepository(
       upstream: null,
       aheadCount: 0,
       behindCount: 0,
-      files: await listMarkdownFiles(realRoot),
+      ...await listWorkspaceEntries(realRoot),
       lastOpenedAt: Date.now(),
     };
   }
@@ -342,7 +347,7 @@ async function inspectRepository(
     upstream: upstream || null,
     aheadCount: Number.parseInt(aheadText, 10) || 0,
     behindCount: Number.parseInt(behindText, 10) || 0,
-    files: await listMarkdownFiles(gitRoot, markdownGitStatuses),
+    ...await listWorkspaceEntries(gitRoot, markdownGitStatuses),
     lastOpenedAt: Date.now(),
   };
 }
@@ -580,6 +585,31 @@ export async function writeLocalGitMarkdown(
   }
   await fs.writeFile(target, content, 'utf8');
   return { path: relative, repository: await resolveStoredRepository(id).then((value) => value.repository) };
+}
+
+export async function createLocalWorkspaceTarget(
+  id: string,
+  relativePath: string,
+  kind: 'file' | 'folder',
+  content: string,
+) {
+  if (Buffer.byteLength(content, 'utf8') > maxMarkdownBytes)
+    throw new Error('Markdown 文件不能超过 20 MB');
+  const { repository, relative, target } = await resolveWorkspaceTarget(id, relativePath, kind, true);
+  if (relative.split('/').some((part) => part.toLowerCase() === '.git'))
+    throw new Error('该名称不可用');
+  const name = path.basename(target);
+  if (process.platform === 'win32' && (/[<>:"|?*]|[. ]$/.test(name) || /^(?:CON|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³])(?:\.|$)/i.test(name)))
+    throw new Error('Windows 不支持此名称');
+  try {
+    if (kind === 'folder') await fs.mkdir(target);
+    else await fs.writeFile(target, content, { encoding: 'utf8', flag: 'wx' });
+  } catch (error) {
+    if (error instanceof Error && 'code' in error && error.code === 'EEXIST')
+      throw new Error('目标位置已存在同名文件或文件夹');
+    throw error;
+  }
+  return inspectRepository(repository.root);
 }
 
 export async function moveLocalWorkspaceTarget(

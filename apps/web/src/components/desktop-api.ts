@@ -57,6 +57,7 @@ export interface DesktopLocalGitRepository {
   aheadCount: number
   behindCount: number
   files: DesktopLocalGitFile[]
+  folders: string[]
   lastOpenedAt: number
 }
 
@@ -95,6 +96,7 @@ export interface MarkmapDesktopApi {
     fileHistory(id: string, relativePath: string): Promise<DesktopLocalGitCommit[]>
     readVersion(id: string, relativePath: string, commitSha: string): Promise<{ path: string; commitSha: string; content: string }>
     write(id: string, relativePath: string, content: string): Promise<{ path: string; repository: DesktopLocalGitRepository }>
+    create(id: string, relativePath: string, kind: 'file' | 'folder', content: string): Promise<DesktopLocalGitRepository>
     inspect(id: string): Promise<DesktopLocalGitRepository>
     watch(id: string | null): Promise<boolean>
     onChanged(listener: (id: string) => void): () => void

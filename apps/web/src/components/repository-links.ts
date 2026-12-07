@@ -40,7 +40,7 @@ export interface RepositoryNoteIndex {
   links: Array<ParsedMarkdownLink & { resolution: RepositoryLinkResolution }>
 }
 
-const MARKDOWN_EXTENSION = /\.md(?:own)?$/i
+const DOCUMENT_EXTENSION = /\.(?:md|mdown|markdown|mmd|mermaid)$/i
 const EXTERNAL_SCHEME = /^[a-z][a-z\d+.-]*:/i
 
 function decodeLinkPart(value: string) {
@@ -161,16 +161,26 @@ export function resolveRepositoryLink(href: string, sourcePath: string): Reposit
   const hashIndex = value.indexOf('#')
   const rawPath = hashIndex < 0 ? value : value.slice(0, hashIndex)
   const fragment = hashIndex < 0 ? '' : decodeLinkPart(value.slice(hashIndex + 1))
-  if (rawPath && !MARKDOWN_EXTENSION.test(rawPath.split(/[?#]/)[0])) return { kind: 'external', href: value }
   const decodedPath = decodeLinkPart(rawPath.split('?')[0])
+  if (decodedPath && !DOCUMENT_EXTENSION.test(decodedPath)) return { kind: 'external', href: value }
   const joined = !decodedPath
     ? sourcePath
     : decodedPath.startsWith('/')
       ? decodedPath.slice(1)
       : `${parentRepositoryPath(sourcePath)}/${decodedPath}`
   const path = normalizeRepositoryPath(joined)
-  if (!path || !MARKDOWN_EXTENSION.test(path)) return { kind: 'invalid', href, reason: '仓库链接必须指向 Markdown 文件' }
+  if (!path || !DOCUMENT_EXTENSION.test(path)) return { kind: 'invalid', href, reason: '仓库链接必须指向 Markdown 或 Mermaid 文件' }
   return { kind: 'internal', path, fragment }
+}
+
+export function externalDocumentUrl(href: string): string | null {
+  try {
+    if (!EXTERNAL_SCHEME.test(href) && !href.startsWith('//')) return null
+    const url = new URL(href.startsWith('//') ? `https:${href}` : href)
+    return ['http:', 'https:', 'mailto:'].includes(url.protocol) ? url.href : null
+  } catch {
+    return null
+  }
 }
 
 export function repositoryLinkHref(path: string, fragment = '') {

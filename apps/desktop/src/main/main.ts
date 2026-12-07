@@ -33,6 +33,7 @@ import {
 } from './updates.js';
 import {
   commitLocalGitMarkdown,
+  createLocalWorkspaceTarget,
   discardLocalGitChanges,
   discardLocalGitFile,
   forgetLocalGitRepository,
@@ -66,7 +67,7 @@ const appId = 'io.github.jeoitim.markmap-plus-plus';
 const maxOpenFileBytes = 20 * 1024 * 1024;
 const maxSaveFileBytes = 200 * 1024 * 1024;
 const maxPdfHtmlBytes = 80 * 1024 * 1024;
-const allowedExternalProtocols = new Set(['https:', 'mailto:']);
+const allowedExternalProtocols = new Set(['http:', 'https:', 'mailto:']);
 let mainWindow: BrowserWindow | null = null;
 const openedMarkdownFiles = new Map<string, string>();
 const approvedWindowCloses = new WeakSet<BrowserWindow>();
@@ -525,6 +526,20 @@ function registerIpc() {
     },
   );
   ipcMain.handle(
+    desktopChannels.localGitCreate,
+    async (event, id: unknown, relativePath: unknown, kind: unknown, content: unknown) => {
+      assertTrusted(event);
+      if (
+        typeof id !== 'string' ||
+        typeof relativePath !== 'string' ||
+        (kind !== 'file' && kind !== 'folder') ||
+        typeof content !== 'string'
+      )
+        throw new Error('新建参数无效');
+      return createLocalWorkspaceTarget(id, relativePath, kind, content);
+    },
+  );
+  ipcMain.handle(
     desktopChannels.localGitHistory,
     async (event, id: unknown, relativePaths: unknown) => {
       assertTrusted(event);
@@ -721,8 +736,8 @@ async function createWindow() {
   const window = new BrowserWindow({
     width: 1440,
     height: 920,
-    minWidth: 960,
-    minHeight: 640,
+    minWidth: 540,
+    minHeight: 420,
     show: true,
     autoHideMenuBar: true,
     title: 'markmap++',
@@ -755,12 +770,16 @@ async function createWindow() {
     nativeTitleBarMaterial.delete(window);
   });
   window.setMenuBarVisibility(false);
-  window.webContents.setWindowOpenHandler(({ url }) => {
+  const openLinkOutsideWindow = (url: string) => {
+    if (isTrustedUrl(url)) return;
     try {
-      void shell.openExternal(safeExternalUrl(url));
+      void shell.openExternal(safeExternalUrl(url)).catch(() => undefined);
     } catch {
       /* Block unknown protocols. */
     }
+  };
+  window.webContents.setWindowOpenHandler(({ url }) => {
+    openLinkOutsideWindow(url);
     return { action: 'deny' };
   });
   window.webContents.on('context-menu', (_event, params) => {
@@ -791,14 +810,10 @@ async function createWindow() {
     }
     if (template.length) Menu.buildFromTemplate(template).popup({ window });
   });
-  window.webContents.on('will-navigate', (event, url) => {
-    if (isTrustedUrl(url)) return;
+  window.webContents.on('will-navigate', (event) => {
+    // Only the main process loads the workspace; a document link cannot replace it.
     event.preventDefault();
-    try {
-      void shell.openExternal(safeExternalUrl(url));
-    } catch {
-      /* Block unknown protocols. */
-    }
+    openLinkOutsideWindow(event.url);
   });
   window.on('close', (event) => {
     if (approvedWindowCloses.has(window)) return;

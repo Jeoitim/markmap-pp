@@ -28,6 +28,7 @@ const desktopChannels = {
   localGitFileHistory: 'desktop:local-git-file-history',
   localGitReadVersion: 'desktop:local-git-read-version',
   localGitWrite: 'desktop:local-git-write',
+  localGitCreate: 'desktop:local-git-create',
   localGitInspect: 'desktop:local-git-inspect',
   localGitWatch: 'desktop:local-git-watch',
   localGitChanged: 'desktop:local-git-changed',
@@ -96,6 +97,7 @@ const api = {
     fileHistory: (id: string, relativePath: string) => ipcRenderer.invoke(desktopChannels.localGitFileHistory, id, relativePath) as Promise<DesktopLocalGitCommit[]>,
     readVersion: (id: string, relativePath: string, commitSha: string) => ipcRenderer.invoke(desktopChannels.localGitReadVersion, id, relativePath, commitSha) as Promise<{ path: string; commitSha: string; content: string }>,
     write: (id: string, relativePath: string, content: string) => ipcRenderer.invoke(desktopChannels.localGitWrite, id, relativePath, content) as Promise<{ path: string; repository: DesktopLocalGitRepository }>,
+    create: (id: string, relativePath: string, kind: 'file' | 'folder', content: string) => ipcRenderer.invoke(desktopChannels.localGitCreate, id, relativePath, kind, content) as Promise<DesktopLocalGitRepository>,
     inspect: (id: string) => ipcRenderer.invoke(desktopChannels.localGitInspect, id) as Promise<DesktopLocalGitRepository>,
     watch: (id: string | null) => ipcRenderer.invoke(desktopChannels.localGitWatch, id) as Promise<boolean>,
     onChanged: (listener: (id: string) => void) => {
