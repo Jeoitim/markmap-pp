@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode, type WheelEvent as ReactWheelEvent } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode, type WheelEvent as ReactWheelEvent } from 'react'
 import { createPortal } from 'react-dom'
 import DOMPurify from 'dompurify'
 import katex from 'katex'
@@ -17,7 +17,7 @@ import 'lxgw-wenkai-webfont/lxgwwenkai-regular.css'
 import MarkdownEditor, { type EditorCommand, type MarkdownEditorHandle, type MarkdownEditorSelection } from './markdown-editor'
 import { markdownThemePalette, type MarkdownThemeKey } from './markdown-theme'
 import VisualMarkdownEditor, { type VisualBlockShortcutId, type VisualMarkdownEditorHandle, type VisualMarkdownSelection } from './visual-markdown-editor'
-import AgentPanel, { type AgentCommitResult, type AgentMutationResult } from './agent-panel'
+import type { AgentCommitResult, AgentCommitSelection, AgentMutationResult } from './agent-panel'
 import { mermaidRenderId, mermaidViewBoxSize, renderMermaidSvg, type MermaidRenderOptions } from './mermaid-renderer'
 import { DEFAULT_MERMAID_TIMELINE_WIDTH } from './mermaid-enhanced-theme'
 import { createEnhancedMarkmapOptions, postprocessEnhancedMarkmapSvg } from './markmap-enhanced-theme'
@@ -1573,6 +1573,8 @@ function textFromNodeContent(content: string) {
   return container.textContent?.replace(/\s+/g, ' ').trim() || undefined
 }
 
+const AgentPanel = lazy(() => import('./agent-panel'))
+
 export default function MarkmapHooks() {
   const { locale, setLocale, t } = useI18n()
   const desktopWorkspaceSessionRef = useRef(loadDesktopWorkspaceSession())
@@ -2468,10 +2470,12 @@ export default function MarkmapHooks() {
   useEffect(() => desktopApi()?.onOpenedMarkdown((file) => applyOpenedMarkdown(file.name, file.content, `desktop:${file.id}`, { desktopFileId: file.id, desktopPath: file.path, savedContent: file.content })), [applyOpenedMarkdown])
 
 
-  const applyAgentChange = useCallback(async (path: string, content: string): Promise<AgentMutationResult> => {
+  const applyAgentChange = useCallback(async (path: string, content: string, expected: string, branch?: string): Promise<AgentMutationResult> => {
+    if (branch !== githubConfig?.branch || repositoryCommitRef) return { ok: false, error: '目标分支已切换或正在查看历史版本。' }
     const current = cachedFilesRef.current
-    const file = current.find((item) => item.path === path)
+    const file = current.find((item) => item.path === path && item.status !== 'deleted')
     if (!file) return { ok: false, error: `尚未读取 ${path}，请先将该笔记加载到本地。` }
+    if (file.content !== expected || (activeRepoPath === path && markdownRef.current !== expected)) return { ok: false, error: '原文已变化，请重新生成 Diff。' }
     const next = {
       ...file,
       content,
@@ -2490,9 +2494,10 @@ export default function MarkmapHooks() {
       setGithubError(error)
       return { ok: false, error }
     }
-  }, [activeRepoPath, updateMarkdown])
+  }, [activeRepoPath, githubConfig?.branch, repositoryCommitRef, updateMarkdown])
 
-  const createAgentFile = useCallback(async (path: string, content: string): Promise<AgentMutationResult> => {
+  const createAgentFile = useCallback(async (path: string, content: string, branch?: string): Promise<AgentMutationResult> => {
+    if ((branch !== undefined && branch !== githubConfig?.branch) || repositoryCommitRef) return { ok: false, error: '目标分支已切换或正在查看历史版本。' }
     if (!githubConfig || !remoteHead) {
       const error = '请先绑定并刷新 GitHub 仓库'
       setGithubError(error)
@@ -2516,7 +2521,7 @@ export default function MarkmapHooks() {
       setGithubError(error)
       return { ok: false, error }
     }
-  }, [githubConfig, remoteFiles, remoteHead])
+  }, [githubConfig, remoteFiles, remoteHead, repositoryCommitRef])
   const syncFromMap = useCallback(() => {
     const data = mmRef.current?.getData(true)
     if (data) updateMarkdown(toMarkdown(data), 'map')
@@ -3117,12 +3122,13 @@ export default function MarkmapHooks() {
     finally { setLocalGitBusy(false) }
   }, [activeLocalFile?.repositoryId, localGitState.activeId, localGitState.repositories])
 
-  const applyLocalAgentChange = useCallback(async (path: string, content: string): Promise<AgentMutationResult> => {
+  const applyLocalAgentChange = useCallback(async (path: string, content: string, expected: string, branch?: string): Promise<AgentMutationResult> => {
     const desktop = desktopApi()
     const repositoryId = activeLocalFile?.repositoryId || localGitState.activeId
     if (!desktop || !repositoryId || localAgentContext.repositoryId !== repositoryId) return { ok: false, error: '当前本地仓库上下文已切换，请重新读取后再修改。' }
+    if (activeLocalFile?.path === path && markdownRef.current !== expected) return { ok: false, error: '编辑器原文已变化，请重新生成 Diff。' }
     try {
-      const result = await desktop.localGit.write(repositoryId, path, content)
+      const result = await desktop.localGit.write(repositoryId, path, content, { expected, branch })
       setLocalGitState((current) => ({ ...current, repositories: current.repositories.map((item) => item.id === result.repository.id ? result.repository : item) }))
       setLocalAgentContext((current) => ({ ...current, files: current.files.map((file) => file.path === path ? { ...file, content, status: 'modified' } : file) }))
       if (activeLocalFile?.repositoryId === repositoryId && activeLocalFile.path === path) {
@@ -3137,8 +3143,8 @@ export default function MarkmapHooks() {
     }
   }, [activeLocalFile, localAgentContext.repositoryId, localGitState.activeId, markActiveDocumentSaved, updateMarkdown])
 
-  const applyStandaloneAgentChange = useCallback(async (path: string, content: string): Promise<AgentMutationResult> => {
-    if (path !== fileName) return { ok: false, error: '单文件模式只能修改当前文件。' }
+  const applyStandaloneAgentChange = useCallback(async (path: string, content: string, expected: string): Promise<AgentMutationResult> => {
+    if (path !== fileName || markdownRef.current !== expected) return { ok: false, error: '当前文件或原文已变化，请重新生成 Diff。' }
     updateMarkdown(content, 'agent')
     return { ok: true }
   }, [fileName, updateMarkdown])
@@ -3148,13 +3154,13 @@ export default function MarkmapHooks() {
   const emptyAgentGitContext = useCallback(async () => '', [])
   const noopLoadAgentFiles = useCallback(async () => {}, [])
 
-  const createLocalAgentFile = useCallback(async (path: string, content: string): Promise<AgentMutationResult> => {
+  const createLocalAgentFile = useCallback(async (path: string, content: string, branch?: string): Promise<AgentMutationResult> => {
     const desktop = desktopApi()
     const repositoryId = activeLocalFile?.repositoryId || localGitState.activeId
     if (!desktop || !repositoryId || localAgentContext.repositoryId !== repositoryId) return { ok: false, error: '当前本地仓库上下文已切换，请重新读取后再新建。' }
     if (localAgentContext.files.some((file) => file.path === path)) return { ok: false, error: '该笔记文件已存在' }
     try {
-      const result = await desktop.localGit.write(repositoryId, path, content)
+      const result = await desktop.localGit.write(repositoryId, path, content, { expected: null, branch })
       setLocalGitState((current) => ({ ...current, repositories: current.repositories.map((item) => item.id === result.repository.id ? result.repository : item) }))
       setLocalAgentContext((current) => ({ ...current, files: [...current.files, { path, content, status: 'added' }].sort((left, right) => left.path.localeCompare(right.path)) }))
       return { ok: true }
@@ -3174,18 +3180,20 @@ export default function MarkmapHooks() {
     catch (error) { setLocalGitError(error instanceof Error ? error.message : '读取本地 Git 历史失败'); return '' }
   }, [activeLocalFile?.repositoryId, localGitState.activeId, localGitState.repositories])
 
-  const commitLocalAgentChanges = useCallback(async (): Promise<AgentCommitResult> => {
+  const commitLocalAgentChanges = useCallback(async (selection: AgentCommitSelection[], branch?: string): Promise<AgentCommitResult> => {
     const desktop = desktopApi()
     const repositoryId = activeLocalFile?.repositoryId || localGitState.activeId
     const currentRepository = localGitState.repositories.find((item) => item.id === repositoryId)
     if (!desktop || !repositoryId) return { ok: false, error: '请先打开本地 Git 仓库' }
     if (!currentRepository?.isGitRepository) return { ok: false, error: '当前是普通本地文件夹，不能创建 Git 提交。' }
     try {
-      let repository = await desktop.localGit.commit(repositoryId, 'docs: update notes with markmap++ Agent')
-      if (repository.remoteName) repository = await desktop.localGit.push(repositoryId)
+      if (!branch || branch !== currentRepository.branch) return { ok: false, error: '目标分支已切换。' }
+      const repository = await desktop.localGit.commit(repositoryId, 'docs: update notes with markmap++ Agent', { branch, files: selection })
+      const paths = new Set(selection.map((file) => file.path))
       setLocalGitState((current) => ({ ...current, repositories: current.repositories.map((item) => item.id === repository.id ? repository : item) }))
-      setLocalAgentContext((current) => ({ ...current, files: current.files.map((file) => ({ ...file, status: 'clean' })) }))
-      return { ok: true, commitSha: repository.head, message: repository.remoteName ? '已提交并推送本地仓库' : '已提交到本地仓库' }
+      setLocalAgentContext((current) => current.repositoryId === repositoryId
+        ? { ...current, files: current.files.map((file) => paths.has(file.path) ? { ...file, status: 'clean' } : file) } : current)
+      return { ok: true, commitSha: repository.head, message: '已提交到本地仓库' }
     } catch (error) {
       const message = error instanceof Error ? error.message : '本地 Git 提交失败'
       setLocalGitError(message)
@@ -4110,14 +4118,41 @@ export default function MarkmapHooks() {
     return true
   }
 
-  const pushRepositoryChanges = async (): Promise<AgentCommitResult> => {
+  const pushRepositoryChanges = async (selection?: AgentCommitSelection[], branch?: string): Promise<AgentCommitResult> => {
     if (!githubConfig) return { ok: false, error: '请先绑定 GitHub 仓库' }
+    if (selection && (branch !== githubConfig.branch || repositoryCommitRef)) return { ok: false, error: '目标分支已切换或正在查看历史版本。' }
     setGithubBusyAction('sync'); setGithubError(''); setGithubNotice('')
     try {
-      const filesToPush = cachedFilesRef.current
+      const snapshot = cachedFilesRef.current
+      const filesToPush = selection ? selection.map((approved) => {
+        const file = snapshot.find((item) => item.path === approved.path)
+        if (!file || file.content !== approved.content || (file.status !== 'modified' && file.status !== 'added') || file.originalPath !== file.path) {
+          throw new Error(`待提交内容已变化：${approved.path}`)
+        }
+        return file
+      }) : snapshot
       const result = await pushCachedChanges(githubConfig, filesToPush)
       const refreshed = await listRemoteMarkdown(githubConfig)
       setRemoteHead(refreshed.head); setRemoteFiles(refreshed.files)
+      if (selection) {
+        const sent = new Map(filesToPush.map((file) => [file.id, file]))
+        const updated = cachedFilesRef.current.map((file) => {
+          const pushed = sent.get(file.id)
+          if (!pushed) {
+            return refreshed.head === result.commitSha && file.baseCommit === filesToPush[0]?.baseCommit
+              ? { ...file, baseCommit: result.commitSha } : file
+          }
+          const remote = refreshed.files.find((item) => item.path === pushed.path)
+          if (refreshed.head !== result.commitSha || !remote) return file
+          return { ...file, baseContent: pushed.content, baseSha: remote.sha, baseCommit: result.commitSha,
+            status: file.content === pushed.content ? 'clean' as const : 'modified' as const }
+        })
+        await Promise.all(updated.filter((file, index) => file !== cachedFilesRef.current[index]).map(putCachedFile))
+        cachedFilesRef.current = updated
+        setCachedFiles(updated)
+        setGithubNotice(`已推送：${result.message}`)
+        return { ok: true, commitSha: result.commitSha, message: result.message }
+      }
       const deletedFiles = filesToPush.filter((file) => file.status === 'deleted')
       await Promise.all(deletedFiles.map((file) => removeCachedFile(file.id)))
       const cleanFiles = filesToPush.filter((file) => file.status !== 'deleted').map((file) => {
@@ -5738,7 +5773,7 @@ ${documentRenderConfig.style}
                 </span>
               </footer>
               {showDiagnostics && <div className="diagnostics-popover"><header><strong>{t('语法检查')}</strong><button className="header-icon" onClick={() => setShowDiagnostics(false)} aria-label={t('关闭问题列表')}><Icon name="x" /></button></header>{diagnostics.length ? diagnostics.map((item, index) => { const line = markdown.slice(0, item.from).split('\n').length; const lineLabel = locale === 'en-US' ? `Line ${line}` : `第 ${line} 行`; const jumpLabel = locale === 'en-US' ? `Jump to line ${line}` : `跳转到第 ${line} 行`; return <button key={`${item.from}-${index}`} onClick={() => { if (documentEditorMode !== 'source') changeDocumentEditorMode('source'); window.setTimeout(() => markdownEditorRef.current?.revealLine(line), 0); setShowDiagnostics(false) }} title={jumpLabel}><Icon name="warning" /><span><strong>{lineLabel}</strong><small>{item.message}</small></span></button> }) : <div className="diagnostics-empty"><Icon name="check" /><span>{t('没有发现语法错误')}</span></div>}</div>}
-            </> : editorView === 'agent' ? <AgentPanel workspaceKey={agentWorkspaceKey} workspaceLabel={agentWorkspaceLabel} workspaceKind={agentWorkspaceKind} workspaceLocator={agentWorkspace.locator} onSelectWorkspace={selectAgentWorkspace} repositoryScopeEnabled={!agentUsesStandaloneFile} canCreateFiles={!agentUsesStandaloneFile} canCommit={!agentUsesStandaloneFile && (!agentUsesLocalRepository || Boolean(agentLocalRepository?.isGitRepository))} files={agentFiles} activePath={agentActivePath} onApplyChange={agentApplyChange} onCreateFile={agentCreateFile} onOpenFile={(path) => { if (agentUsesLocalRepository && agentLocalRepository) void openLocalRepositoryFile(agentLocalRepository.id, path); else if (!agentUsesStandaloneFile) { const file = cachedFilesRef.current.find((item) => item.path === path); if (file) activateCachedFile(file) } }} onCommit={agentCommit} getGitContext={agentGitContext} remoteFileCount={agentFileCount} remotePaths={agentPaths} repositoryBranch={agentUsesLocalRepository && agentLocalRepository?.isGitRepository ? agentLocalRepository.branch : agentUsesStandaloneFile ? undefined : githubConfig?.branch} onLoadAllFiles={loadAgentFiles} loadingFiles={agentUsesStandaloneFile ? false : agentUsesLocalRepository ? localGitBusy : githubBusyAction === 'load-repository'} fontSize={settings.editorFontSize} fontFamily={previewFonts[settings.editorFont].family} fontWeight={settings.editorWeight} /> : <div className="repository-workspace" style={{ fontSize: settings.editorFontSize, fontFamily: previewFonts[settings.editorFont].family, fontWeight: settings.editorWeight }}>
+            </> : editorView === 'agent' ? <Suspense fallback={<div className="agent-processing-status" role="status">{t('正在加载 Agent…')}</div>}><AgentPanel workspaceKey={agentWorkspaceKey} workspaceLabel={agentWorkspaceLabel} workspaceKind={agentWorkspaceKind} workspaceLocator={agentWorkspace.locator} onSelectWorkspace={selectAgentWorkspace} repositoryScopeEnabled={!agentUsesStandaloneFile} canCreateFiles={!agentUsesStandaloneFile} canCommit={!agentUsesStandaloneFile && (agentUsesLocalRepository ? Boolean(agentLocalRepository?.isGitRepository) && agentLocalRepository?.branch !== 'HEAD' : Boolean(githubConfig) && !repositoryCommitRef)} files={agentFiles} activePath={agentActivePath} onApplyChange={agentApplyChange} onCreateFile={agentCreateFile} onOpenFile={(path) => { if (agentUsesLocalRepository && agentLocalRepository) void openLocalRepositoryFile(agentLocalRepository.id, path); else if (!agentUsesStandaloneFile) { const file = cachedFilesRef.current.find((item) => item.path === path); if (file) activateCachedFile(file) } }} onCommit={agentCommit} getGitContext={agentGitContext} remoteFileCount={agentFileCount} remotePaths={agentPaths} repositoryBranch={agentUsesLocalRepository && agentLocalRepository?.isGitRepository ? agentLocalRepository.branch : agentUsesStandaloneFile ? undefined : githubConfig?.branch} onLoadAllFiles={loadAgentFiles} loadingFiles={agentUsesStandaloneFile ? false : agentUsesLocalRepository ? localGitBusy : githubBusyAction === 'load-repository'} fontSize={settings.editorFontSize} fontFamily={previewFonts[settings.editorFont].family} fontWeight={settings.editorWeight} /></Suspense> : <div className="repository-workspace" style={{ fontSize: settings.editorFontSize, fontFamily: previewFonts[settings.editorFont].family, fontWeight: settings.editorWeight }}>
               {repositorySource === 'local' ? !activeLocalRepository ? <div className="repository-unbound"><Icon name="folder" /><strong>{t('尚未打开本地文件夹')}</strong><span>{desktopApi() ? t('Git 仓库和普通文件夹都可以打开并编辑 Markdown。') : t('网页端不能直接访问本地文件夹，请使用桌面应用。')}</span><button onClick={() => { setRepositorySettingsTab('local'); setActivePanel('github') }}>{t('管理本地文件夹')}</button></div> : <>
                 <div className="repository-toolbar local-repository-toolbar"><div><strong>{activeLocalRepository.name}</strong><small>{activeLocalRepository.isGitRepository ? `${activeLocalRepository.branch} · ${activeLocalRepository.remoteLabel || '仅本地'} · ${activeLocalRepository.head || '暂无提交'}` : '普通本地文件夹 · 自动保存'}</small></div>{activeLocalRepository.isGitRepository && <button className="discard-button" title="放弃所有未提交的 Markdown 修改" onClick={() => void discardLocalRepositoryChanges()} disabled={localGitBusy || !activeLocalRepository.markdownChangedCount}><Icon name="undo" busy={localGitActivity === 'discard'} /><span>放弃</span></button>}{renderRepositoryCreationActions(repositoryRoot, true, activeLocalRepository)}<button className="repository-icon-button" title="文件夹设置" aria-label="文件夹设置" onClick={() => { setRepositorySettingsTab('local'); setActivePanel('github') }}><i><Icon name="settings" /></i></button><button className="repository-icon-button" title={activeLocalRepository.isGitRepository ? '检查本地与远端状态' : '刷新文件树'} aria-label={activeLocalRepository.isGitRepository ? '检查本地与远端状态' : '刷新文件树'} onClick={() => void refreshLocalGitState()} disabled={localGitBusy}><i><Icon name="refresh" busy={localGitActivity === 'refresh'} /></i></button>{activeLocalRepository.isGitRepository && <button className={`repository-icon-button local-source-action ${localRepositoryAction}`} title={localRepositoryActionTitle} aria-label={localRepositoryActionTitle} onClick={() => { if (localRepositoryAction === 'sync') void syncLocalRepository(); else if (localRepositoryAction === 'push') void pushLocalRepository(); else if (localRepositoryAction === 'commit') void commitLocalRepository() }} disabled={localGitBusy || localRepositoryAction === 'clean' || (localRepositoryAction === 'sync' && activeTabUnsaved)}><i><Icon name={localRepositoryAction === 'sync' ? 'download' : localRepositoryAction === 'push' ? 'sync' : 'check'} busy={localGitActivity === localRepositoryAction} /></i>{localRepositoryAction === 'sync' && <b>{activeLocalRepository.behindCount}</b>}{localRepositoryAction === 'push' && activeLocalRepository.aheadCount > 0 && <b>{activeLocalRepository.aheadCount}</b>}</button>}</div>
                 {localGitError && <div className="repository-error"><Icon name="warning" />{localGitError}</div>}

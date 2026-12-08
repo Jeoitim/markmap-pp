@@ -514,6 +514,7 @@ function registerIpc() {
       id: unknown,
       relativePath: unknown,
       content: unknown,
+      guard?: { expected: string | null; branch?: string },
     ) => {
       assertTrusted(event);
       if (
@@ -522,7 +523,9 @@ function registerIpc() {
         typeof content !== 'string'
       )
         throw new Error('写入参数无效');
-      return writeLocalGitMarkdown(id, relativePath, content);
+      if (guard !== undefined && (!guard || (guard.expected !== null && typeof guard.expected !== 'string') ||
+        (guard.branch !== undefined && typeof guard.branch !== 'string'))) throw new Error('写入校验参数无效');
+      return writeLocalGitMarkdown(id, relativePath, content, guard);
     },
   );
   ipcMain.handle(
@@ -581,11 +584,14 @@ function registerIpc() {
   });
   ipcMain.handle(
     desktopChannels.localGitCommit,
-    async (event, id: unknown, message: unknown) => {
+    async (event, id: unknown, message: unknown, scope?: { branch: string; files: { path: string; content: string }[] }) => {
       assertTrusted(event);
       if (typeof id !== 'string' || typeof message !== 'string')
         throw new Error('提交参数无效');
-      return commitLocalGitMarkdown(id, message);
+      if (scope !== undefined && (!scope || typeof scope.branch !== 'string' || !Array.isArray(scope.files) ||
+        !scope.files.length || scope.files.length > 300 || scope.files.some((file) => !file || typeof file.path !== 'string' || typeof file.content !== 'string')))
+        throw new Error('提交清单参数无效');
+      return commitLocalGitMarkdown(id, message, scope);
     },
   );
   ipcMain.handle(desktopChannels.localGitRefresh, async (event, id: unknown) => {

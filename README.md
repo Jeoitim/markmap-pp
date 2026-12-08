@@ -74,18 +74,18 @@ markmap++ 基于 [Tem-man/markmap-plus](https://github.com/Tem-man/markmap-plus)
 - Edit 模式先读取实时文件，再生成逐文件 Diff；用户接受后才写入本地草稿，避免模型直接覆盖笔记。
 - 持续显示当前文件、Git 分支、已缓存笔记数和本地修改数，并记录近期工具操作，保持任务上下文连续。
 - 支持当前文件或仓库笔记两种范围；未缓存的远程笔记可按需批量读取。
-- 对话中展示思考状态、工具调用、修改结果和 Git 提交请求，可停止生成、重试、复制回答或重新生成。
+- 对话中展示实时正文、可用的思考内容、工具进度和修改结果，可停止生成、重试或重新生成。Git 提交单独确认。
 - 修改旧问题会创建可切换的对话分支；回答版本、问题版本和原有后续内容不会丢失。
 - 对话历史支持 Chat / Edit 标签、待审核数量、搜索、重命名、删除、单个 Markdown 导出及完整 JSON 导入导出。
 - AI 配置支持多服务商独立档案、模型列表、连接测试、推理强度、Temperature、最大输出 Token 与操作许可。
 
 默认最大输出为 16,000 Token、Temperature 为 0.3、操作许可为“请求批准”。最大 Token 只限制单次模型输出，并不等同于模型的上下文窗口；普通问答可调至 4,000–8,000，复杂的跨文件整理可保留默认值。
 
-内置服务商包括 OpenAI、Anthropic、Google Gemini、Azure OpenAI、DeepSeek、Groq、Mistral AI、Moonshot / Kimi、智谱 AI、腾讯混元、NVIDIA NIM、硅基流动、Ollama 和自定义 OpenAI 兼容接口。
+可选择 Pi 目录中的 OpenAI、Anthropic、Gemini、DeepSeek、MiMo 等服务商，也可填写自定义端点。
 
-联网搜索按服务商的原生协议适配：OpenAI、Azure 和普通 DeepSeek 推荐 **Responses API**；Anthropic 与 DeepSeek `/anthropic` 入口推荐 **Anthropic Messages**；Gemini 推荐 **Native `generateContent`**；MiMo、Groq 和 Kimi 的当前适配使用 **OpenAI Chat Completions**。其中 MiMo 需要先启用 Web Search 插件，DeepSeek 仅对当前识别的 V4 Pro / Flash 模型适配，Gemini 仅识别 2.0、2.5 和 3 系列，Groq 仅识别 GPT-OSS 20B / 120B，其他内置服务商和自定义端点暂不自动启用原生搜索。完整的协议选择、模型检测、来源展示和限制见 [Agent 指南](https://jeoitim.github.io/markmap-pp/doc/agent/)。
+供应商目录、模型协议、思考档位和流式输出由 Pi AI 提供。可手动输入兼容端点与模型 ID。Agent 提供笔记搜索，历史对话保留已有联网引用。完整操作见 [Agent 指南](https://jeoitim.github.io/markmap-pp/doc/agent/)。
 
-Agent 配置和对话历史保存在当前浏览器。配置 JSON 为实现一键迁移会**包含 API 密钥**，请将备份视为敏感文件；模型请求会由浏览器直接发送给所选 AI 服务商。完整用法与安全说明见 [Agent 指南](https://jeoitim.github.io/markmap-pp/doc/agent/)。
+Web 版 Agent 配置保存在当前浏览器，桌面版配置保存在系统安全存储。配置 JSON 为实现一键迁移会**包含 API 密钥**，请将备份视为敏感文件；模型请求会由浏览器直接发送给所选 AI 服务商。完整用法与安全说明见 [Agent 指南](https://jeoitim.github.io/markmap-pp/doc/agent/)。
 
 ### 多格式导出
 

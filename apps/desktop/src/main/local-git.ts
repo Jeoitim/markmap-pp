@@ -567,14 +567,16 @@ export async function writeLocalGitMarkdown(
   id: string,
   relativePath: string,
   content: string,
+  guard?: { expected: string | null; branch?: string },
 ) {
   if (Buffer.byteLength(content, 'utf8') > maxMarkdownBytes)
     throw new Error('Markdown 文件不能超过 20 MB');
-  const { relative, target } = await resolveRepositoryFile(
+  const { repository, relative, target } = await resolveRepositoryFile(
     id,
     relativePath,
     true,
   );
+  if (guard && repository.isGitRepository && guard.branch !== repository.branch) throw new Error('当前分支已切换，请重新生成提案');
   try {
     const stat = await fs.lstat(target);
     if (stat.isSymbolicLink()) throw new Error('不允许写入符号链接');
@@ -583,7 +585,13 @@ export async function writeLocalGitMarkdown(
     if (!(error instanceof Error && 'code' in error && error.code === 'ENOENT'))
       throw error;
   }
-  await fs.writeFile(target, content, 'utf8');
+  if (guard?.expected === null) {
+    await fs.writeFile(target, content, { encoding: 'utf8', flag: 'wx' });
+  } else {
+    if (guard && await fs.readFile(target, 'utf8') !== guard.expected)
+      throw new Error('文件在生成提案后已修改，请重新生成 Diff');
+    await fs.writeFile(target, content, 'utf8');
+  }
   return { path: relative, repository: await resolveStoredRepository(id).then((value) => value.repository) };
 }
 
@@ -770,23 +778,43 @@ export async function syncLocalGitRepository(id: string) {
   return inspectRepository(repository.root);
 }
 
-export async function commitLocalGitMarkdown(id: string, message: string) {
+export async function commitLocalGitMarkdown(
+  id: string, message: string, scope?: { branch: string; files: { path: string; content: string }[] },
+) {
   const trimmed = message.trim();
   if (trimmed.length > 160) throw new Error('提交说明不能超过 160 字');
-  const repository = await refreshLocalGitRepository(id);
+  const repository = scope ? (await resolveStoredRepository(id)).repository : await refreshLocalGitRepository(id);
   if (!repository.isGitRepository)
     throw new Error('当前文件夹不是 Git 仓库，无法创建提交');
-  if (repository.behindCount)
+  if (!scope && repository.behindCount)
     throw new Error(`远端领先 ${repository.behindCount} 个提交，请先同步远端更新再提交`);
-  const paths = await listChangedMarkdownPaths(repository.root);
+  const changed = await listChangedMarkdownPaths(repository.root);
+  const paths = scope ? scope.files.map((file) => safeRelativeMarkdownPath(file.path)) : changed;
+  if (scope) {
+    if (repository.branch !== scope.branch || repository.branch === 'HEAD') throw new Error('当前分支已切换或处于 detached HEAD');
+    if (new Set(paths).size !== paths.length || paths.some((relative) => !changed.includes(relative)))
+      throw new Error('待提交清单已变化，请重新审核');
+    for (const file of scope.files) {
+      const { target } = await resolveRepositoryFile(id, file.path);
+      const stat = await fs.lstat(target);
+      if (!stat.isFile() || stat.isSymbolicLink() || await fs.readFile(target, 'utf8') !== file.content)
+        throw new Error(`待提交内容已变化：${file.path}`);
+    }
+  }
   if (!paths.length) throw new Error('仓库中没有可提交的 Markdown 变更');
   if (paths.length > 300)
     throw new Error('Markdown 变更超过 300 个，请先使用专业 Git 工具分批提交');
   const commitMessage = (trimmed || (paths.length === 1
     ? `docs: update ${paths[0]}`
     : `docs: update ${paths.length} markdown files`)).slice(0, 160);
-  await runGit(repository.root, ['add', '-A', '--', ...paths]);
-  await runGit(repository.root, ['commit', '-m', commitMessage, '--', ...paths]);
+  if (scope) {
+    // Explicit pathspecs keep unrelated staged changes out of this commit.
+    await runGit(repository.root, ['--literal-pathspecs', 'add', '--intent-to-add', '--', ...paths]);
+    await runGit(repository.root, ['--literal-pathspecs', 'commit', '--only', '-m', commitMessage, '--', ...paths]);
+  } else {
+    await runGit(repository.root, ['add', '-A', '--', ...paths]);
+    await runGit(repository.root, ['commit', '-m', commitMessage, '--', ...paths]);
+  }
   return inspectRepository(repository.root);
 }
 

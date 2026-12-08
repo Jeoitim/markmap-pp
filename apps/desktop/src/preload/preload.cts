@@ -96,7 +96,7 @@ const api = {
     history: (id: string, relativePaths: string[]) => ipcRenderer.invoke(desktopChannels.localGitHistory, id, relativePaths) as Promise<string>,
     fileHistory: (id: string, relativePath: string) => ipcRenderer.invoke(desktopChannels.localGitFileHistory, id, relativePath) as Promise<DesktopLocalGitCommit[]>,
     readVersion: (id: string, relativePath: string, commitSha: string) => ipcRenderer.invoke(desktopChannels.localGitReadVersion, id, relativePath, commitSha) as Promise<{ path: string; commitSha: string; content: string }>,
-    write: (id: string, relativePath: string, content: string) => ipcRenderer.invoke(desktopChannels.localGitWrite, id, relativePath, content) as Promise<{ path: string; repository: DesktopLocalGitRepository }>,
+    write: (id: string, relativePath: string, content: string, guard?: { expected: string | null; branch?: string }) => ipcRenderer.invoke(desktopChannels.localGitWrite, id, relativePath, content, guard) as Promise<{ path: string; repository: DesktopLocalGitRepository }>,
     create: (id: string, relativePath: string, kind: 'file' | 'folder', content: string) => ipcRenderer.invoke(desktopChannels.localGitCreate, id, relativePath, kind, content) as Promise<DesktopLocalGitRepository>,
     inspect: (id: string) => ipcRenderer.invoke(desktopChannels.localGitInspect, id) as Promise<DesktopLocalGitRepository>,
     watch: (id: string | null) => ipcRenderer.invoke(desktopChannels.localGitWatch, id) as Promise<boolean>,
@@ -113,7 +113,7 @@ const api = {
     discardFile: (id: string, relativePath: string) => ipcRenderer.invoke(desktopChannels.localGitDiscardFile, id, relativePath) as Promise<DesktopLocalGitRepository>,
     graph: (id: string) => ipcRenderer.invoke(desktopChannels.localGitGraph, id) as Promise<DesktopLocalGitGraph>,
     switchBranch: (id: string, branch: string) => ipcRenderer.invoke(desktopChannels.localGitSwitchBranch, id, branch) as Promise<DesktopLocalGitRepository>,
-    commit: (id: string, message: string) => ipcRenderer.invoke(desktopChannels.localGitCommit, id, message) as Promise<DesktopLocalGitRepository>,
+    commit: (id: string, message: string, scope?: { branch: string; files: { path: string; content: string }[] }) => ipcRenderer.invoke(desktopChannels.localGitCommit, id, message, scope) as Promise<DesktopLocalGitRepository>,
     push: (id: string) => ipcRenderer.invoke(desktopChannels.localGitPush, id) as Promise<DesktopLocalGitRepository>,
   },
   secureCache: {

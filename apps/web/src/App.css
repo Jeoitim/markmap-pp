@@ -515,7 +515,9 @@ svg { flex: 0 0 auto; }
 .agent-message > div { min-width: 0; flex: 1 1 0; }
 .agent-markdown, .agent-streaming-text { margin: 0; padding: 9px 11px; border: 1px solid var(--border); border-radius: 5px 13px 13px 13px; color: var(--text); background: var(--panel); box-shadow: 0 1px 2px rgb(15 18 30 / .05); font-size: 13px; line-height: 1.6; overflow-wrap: anywhere; }
 .agent-message.user .agent-markdown { border-radius: 13px 5px 13px 13px; background: linear-gradient(135deg, var(--accent-soft), color-mix(in srgb,var(--accent) 14%,var(--panel))); border-color: var(--accent-border); box-shadow: 0 1px 2px var(--accent-ring); }
-.agent-markdown > :first-child { margin-top: 0; }.agent-markdown > :last-child { margin-bottom: 0; }.agent-markdown p { margin: 0 0 10px; padding: 0; border: 0; background: transparent; font-size: var(--agent-font-size); }.agent-markdown h1, .agent-markdown h2, .agent-markdown h3 { margin: 14px 0 7px; font-size: 1.08em; line-height: 1.35; }.agent-markdown ul, .agent-markdown ol { margin: 7px 0 10px; padding-left: 20px; }.agent-markdown li + li { margin-top: 3px; }.agent-markdown blockquote { margin: 8px 0; padding-left: 9px; border-left: 3px solid var(--accent); color: var(--muted); }.agent-markdown code { padding: 1px 4px; border-radius: 4px; background: color-mix(in srgb,var(--accent) 11%,transparent); font: .92em "JetBrains Mono Variable", monospace; }.agent-markdown pre { overflow: auto; margin: 9px 0; padding: 9px; border-radius: 7px; background: var(--editor-bg); }.agent-markdown pre code { padding: 0; background: transparent; }.agent-markdown a { color: var(--accent); }.agent-streaming-text { white-space: pre-wrap; }.agent-streaming-text b { display: inline-block; width: 2px; height: 1.1em; margin-left: 2px; vertical-align: -.16em; background: var(--accent); animation: agent-cursor .75s steps(1) infinite; }@keyframes agent-cursor { 50% { opacity: 0; } }
+.agent-markdown > :first-child { margin-top: 0; }.agent-markdown > :last-child { margin-bottom: 0; }.agent-markdown p { margin: 0 0 10px; padding: 0; border: 0; background: transparent; font-size: var(--agent-font-size); }.agent-markdown h1, .agent-markdown h2, .agent-markdown h3 { margin: 14px 0 7px; font-size: 1.08em; line-height: 1.35; }.agent-markdown ul, .agent-markdown ol { margin: 7px 0 10px; padding-left: 20px; }.agent-markdown li + li { margin-top: 3px; }.agent-markdown blockquote { margin: 8px 0; padding-left: 9px; border-left: 3px solid var(--accent); color: var(--muted); }.agent-markdown code { padding: 1px 4px; border-radius: 4px; background: color-mix(in srgb,var(--accent) 11%,transparent); font: .92em "JetBrains Mono Variable", monospace; }.agent-markdown pre { overflow: auto; margin: 9px 0; padding: 9px; border-radius: 7px; background: var(--editor-bg); }.agent-markdown pre code { padding: 0; background: transparent; }.agent-markdown a { color: var(--accent); }.agent-streaming-text { white-space: pre-wrap; }.agent-streaming-text b { display: inline-block; width: 2px; height: 1.1em; margin-left: 2px; vertical-align: -.16em; background: var(--accent); animation: agent-cursor .75s steps(1) infinite; }.agent-streaming-markdown > p:has(+ b)::after { content: ''; }
+.agent-streaming-markdown > p + b { display: none; }
+@keyframes agent-cursor { 50% { opacity: 0; } }
 :root[data-theme='dark'] .agent-message.user .agent-markdown { border-color: var(--accent-border); color: var(--text); background: linear-gradient(135deg, var(--accent-soft), color-mix(in srgb,var(--accent) 18%,var(--panel))); }
 :root[data-theme='dark'] .agent-message.user .agent-markdown p { padding: 0; border: 0; color: inherit; background: transparent; }
 .agent-message.user .agent-markdown p, .agent-message.user .agent-markdown ul, .agent-message.user .agent-markdown ol { padding: 0; border: 0; border-radius: 0; background: transparent; color: inherit; }
@@ -544,7 +546,7 @@ svg { flex: 0 0 auto; }
 .agent-code-block > header .agent-icon-button, .agent-mermaid figcaption .agent-icon-button { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 24px; padding: 0; line-height: 0; }.agent-code-block > header .agent-icon-button svg, .agent-mermaid figcaption .agent-icon-button svg { display: block; width: 14px; height: 14px; }
 .agent-code-block pre { max-width: 100%; margin: 0; padding: 11px; overflow: auto; border: 0; border-radius: 0; background: transparent; }
 .agent-code-block pre code { font-size: .88em; line-height: 1.65; }
-.agent-streaming-markdown > b { display: inline-block; width: 2px; height: 1.1em; margin-left: 2px; vertical-align: -.16em; background: var(--accent); animation: agent-cursor .75s steps(1) infinite; }
+.agent-streaming-markdown > p:has(+ b)::after, .agent-streaming-markdown > b { display: inline-block; width: 2px; height: 1.1em; margin-left: 2px; vertical-align: -.16em; background: var(--accent); animation: agent-cursor .75s steps(1) infinite; }
 .agent-mermaid { max-width: 100%; margin: 10px 0; overflow: hidden; border: 1px solid var(--border); border-radius: 8px; background: var(--editor-bg); }
 .agent-mermaid figcaption { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 7px 8px 7px 10px; border-bottom: 1px solid var(--border); color: var(--muted); background: color-mix(in srgb, var(--text) 3%, var(--panel)); font-size: .78em; font-weight: 650; }.agent-mermaid figcaption > span:last-child { display: inline-flex; gap: 5px; }.agent-mermaid figcaption button { padding: 3px 6px; border: 1px solid var(--border); border-radius: 5px; color: var(--text); background: var(--panel); font: inherit; cursor: pointer; }.agent-mermaid figcaption button:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }.agent-mermaid figcaption button:disabled { opacity: .45; cursor: default; }
 .agent-mermaid > div:not(.agent-mermaid-modal) { width: 100%; min-width: 0; padding: 12px; }.agent-mermaid > div:not(.agent-mermaid-modal) svg { display: block; width: 100% !important; height: auto; max-width: 100% !important; }.agent-mermaid > small { display: block; padding: 12px; color: var(--muted); }.agent-mermaid pre { margin: 0; padding: 10px; }
@@ -2028,3 +2030,28 @@ svg[data-spinning] { transform-box: view-box; transform-origin: center; }
   .agent-reasoning .agent-thinking-label, .agent-processing-status .agent-thinking-label { animation: none; background: none; color: var(--muted) !important; -webkit-text-fill-color: currentColor; }
 }
 
+
+.agent-processing-status .agent-run-dot {
+  width: .55em;
+  height: .55em;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  background: var(--accent);
+}
+.agent-processing-status small { font-variant-numeric: tabular-nums; }
+.agent-working .agent-live-operations { border-inline-start: 1px solid var(--border); padding-inline-start: .7em; }
+.agent-follow {
+  align-self: center;
+  margin-block: 0 .5em;
+  padding: .35em .8em;
+  border: 1px solid var(--accent-border);
+  border-radius: 1em;
+  background: var(--accent-soft);
+  color: var(--text);
+  cursor: pointer;
+}
+.agent-confirm-dialog li code { overflow-wrap: anywhere; }
+.agent-confirm-dialog ul { max-height: min(40vh, 18em); overflow-y: auto; }
+@media (prefers-reduced-motion: reduce) {
+  .agent-streaming-markdown > p:has(+ b)::after, .agent-streaming-markdown > b { animation: none; }
+}

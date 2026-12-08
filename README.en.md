@@ -48,18 +48,18 @@ The application runs entirely in the browser. No application server or database 
 - **Edit** reads the live file state before proposing per-file diffs. A proposal changes only the local draft after it is accepted.
 - The context bar keeps the active note, Git branch, cached note count, and local change count visible throughout the task.
 - Scope can be limited to the current file or expanded to cached repository notes; uncached Markdown can be loaded when needed.
-- Tool activity, reasoning status, applied changes, and Git commit requests appear in the conversation instead of being hidden background actions.
+- The conversation shows streamed text, available thinking, tool activity, and applied changes. Git commits require separate confirmation.
 - Editing an earlier question creates a switchable conversation branch. Question versions, answer versions, and the previous tail remain available.
 - Conversation history includes Chat / Edit labels, pending-review counts, search, rename, delete, per-conversation Markdown export, and complete JSON import/export.
-- Provider-specific profiles retain keys, endpoints, models, and fetched model lists when switching services.
+- Provider profiles keep their keys, endpoints, and selected models when switching services.
 
 The default maximum output is 16,000 tokens, the temperature is 0.3, and changes require confirmation. The token setting limits one model response rather than the model's full context window; 4,000–8,000 is usually sufficient for ordinary questions, while complex multi-file work can keep the default.
 
-Built-in provider presets cover OpenAI, Anthropic, Google Gemini, Azure OpenAI, DeepSeek, Groq, Mistral AI, Moonshot / Kimi, Zhipu AI, Tencent Hunyuan, NVIDIA NIM, SiliconFlow, Ollama, and custom OpenAI-compatible endpoints.
+Choose a provider from Pi’s catalog, including OpenAI, Anthropic, Gemini, DeepSeek, and MiMo, or enter a custom endpoint.
 
-Web search follows each provider's native protocol: **Responses API** is recommended for OpenAI, Azure and regular DeepSeek; **Anthropic Messages** for Anthropic and DeepSeek's `/anthropic` endpoint; **Gemini Native `generateContent`** for Gemini; and **OpenAI Chat Completions** for the current MiMo, Groq and Kimi integrations. MiMo requires its Web Search plugin to be enabled first. The app currently recognizes DeepSeek V4 Pro / Flash, Gemini 2.0 / 2.5 / 3, and Groq GPT-OSS 20B / 120B for automatic search; other built-in providers and custom endpoints do not enable native search automatically. See the [Agent guide](https://jeoitim.github.io/markmap-pp/doc/agent/) for protocol selection, model detection, source display and limitations.
+Pi AI supplies the provider catalog, model protocols, thinking levels, and streaming. Compatible endpoints and model IDs can also be entered manually. Agent searches workspace notes and preserves web citations from earlier conversations. See the [Agent guide](https://jeoitim.github.io/markmap-pp/doc/en/agent/).
 
-Agent settings and conversations remain in the current browser. Configuration JSON backups **include API keys** to support one-step migration, so treat them as sensitive files. Model requests go directly from the browser to the selected provider. See the [Agent guide](https://jeoitim.github.io/markmap-pp/doc/agent/) for the complete workflow and security notes.
+Web Agent settings remain in the current browser. Desktop saves its configuration in the OS secure store. Configuration JSON backups **include API keys** to support one-step migration, so treat them as sensitive files. Model requests go directly from the browser to the selected provider. See the [Agent guide](https://jeoitim.github.io/markmap-pp/doc/agent/) for the complete workflow and security notes.
 
 ## Mind-map controls
 
