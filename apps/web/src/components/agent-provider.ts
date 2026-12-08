@@ -14,6 +14,8 @@ import { loadLocalSetting, saveLocalSetting } from './github-sync'
 export type AgentProviderId = string
 export type AgentApiProtocol = 'anthropic' | 'openai-chat' | 'openai-responses' | 'gemini' | 'mistral' | 'pi-messages'
 export type AgentThinking = ModelThinkingLevel | 'default'
+export type AgentThinkingLevels = Partial<Record<ModelThinkingLevel, string>>
+export const agentThinkingLevels: readonly ModelThinkingLevel[] = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']
 
 export interface AgentProviderProfile {
   apiKey: string
@@ -29,6 +31,7 @@ export interface AgentProviderConfig extends AgentProviderProfile {
   temperature: number
   permissionMode: 'confirm' | 'auto'
   thinking: Record<string, AgentThinking>
+  thinkingOverrides?: Record<string, AgentThinkingLevels>
   showThinking: boolean
 }
 
@@ -142,10 +145,18 @@ export function thinkingKey(config: AgentProviderConfig) {
 
 export function agentThinking(config: AgentProviderConfig) {
   const model = resolveAgentModel(config)
-  const levels = model.reasoning ? getSupportedThinkingLevels(model) : []
-  const saved = config.thinking[thinkingKey(config)]
+  const key = thinkingKey(config)
+  const detected = model.reasoning ? getSupportedThinkingLevels(model) : []
+  const override = config.thinkingOverrides?.[key]
+  const levels = override ? agentThinkingLevels.filter((level) => Object.hasOwn(override, level)) : detected
+  const saved = config.thinking[key]
   const selected: AgentThinking = saved && saved !== 'default' && levels.includes(saved) ? saved : 'default'
   return { levels, selected }
+}
+
+export function defaultAgentThinkingValue(config: AgentProviderConfig, level: ModelThinkingLevel) {
+  const model = resolveAgentModel(config)
+  return model.thinkingLevelMap?.[level] ?? (level === 'off' && (model.api.startsWith('openai') || model.api === 'azure-openai-responses') ? 'none' : level)
 }
 
 function isLocalService(url: URL) {
@@ -164,7 +175,14 @@ export function createAgentRuntime(config: AgentProviderConfig) {
   const selected = resolveAgentModel(config)
   if (!selected.id) throw new Error('请先选择或填写模型名称。')
   if (!selected.baseUrl.trim()) throw new Error('请先填写 Base URL。')
-  const model = { ...selected, baseUrl: cleanEndpoint(selected.baseUrl) }
+  const thinking = agentThinking(config).selected
+  const override = config.thinkingOverrides?.[thinkingKey(config)]
+  const model: Model<Api> = { ...selected, baseUrl: cleanEndpoint(selected.baseUrl) }
+  if (thinking !== 'default' && override && Object.hasOwn(override, thinking)) {
+    model.reasoning = true
+    model.thinkingLevelMap = { ...model.thinkingLevelMap, [thinking]: override[thinking]?.trim() || defaultAgentThinkingValue(config, thinking) }
+    if (model.api === 'openai-completions') model.compat = { ...model.compat, supportsReasoningEffort: true }
+  }
   const apiKey = config.apiKey.trim()
   if (!apiKey && !isLocalService(new URL(model.baseUrl))) throw new Error('请先在 AI 配置中填写 API 密钥。')
 
@@ -181,7 +199,7 @@ export function createAgentRuntime(config: AgentProviderConfig) {
       auth: { apiKey: { name: 'API key', resolve: async () => ({ auth: {} }) } },
     }))
   }
-  return { models, model, apiKey: apiKey || 'local', thinking: agentThinking(config).selected }
+  return { models, model, apiKey: apiKey || 'local', thinking }
 }
 
 function normalizeProfile(source: Record<string, unknown>, fallback: AgentProviderProfile): AgentProviderProfile {
@@ -231,13 +249,26 @@ export function normalizeAgentConfig(value: unknown, fallback = defaultAgentProv
     thinking: { ...fallback.thinking },
     showThinking: typeof value.showThinking === 'boolean' ? value.showThinking : fallback.showThinking,
   }
-  const levels = ['default', 'off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']
+  const levels: string[] = ['default', ...agentThinkingLevels]
   if (record(value.thinking)) {
     for (const [key, level] of Object.entries(value.thinking)) {
       if (key.startsWith('[') && typeof level === 'string' && levels.includes(level)) config.thinking[key] = level as AgentThinking
     }
   } else if (value.reasoningEnabled === true && typeof value.reasoningEffort === 'string' && levels.includes(value.reasoningEffort)) {
     config.thinking[thinkingKey(config)] = value.reasoningEffort as AgentThinking
+  }
+  if (record(value.thinkingOverrides)) {
+    const overrides = { ...fallback.thinkingOverrides }
+    for (const [key, entries] of Object.entries(value.thinkingOverrides)) {
+      if (!key.startsWith('[') || !record(entries)) continue
+      const enabled: AgentThinkingLevels = {}
+      for (const level of agentThinkingLevels) {
+        const mapping = entries[level]
+        if (typeof mapping === 'string') enabled[level] = mapping.trim().slice(0, 80)
+      }
+      overrides[key] = enabled
+    }
+    config.thinkingOverrides = overrides
   }
   return config
 }

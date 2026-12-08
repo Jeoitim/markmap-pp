@@ -727,7 +727,43 @@ type RepositoryHistoryState = {
   loading: boolean
   error: string
 }
-type LocalRepositoryHistoryState = Omit<RepositoryHistoryState, 'commits'> & { commits: DesktopLocalGitCommit[] }
+type GraphBranch = { name: string; sha: string; remote?: boolean; current?: boolean }
+
+function RepositoryGraphBranches<T extends GraphBranch>({ branches, current, busy, onSelect }: {
+  branches: T[]; current: string; busy: boolean; onSelect: (branch: T) => void
+}) {
+  const { t } = useI18n()
+  const [query, setQuery] = useState('')
+  const visible = branches.filter((branch) => branch.name.toLowerCase().includes(query.trim().toLowerCase()))
+  const hasRemote = branches.some((branch) => branch.remote)
+  const groups = hasRemote ? [
+    { label: '本地分支', items: visible.filter((branch) => !branch.remote) },
+    { label: '远程跟踪分支', items: visible.filter((branch) => branch.remote) },
+  ] : [{ label: '分支', items: visible }]
+  return <div className="repository-graph-picker">
+    {branches.length > 0 && <input autoFocus type="search" aria-label={t('筛选分支')} placeholder={t('筛选分支')} value={query} onChange={(event) => setQuery(event.target.value)} />}
+    <div className="repository-graph-branches" aria-busy={busy}>
+      {groups.filter((group) => group.items.length > 0).map((group) => <section key={group.label}>
+        {hasRemote && <h4>{t(group.label)}</h4>}
+        {group.items.map((branch) => {
+          const active = branch.current ?? (!branch.remote && branch.name === current)
+          return <button type="button" className={active ? 'active' : ''} aria-current={active || undefined} key={branch.name} disabled={busy} onClick={() => onSelect(branch)}>
+            <Icon name="branch" /><span title={branch.name}>{branch.name}</span>
+            {active ? <em>{t('当前分支')}</em> : <small>{branch.sha.slice(0, 7)}</small>}
+          </button>
+        })}
+      </section>)}
+      {!visible.length && <p className="repository-graph-empty">{t(busy ? '正在读取分支…' : query ? '未找到匹配的分支' : '没有可用分支')}</p>}
+    </div>
+  </div>
+}
+
+function movedLocalPath(path: string, source: string, destination: string, kind: 'file' | 'folder') {
+  if (path === source) return destination
+  return kind === 'folder' && path.startsWith(`${source}/`) ? `${destination}${path.slice(source.length)}` : path
+}
+
+type LocalRepositoryHistoryState = Omit<RepositoryHistoryState, 'commits'> & { repositoryId: string; commits: DesktopLocalGitCommit[] }
 type RepositoryGraphState = {
   branches: GitHubBranch[]
   commits: GitHubRepositoryCommit[]
@@ -1679,7 +1715,7 @@ export default function MarkmapHooks() {
   const [localGitLoaded, setLocalGitLoaded] = useState(false)
   const [localAgentContext, setLocalAgentContext] = useState<{ repositoryId: string | null; files: AgentSourceFile[] }>({ repositoryId: null, files: [] })
   const [localGitBusy, setLocalGitBusy] = useState(false)
-  const [localGitActivity, setLocalGitActivity] = useState<'open-folder' | 'refresh' | 'sync' | 'commit' | 'push' | 'move' | 'remove' | 'discard' | 'graph' | 'switch' | null>(null)
+  const [localGitActivity, setLocalGitActivity] = useState<'open-folder' | 'refresh' | 'sync' | 'commit' | 'push' | 'move' | 'remove' | 'discard' | 'switch' | null>(null)
   const [localGitError, setLocalGitError] = useState('')
   const [localGitNotice, setLocalGitNotice] = useState('')
   const [githubBusyAction, setGithubBusyAction] = useState<GitHubBusyAction | null>(null)
@@ -1695,7 +1731,7 @@ export default function MarkmapHooks() {
   const [repositoryMenu, setRepositoryMenu] = useState<{ x: number; y: number; target: RepositoryTarget } | null>(null)
   const [localRepositoryMenu, setLocalRepositoryMenu] = useState<{ x: number; y: number; target: RepositoryTarget } | null>(null)
   const [repositoryCreation, setRepositoryCreation] = useState<RepositoryCreation | null>(null)
-  const [localRepositoryGraph, setLocalRepositoryGraph] = useState<(DesktopLocalGitGraph & { loading: boolean; error: string }) | null>(null)
+  const [localRepositoryGraph, setLocalRepositoryGraph] = useState<(DesktopLocalGitGraph & { repositoryId: string; loading: boolean; error: string }) | null>(null)
   const [localRepositoryGraphBranchesOpen, setLocalRepositoryGraphBranchesOpen] = useState(false)
   const [localRepositoryHistory, setLocalRepositoryHistory] = useState<LocalRepositoryHistoryState | null>(null)
   const [repositoryHistory, setRepositoryHistory] = useState<RepositoryHistoryState | null>(null)
@@ -1789,6 +1825,10 @@ export default function MarkmapHooks() {
   const panelReturnFocusRef = useRef<HTMLElement | null>(null)
   const resizeWidthRef = useRef(editorWidth)
   const markdownRef = useRef(markdown)
+  const localPathMoveRef = useRef<{ repositoryId: string; source: string; destination: string; kind: 'file' | 'folder' } | null>(null)
+  const localMoveRevisionRef = useRef(0)
+  const requestLocalInspectionRef = useRef<((id: string) => void) | null>(null)
+  const localGraphRequestRef = useRef(0)
   const localAutosaveRevisionRef = useRef(new Map<string, number>())
   const localAutosaveQueueRef = useRef(new Map<string, Promise<void>>())
   const localAutosaveTimersRef = useRef(new Map<string, number>())
@@ -1848,9 +1888,11 @@ export default function MarkmapHooks() {
     if (!desktop || repositorySource !== 'local' || !repositoryId) return
     let disposed = false
     const checkRemote = async () => {
+      if (localPathMoveRef.current?.repositoryId === repositoryId) return
+      const revision = localMoveRevisionRef.current
       try {
         const repository = await desktop.localGit.refresh(repositoryId)
-        if (!disposed) setLocalGitState((current) => ({ ...current, repositories: current.repositories.map((item) => item.id === repository.id ? repository : item) }))
+        if (!disposed && revision === localMoveRevisionRef.current && localPathMoveRef.current?.repositoryId !== repositoryId) setLocalGitState((current) => ({ ...current, repositories: current.repositories.map((item) => item.id === repository.id ? repository : item) }))
       } catch {
         // 后台检查不打断编辑；手动刷新仍会显示完整错误。
       }
@@ -1868,11 +1910,13 @@ export default function MarkmapHooks() {
     let inspecting = false
     let pending = false
     const inspect = async () => {
+      if (localPathMoveRef.current?.repositoryId === repositoryId) return
       if (inspecting) { pending = true; return }
       inspecting = true
+      const revision = localMoveRevisionRef.current
       try {
         const repository = await desktop.localGit.inspect(repositoryId)
-        if (!disposed) setLocalGitState((current) => ({ ...current, repositories: current.repositories.map((item) => item.id === repository.id ? repository : item) }))
+        if (!disposed && revision === localMoveRevisionRef.current) setLocalGitState((current) => ({ ...current, repositories: current.repositories.map((item) => item.id === repository.id ? repository : item) }))
       } catch {
         // 文件监听是后台状态同步；手动刷新仍负责向用户展示错误。
       } finally {
@@ -1880,10 +1924,13 @@ export default function MarkmapHooks() {
         if (pending && !disposed) { pending = false; void inspect() }
       }
     }
-    const unsubscribe = desktop.localGit.onChanged((changedId) => { if (changedId === repositoryId) void inspect() })
+    const requestInspection = (id: string) => { if (id === repositoryId) void inspect() }
+    requestLocalInspectionRef.current = requestInspection
+    const unsubscribe = desktop.localGit.onChanged(requestInspection)
     void desktop.localGit.watch(repositoryId).catch(() => {})
     return () => {
       disposed = true
+      if (requestLocalInspectionRef.current === requestInspection) requestLocalInspectionRef.current = null
       unsubscribe()
       void desktop.localGit.watch(null).catch(() => {})
     }
@@ -2851,7 +2898,7 @@ export default function MarkmapHooks() {
   }, [])
 
   const rewriteOpenLocalPaths = useCallback((repositoryId: string, sourcePath: string, destinationPath: string, kind: 'file' | 'folder') => {
-    const rewrite = (path: string) => kind === 'file' ? destinationPath : path === sourcePath ? destinationPath : path.startsWith(`${sourcePath}/`) ? `${destinationPath}${path.slice(sourcePath.length)}` : path
+    const rewrite = (path: string) => movedLocalPath(path, sourcePath, destinationPath, kind)
     const nextTabs = documentTabsRef.current.map((tab) => {
       if (tab.localRepositoryId !== repositoryId || !tab.localPath || (kind === 'file' ? tab.localPath !== sourcePath : tab.localPath !== sourcePath && !tab.localPath.startsWith(`${sourcePath}/`))) return tab
       const localPath = rewrite(tab.localPath)
@@ -2874,8 +2921,7 @@ export default function MarkmapHooks() {
     const clipboard = localRepositoryClipboard
     if (!desktop || !repositoryId || !repository || !clipboard || clipboard.target.type === 'root') return
     if (clipboard.mode === 'cut') {
-      await moveLocalRepositoryTarget(clipboard.target, destinationFolder)
-      setLocalRepositoryClipboard(null)
+      if (await moveLocalRepositoryTarget(clipboard.target, destinationFolder)) setLocalRepositoryClipboard(null)
       return
     }
     const occupied = new Set(buildLocalRepositoryRows(repository.files, repository.folders || [], new Set()).map((row) => row.path))
@@ -2905,21 +2951,59 @@ export default function MarkmapHooks() {
     finally { setLocalGitBusy(false); setLocalGitActivity(null) }
   }
 
-  const moveLocalRepositoryTarget = async (target: RepositoryTarget, destinationFolder: string) => {
+  const moveLocalTargetToPath = async (target: RepositoryTarget, destinationPath: string, renaming = false) => {
     const desktop = desktopApi()
     const repositoryId = localGitState.activeId
-    if (!desktop || !repositoryId || target.type === 'root') return
-    const destinationPath = joinPath(destinationFolder, target.name)
-    if (destinationPath === target.path) return
+    if (!desktop || !repositoryId || target.type === 'root' || destinationPath === target.path || localPathMoveRef.current) return false
+    const kind = target.type
+    const move = { repositoryId, source: target.path, destination: destinationPath, kind }
+    const rewrite = (path: string) => movedLocalPath(path, move.source, move.destination, kind)
+    localPathMoveRef.current = move
+    localMoveRevisionRef.current += 1
     setLocalGitBusy(true); setLocalGitActivity('move'); setLocalGitError(''); setLocalGitNotice('')
     try {
-      const repository = await desktop.localGit.move(repositoryId, target.path, destinationPath, target.type)
-      replaceLocalRepository(repository)
-      rewriteOpenLocalPaths(repositoryId, target.path, destinationPath, target.type)
-      setLocalGitNotice(`已移动 ${target.name}`)
-    } catch (error) { setLocalGitError(error instanceof Error ? error.message : '移动本地文件失败') }
-    finally { setLocalGitBusy(false); setLocalGitActivity(null); setDraggedLocalRepositoryTarget(null); setLocalRepositoryDropFolder(null) }
+      const pendingWrites = []
+      for (const [key, operation] of localAutosaveQueueRef.current) {
+        if (!key.startsWith(`${repositoryId}:`)) continue
+        const path = key.slice(repositoryId.length + 1)
+        if (rewrite(path) !== path) pendingWrites.push(operation)
+      }
+      await Promise.allSettled(pendingWrites)
+      await desktop.localGit.move(repositoryId, move.source, move.destination, kind)
+      setLocalGitState((current) => ({ ...current, repositories: current.repositories.map((repository) => {
+        if (repository.id !== repositoryId) return repository
+        const files = new Map(repository.files.map((file) => [file.path, file]))
+        for (const file of repository.files) {
+          const path = rewrite(file.path)
+          if (path === file.path || file.gitStatus === 'D') continue
+          files.delete(file.path)
+          files.set(path, { ...file, path, gitStatus: repository.isGitRepository ? file.gitStatus === '?' || file.gitStatus === 'A' ? file.gitStatus : 'R' : null })
+        }
+        const folders = Array.from(new Set(repository.folders.map(rewrite)))
+        return { ...repository, files: [...files.values()], folders }
+      }) }))
+      rewriteOpenLocalPaths(repositoryId, move.source, move.destination, kind)
+      setLocalCollapsedFolders((current) => {
+        const next = new Set([...current].map(rewrite))
+        let parent = parentPath(move.destination)
+        while (parent) { next.delete(parent); parent = parentPath(parent) }
+        return next
+      })
+      setLocalGitNotice(renaming ? `已重命名为 ${baseName(destinationPath)}` : `已移动 ${target.name}`)
+      return true
+    } catch (error) {
+      setLocalGitError(error instanceof Error ? error.message : renaming ? '重命名失败' : '移动本地文件失败')
+      return false
+    } finally {
+      localPathMoveRef.current = null
+      setLocalGitBusy(false); setLocalGitActivity(null)
+      setDraggedLocalRepositoryTarget(null); setLocalRepositoryDropFolder(null)
+      requestLocalInspectionRef.current?.(repositoryId)
+    }
   }
+
+  const moveLocalRepositoryTarget = (target: RepositoryTarget, destinationFolder: string) =>
+    moveLocalTargetToPath(target, joinPath(destinationFolder, target.name))
 
   const dropLocalRepositoryTarget = async (destinationFolder: string) => {
     const target = draggedLocalRepositoryTarget
@@ -2945,20 +3029,7 @@ export default function MarkmapHooks() {
     setRenamingLocalRepositoryTarget(null)
     if (!target || target.type === 'root' || !name || name === target.name || name.includes('/') || name.includes('\\')) return
     if (target.type === 'file' && !/\.(md|markdown|mmd|mermaid)$/i.test(name)) { setLocalGitError('文档文件名需要以 .md、.markdown、.mmd 或 .mermaid 结尾'); return }
-    if (name !== target.name) {
-      const desktop = desktopApi()
-      const repositoryId = localGitState.activeId
-      if (!desktop || !repositoryId) return
-      setLocalGitBusy(true); setLocalGitActivity('move'); setLocalGitError('')
-      try {
-        const destinationPath = joinPath(parentPath(target.path), name)
-        const repository = await desktop.localGit.move(repositoryId, target.path, destinationPath, target.type)
-        replaceLocalRepository(repository)
-        rewriteOpenLocalPaths(repositoryId, target.path, destinationPath, target.type)
-        setLocalGitNotice(`已重命名为 ${name}`)
-      } catch (error) { setLocalGitError(error instanceof Error ? error.message : '重命名失败') }
-      finally { setLocalGitBusy(false); setLocalGitActivity(null) }
-    }
+    await moveLocalTargetToPath(target, joinPath(parentPath(target.path), name), true)
   }
 
   const removeLocalRepositoryTarget = async (target: RepositoryTarget) => {
@@ -2988,11 +3059,11 @@ export default function MarkmapHooks() {
     const desktop = desktopApi()
     if (!desktop) return
     const refreshed = new Map<string, string>()
-    for (const tab of documentTabsRef.current) {
-      if (tab.localRepositoryId !== repositoryId || !tab.localPath || !availablePaths.has(tab.localPath)) continue
-      const file = await desktop.localGit.read(repositoryId, tab.localPath)
-      refreshed.set(tab.localPath, file.content)
-    }
+    const openPaths = new Set(documentTabsRef.current.flatMap((tab) => tab.localRepositoryId === repositoryId && tab.localPath && availablePaths.has(tab.localPath) ? [tab.localPath] : []))
+    await Promise.all([...openPaths].map(async (path) => {
+      const file = await desktop.localGit.read(repositoryId, path)
+      refreshed.set(path, file.content)
+    }))
     const nextTabs = documentTabsRef.current
       .filter((tab) => tab.localRepositoryId !== repositoryId || !tab.localPath || availablePaths.has(tab.localPath))
       .map((tab) => tab.localRepositoryId === repositoryId && tab.localPath && refreshed.has(tab.localPath) ? { ...tab, content: refreshed.get(tab.localPath)!, savedContent: refreshed.get(tab.localPath)! } : tab)
@@ -3041,15 +3112,23 @@ export default function MarkmapHooks() {
     finally { setLocalGitBusy(false); setLocalGitActivity(null) }
   }
 
+  const closeLocalRepositoryGraph = () => {
+    localGraphRequestRef.current += 1
+    setLocalRepositoryGraph(null)
+  }
+
   const openLocalRepositoryGraph = async () => {
     const desktop = desktopApi()
     const repositoryId = localGitState.activeId
     if (!desktop || !repositoryId) return
-    setLocalRepositoryGraph({ branches: [], commits: [], loading: true, error: '' }); setLocalRepositoryGraphBranchesOpen(false)
-    setLocalGitActivity('graph')
-    try { setLocalRepositoryGraph({ ...(await desktop.localGit.graph(repositoryId)), loading: false, error: '' }) }
-    catch (error) { setLocalRepositoryGraph({ branches: [], commits: [], loading: false, error: error instanceof Error ? error.message : '读取本地提交历史失败' }) }
-    finally { setLocalGitActivity(null) }
+    const request = ++localGraphRequestRef.current
+    setLocalRepositoryGraph({ repositoryId, branches: [], commits: [], loading: true, error: '' }); setLocalRepositoryGraphBranchesOpen(false)
+    try {
+      const graph = await desktop.localGit.graph(repositoryId)
+      if (localGraphRequestRef.current === request) setLocalRepositoryGraph({ ...graph, repositoryId, loading: false, error: '' })
+    } catch (error) {
+      if (localGraphRequestRef.current === request) setLocalRepositoryGraph({ repositoryId, branches: [], commits: [], loading: false, error: error instanceof Error ? error.message : '读取本地提交历史失败' })
+    }
   }
 
   const openLocalRepositoryHistory = async (target: RepositoryTarget, x: number, y: number) => {
@@ -3057,7 +3136,7 @@ export default function MarkmapHooks() {
     const repositoryId = localGitState.activeId
     if (!desktop || !repositoryId || target.type !== 'file') return
     const state: LocalRepositoryHistoryState = {
-      target,
+      repositoryId, target,
       x: Math.max(8, Math.min(x, window.innerWidth - 428)),
       y: Math.max(8, Math.min(y, window.innerHeight - 568)),
       commits: [],
@@ -3068,9 +3147,9 @@ export default function MarkmapHooks() {
     setLocalRepositoryHistory(state)
     try {
       const commits = await desktop.localGit.fileHistory(repositoryId, target.path)
-      setLocalRepositoryHistory((current) => current?.target.path === target.path ? { ...current, commits, loading: false } : current)
+      setLocalRepositoryHistory((current) => current === state ? { ...current, commits, loading: false } : current)
     } catch (error) {
-      setLocalRepositoryHistory((current) => current?.target.path === target.path ? { ...current, loading: false, error: error instanceof Error ? error.message : '读取本地文件历史失败' } : current)
+      setLocalRepositoryHistory((current) => current === state ? { ...current, loading: false, error: error instanceof Error ? error.message : '读取本地文件历史失败' } : current)
     }
   }
 
@@ -3078,7 +3157,7 @@ export default function MarkmapHooks() {
     const desktop = desktopApi()
     const repositoryId = localGitState.activeId
     const history = localRepositoryHistory
-    if (!desktop || !repositoryId || !history || history.target.type !== 'file') return
+    if (!desktop || !repositoryId || !history || history.repositoryId !== repositoryId || history.target.type !== 'file') return
     setLocalRepositoryHistory((current) => current ? { ...current, loading: true, error: '' } : current)
     try {
       const file = await desktop.localGit.readVersion(repositoryId, history.target.path, commit.sha)
@@ -3089,17 +3168,21 @@ export default function MarkmapHooks() {
     }
   }
 
-  const switchLocalRepositoryBranch = async (branch: string) => {
+  const switchLocalRepositoryBranch = async (branch: string, remote: boolean) => {
     const desktop = desktopApi()
     const repositoryId = localGitState.activeId
     if (!desktop || !repositoryId) return
     setLocalGitBusy(true); setLocalGitActivity('switch'); setLocalGitError(''); setLocalGitNotice('')
     try {
-      const repository = await desktop.localGit.switchBranch(repositoryId, branch)
+      const graphRequest = localGraphRequestRef.current
+      const repository = await desktop.localGit.switchBranch(repositoryId, branch, remote)
       replaceLocalRepository(repository)
-      await reloadLocalRepositoryTabs(repositoryId, new Set(repository.files.filter((file) => file.gitStatus !== 'D').map((file) => file.path)))
       setLocalGitNotice(`已切换到 ${repository.branch}`)
-      setLocalRepositoryGraph({ ...(await desktop.localGit.graph(repositoryId)), loading: false, error: '' })
+      if (localGraphRequestRef.current === graphRequest) {
+        setLocalRepositoryGraphBranchesOpen(false)
+        void openLocalRepositoryGraph()
+      }
+      await reloadLocalRepositoryTabs(repositoryId, new Set(repository.files.filter((file) => file.gitStatus !== 'D').map((file) => file.path)))
     } catch (error) { setLocalGitError(error instanceof Error ? error.message : '切换本地分支失败') }
     finally { setLocalGitBusy(false); setLocalGitActivity(null) }
   }
@@ -3215,9 +3298,13 @@ export default function MarkmapHooks() {
     finally { setLocalGitBusy(false) }
   }, [activeLocalFile, markActiveDocumentSaved])
 
+  const localPathMoving = localGitActivity === 'move'
   useEffect(() => {
     const desktop = desktopApi()
     if (!desktop || !activeLocalFile) return
+    const { repositoryId: workspaceId, path: filePath } = activeLocalFile
+    const move = localPathMoveRef.current
+    if (move?.repositoryId === workspaceId && movedLocalPath(filePath, move.source, move.destination, move.kind) !== filePath) return
     const tab = documentTabsRef.current.find((item) => item.id === activeTabId)
     if (!tab || tab.savedContent === markdown) return
     const repositoryId = activeLocalFile.repositoryId
@@ -3241,6 +3328,9 @@ export default function MarkmapHooks() {
       if (localAutosaveRevisionRef.current.get(key) !== revision) return
       const previous = localAutosaveQueueRef.current.get(key) || Promise.resolve()
       const operation = previous.catch(() => {}).then(async () => {
+        const move = localPathMoveRef.current
+        if (move?.repositoryId === repositoryId && movedLocalPath(path, move.source, move.destination, move.kind) !== path) return
+        if (localAutosaveRevisionRef.current.get(key) !== revision) return
         const result = await desktop.localGit.write(repositoryId, path, content)
         if (localAutosaveRevisionRef.current.get(key) !== revision) return
         setLocalGitState((current) => ({ ...current, repositories: current.repositories.map((item) => item.id === result.repository.id ? result.repository : item) }))
@@ -3252,6 +3342,9 @@ export default function MarkmapHooks() {
         if (localAutosaveRevisionRef.current.get(key) === revision) setLocalGitError(error instanceof Error ? error.message : '自动保存本地 Markdown 失败')
       })
       localAutosaveQueueRef.current.set(key, operation)
+      void operation.finally(() => {
+        if (localAutosaveQueueRef.current.get(key) === operation) localAutosaveQueueRef.current.delete(key)
+      })
     }, settings.autoSaveDelay)
     localAutosaveTimersRef.current.set(key, timer)
     return () => {
@@ -3260,7 +3353,7 @@ export default function MarkmapHooks() {
         localAutosaveTimersRef.current.delete(key)
       }
     }
-  }, [activeLocalFile, activeTabId, markdown, markDocumentSaved, settings.autoSave, settings.autoSaveDelay])
+  }, [activeLocalFile, activeTabId, localPathMoving, markdown, markDocumentSaved, settings.autoSave, settings.autoSaveDelay])
 
   const saveStandaloneDocument = useCallback(async () => {
     const tab = documentTabsRef.current.find((item) => item.id === activeTabId)
@@ -5788,13 +5881,13 @@ ${documentRenderConfig.style}
                     return <div className={`tree-file ${activeLocalFile?.repositoryId === activeLocalRepository.id && activeLocalFile.path === row.path ? 'active' : ''} ${status === 'D' ? 'deleted' : ''} ${isDropZone ? 'drop-zone' : ''}`} role="treeitem" data-repository-type="file" data-repository-path={row.path} draggable={!isRenaming && !localGitBusy && status !== 'D'} key={`local-file:${row.path}`} style={{ paddingLeft: 12 + row.depth * 16 }} onDragStart={(event) => { event.stopPropagation(); event.dataTransfer.effectAllowed = 'move'; event.dataTransfer.setData('text/plain', row.path); event.dataTransfer.setData('application/x-markmap-local-path', row.path); setDraggedLocalRepositoryTarget(row); setLocalRepositoryDropFolder(null) }} onDragEnd={() => { setDraggedLocalRepositoryTarget(null); setLocalRepositoryDropFolder(null) }} onDragOver={(event) => { event.preventDefault(); event.stopPropagation(); event.dataTransfer.dropEffect = 'move'; const target = draggedLocalRepositoryTarget; setLocalRepositoryDropFolder(target ? normalizeRepositoryDropFolder(target, destination) : null) }} onDrop={(event) => { event.preventDefault(); event.stopPropagation(); void dropLocalRepositoryTarget(destination) }} onContextMenu={(event) => openLocalRepositoryMenu(event, row)}><span className="tree-indent-guides" aria-hidden="true" style={{ width: row.depth * 16 }} />{isRenaming ? <div className="tree-open tree-inline-edit"><Icon name="map" /><input autoFocus value={localRepositoryRenameValue} onFocus={(event) => event.currentTarget.select()} onChange={(event) => setLocalRepositoryRenameValue(event.target.value)} onBlur={() => void finishLocalRepositoryRename()} onContextMenu={(event) => event.stopPropagation()} onKeyDown={(event) => { if (event.key === 'Enter') event.currentTarget.blur(); if (event.key === 'Escape') setRenamingLocalRepositoryTarget(null) }} /></div> : <button className="tree-open" disabled={status === 'D'} onClick={() => void openLocalRepositoryFile(activeLocalRepository.id, row.path)}><Icon name={documentModeForName(row.name) === 'mermaid' ? 'mermaid-svg' : 'map'} /><span>{row.name}</span></button>}{activeLocalRepository.isGitRepository ? status ? <b title={status === '?' ? '未跟踪' : status === 'M' ? '已修改' : status === 'A' ? '已添加' : status === 'D' ? '已删除' : status === 'R' ? '已重命名' : '存在冲突'}>{status === '?' ? 'U' : status}</b> : <i className="cached" title="Git 工作区干净" /> : null}</div>
                   }) : <div className="github-empty">{t('此文件夹为空')}<button className="button" onClick={() => beginRepositoryCreation('markdown', repositoryRoot, activeLocalRepository)}><Icon name="plus" />{t('新建 Markdown 文件')}</button></div>}
                 </div>
-                <footer className="repository-status"><span className={activeLocalRepository.isGitRepository && (activeLocalRepository.changedCount || activeLocalRepository.aheadCount || activeLocalRepository.behindCount) ? 'dirty' : 'clean'} /><span className="repository-status-label">{!activeLocalRepository.isGitRepository ? '普通本地文件夹 · 文档自动保存' : activeLocalRepository.behindCount ? `远端有 ${activeLocalRepository.behindCount} 个新提交 · 请先同步` : activeLocalRepository.markdownChangedCount ? `${activeLocalRepository.markdownChangedCount} 个 Markdown 变更 · 已自动保存` : activeLocalRepository.changedCount ? `${activeLocalRepository.changedCount} 个非 Markdown 变更 · 不会由应用提交` : activeLocalRepository.aheadCount ? `${activeLocalRepository.aheadCount} 个本地提交待推送` : 'Git 工作区干净 · 文档自动保存'}</span>{activeLocalRepository.isGitRepository && <button className="repository-branch-button" title={`查看分支与提交历史${activeLocalRepository.aheadCount || activeLocalRepository.behindCount ? ` · 本地 ↑${activeLocalRepository.aheadCount} ↓${activeLocalRepository.behindCount}` : ''}`} aria-label="查看本地仓库分支与提交历史" aria-expanded={Boolean(localRepositoryGraph)} onClick={() => { if (localRepositoryGraph) setLocalRepositoryGraph(null); else void openLocalRepositoryGraph() }}><Icon name="branch" /><span>{activeLocalRepository.branch}{activeLocalRepository.aheadCount || activeLocalRepository.behindCount ? ` ↑${activeLocalRepository.aheadCount} ↓${activeLocalRepository.behindCount}` : ''}</span></button>}</footer>
-                {localRepositoryGraph && <div className="repository-graph-popover local-repository-graph" onMouseDown={(event) => event.stopPropagation()}>
-                  <header><div><strong>本地提交历史</strong><small>{activeLocalRepository.name} · {activeLocalRepository.branch}{activeLocalRepository.upstream ? ` ↔ ${activeLocalRepository.upstream}` : ''}</small></div><button className="header-icon" aria-label="关闭本地提交历史" onClick={() => setLocalRepositoryGraph(null)}><Icon name="x" /></button></header>
+                <footer className="repository-status"><span className={activeLocalRepository.isGitRepository && (activeLocalRepository.changedCount || activeLocalRepository.aheadCount || activeLocalRepository.behindCount) ? 'dirty' : 'clean'} /><span className="repository-status-label">{!activeLocalRepository.isGitRepository ? '普通本地文件夹 · 文档自动保存' : activeLocalRepository.behindCount ? `远端有 ${activeLocalRepository.behindCount} 个新提交 · 请先同步` : activeLocalRepository.markdownChangedCount ? `${activeLocalRepository.markdownChangedCount} 个 Markdown 变更 · 已自动保存` : activeLocalRepository.changedCount ? `${activeLocalRepository.changedCount} 个非 Markdown 变更 · 不会由应用提交` : activeLocalRepository.aheadCount ? `${activeLocalRepository.aheadCount} 个本地提交待推送` : 'Git 工作区干净 · 文档自动保存'}</span>{activeLocalRepository.isGitRepository && <button className="repository-branch-button" title={`查看分支与提交历史${activeLocalRepository.aheadCount || activeLocalRepository.behindCount ? ` · 本地 ↑${activeLocalRepository.aheadCount} ↓${activeLocalRepository.behindCount}` : ''}`} aria-label="查看本地仓库分支与提交历史" aria-expanded={localRepositoryGraph?.repositoryId === activeLocalRepository.id} onClick={() => { if (localRepositoryGraph?.repositoryId === activeLocalRepository.id) closeLocalRepositoryGraph(); else void openLocalRepositoryGraph() }}><Icon name="branch" /><span>{activeLocalRepository.branch}{activeLocalRepository.aheadCount || activeLocalRepository.behindCount ? ` ↑${activeLocalRepository.aheadCount} ↓${activeLocalRepository.behindCount}` : ''}</span></button>}</footer>
+                {localRepositoryGraph?.repositoryId === activeLocalRepository.id && <div className={`repository-graph-popover local-repository-graph ${localRepositoryGraphBranchesOpen ? 'is-picking-branch' : ''}`} onMouseDown={(event) => event.stopPropagation()}>
+                  <header><div><strong>本地提交历史</strong><small>{activeLocalRepository.name} · {activeLocalRepository.branch}{activeLocalRepository.upstream ? ` ↔ ${activeLocalRepository.upstream}` : ''}</small></div><button className="header-icon" aria-label="关闭本地提交历史" onClick={closeLocalRepositoryGraph}><Icon name="x" /></button></header>
                   {localRepositoryGraph.error && <div className="repository-graph-error"><Icon name="warning" /><span>{localRepositoryGraph.error}</span></div>}
-                  <button className="repository-graph-branch-toggle" aria-expanded={localRepositoryGraphBranchesOpen} onClick={() => setLocalRepositoryGraphBranchesOpen((value) => !value)}><Icon name="branch" /><span>分支</span><strong>{activeLocalRepository.branch}</strong><Icon name={localRepositoryGraphBranchesOpen ? 'chevron-down' : 'chevron-right'} /></button>
-                  {localRepositoryGraphBranchesOpen && <div className="repository-graph-branches">{localRepositoryGraph.branches.length ? localRepositoryGraph.branches.map((branch) => <button className={branch.current ? 'active' : ''} key={`${branch.remote ? 'remote' : 'local'}:${branch.name}`} disabled={localGitBusy || localRepositoryGraph.loading} onClick={() => void switchLocalRepositoryBranch(branch.name)}><Icon name="branch" /><span>{branch.name}<em>{branch.remote ? '远程' : '本地'}</em></span><small>{branch.sha.slice(0, 7)}</small></button>) : <span>没有可用分支</span>}</div>}
-                  {localRepositoryGraph.loading && !localRepositoryGraph.commits.length ? <div className="repository-graph-state"><Icon name="spinner" /><span>正在读取本地提交历史…</span></div> : localRepositoryGraph.commits.length ? <div className="repository-graph-list">{localRepositoryGraph.commits.map((commit) => <article className="repository-graph-commit local-graph-commit" key={commit.sha}><span className="repository-graph-rail"><i /></span><span className="repository-graph-commit-info"><strong title={commit.message}>{commit.message.split('\n')[0]}</strong>{commit.refs.length > 0 && <span className="local-commit-refs">{commit.refs.map((ref) => <b className={ref.includes('/') ? 'remote' : ''} key={ref}>{ref}</b>)}</span>}<small><code title={commit.sha}>{commit.sha.slice(0, 7)}</code><em> · {commit.author} · {formatCommitDate(commit.date)}</em></small></span></article>)}</div> : <div className="repository-graph-state"><Icon name="clock" /><span>没有找到提交记录</span></div>}
+                  <button className="repository-graph-branch-toggle" aria-expanded={localRepositoryGraphBranchesOpen} onClick={() => setLocalRepositoryGraphBranchesOpen((value) => !value)}><Icon name="branch" /><span>{t(localRepositoryGraphBranchesOpen ? '返回提交历史' : '切换分支')}</span><strong title={activeLocalRepository.branch}>{activeLocalRepository.branch}</strong><Icon name={localRepositoryGraphBranchesOpen ? 'chevron-down' : 'chevron-right'} /></button>
+                  {localRepositoryGraphBranchesOpen ? <RepositoryGraphBranches branches={localRepositoryGraph.branches} current={activeLocalRepository.branch} busy={localGitBusy || localRepositoryGraph.loading} onSelect={(branch) => { if (branch.current) setLocalRepositoryGraphBranchesOpen(false); else void switchLocalRepositoryBranch(branch.name, Boolean(branch.remote)) }} />
+                  : localRepositoryGraph.loading && !localRepositoryGraph.commits.length ? <div className="repository-graph-state"><Icon name="spinner" /><span>正在读取本地提交历史…</span></div> : localRepositoryGraph.commits.length ? <div className="repository-graph-list">{localRepositoryGraph.commits.map((commit) => <article className="repository-graph-commit local-graph-commit" key={commit.sha}><span className="repository-graph-rail"><i /></span><span className="repository-graph-commit-info"><strong title={commit.message}>{commit.message.split('\n')[0]}</strong>{commit.refs.length > 0 && <span className="local-commit-refs">{commit.refs.map((ref) => <b className={ref.includes('/') ? 'remote' : ''} key={ref}>{ref}</b>)}</span>}<small><code title={commit.sha}>{commit.sha.slice(0, 7)}</code><em> · {commit.author} · {formatCommitDate(commit.date)}</em></small></span></article>)}</div> : <div className="repository-graph-state"><Icon name="clock" /><span>没有找到提交记录</span></div>}
                 </div>}
                 {localRepositoryMenu && <RepositoryContextMenuPortal x={localRepositoryMenu.x} y={localRepositoryMenu.y}>
                   <strong>{t(localRepositoryMenu.target.name)}</strong>
@@ -5830,12 +5923,12 @@ ${documentRenderConfig.style}
                   }) : <div className="github-empty">{githubBusy ? '正在读取仓库…' : '仓库中没有 Markdown 文件'}</div>}
                 </div>
                 <footer className="repository-status"><span className={changedFiles.length && !repositoryCommitRef ? 'dirty' : 'clean'} /><span className="repository-status-label">{repositoryCommitRef ? `查看 commit ${repositoryCommitRef.slice(0, 7)} · 文件打开后为独立缓存` : changedFiles.length ? `${changedFiles.length} 个文件已暂存但未推送` : '所有缓存文件均已同步'}</span><button className="repository-branch-button" title="查看仓库 Git Graph 与切换分支" aria-label="查看仓库 Git Graph 与切换分支" aria-expanded={Boolean(repositoryGraph)} onClick={() => { if (repositoryGraph) setRepositoryGraph(null); else void openRepositoryGraph() }}><Icon name="branch" /><span>{githubConfig.branch}</span></button></footer>
-                {repositoryGraph && <div className="repository-graph-popover" onMouseDown={(event) => event.stopPropagation()}>
+                {repositoryGraph && <div className={`repository-graph-popover ${repositoryGraphBranchesOpen ? 'is-picking-branch' : ''}`} onMouseDown={(event) => event.stopPropagation()}>
                   <header><div><strong>仓库提交历史</strong><small>{githubConfig.owner}/{githubConfig.repo} · {githubConfig.branch}</small></div><button className="header-icon" aria-label="关闭仓库提交历史" onClick={() => setRepositoryGraph(null)}><Icon name="x" /></button></header>
                   {repositoryGraph.error && <div className="repository-graph-error"><Icon name="warning" /><span>{repositoryGraph.error}</span></div>}
-                  <button className="repository-graph-branch-toggle" aria-expanded={repositoryGraphBranchesOpen} onClick={() => setRepositoryGraphBranchesOpen((value) => !value)}><Icon name="branch" /><span>分支</span><strong>{githubConfig.branch}</strong><Icon name={repositoryGraphBranchesOpen ? 'chevron-down' : 'chevron-right'} /></button>
-                  {repositoryGraphBranchesOpen && <div className="repository-graph-branches">{repositoryGraph.branches.length ? repositoryGraph.branches.map((branch) => <button className={branch.name === githubConfig.branch ? 'active' : ''} key={branch.name} disabled={githubBusy || repositoryGraph.loading} onClick={() => void switchRepositoryBranch(branch)}><Icon name="branch" /><span>{branch.name}</span><small>{branch.sha.slice(0, 7)}</small></button>) : <span>没有可用分支</span>}</div>}
-                  {repositoryGraph.loading && !repositoryGraph.commits.length ? <div className="repository-graph-state"><Icon name="spinner" /><span>正在读取仓库提交历史…</span></div> : repositoryGraph.commits.length ? <div className="repository-graph-list">{repositoryGraph.commits.map((commit) => <button className={`repository-graph-commit ${repositoryCommitRef === commit.sha ? 'active' : ''}`} key={commit.sha} disabled={repositoryGraph.loading || githubBusy} onClick={() => void openRepositoryCommit(commit)}><span className="repository-graph-rail"><i /></span><span className="repository-graph-commit-info"><strong title={commit.message}>{commit.message.split('\n')[0]}</strong><small><code title={commit.sha}>{commit.sha.slice(0, 7)}</code><em> · {githubConfig.branch} · {commit.author} · {formatCommitDate(commit.date)}</em></small></span><Icon name="chevron-right" /></button>)}</div> : <div className="repository-graph-state"><Icon name="clock" /><span>没有找到仓库提交记录</span></div>}
+                  <button className="repository-graph-branch-toggle" aria-expanded={repositoryGraphBranchesOpen} onClick={() => setRepositoryGraphBranchesOpen((value) => !value)}><Icon name="branch" /><span>{t(repositoryGraphBranchesOpen ? '返回提交历史' : '切换分支')}</span><strong title={githubConfig.branch}>{githubConfig.branch}</strong><Icon name={repositoryGraphBranchesOpen ? 'chevron-down' : 'chevron-right'} /></button>
+                  {repositoryGraphBranchesOpen ? <RepositoryGraphBranches branches={repositoryGraph.branches} current={githubConfig.branch} busy={githubBusy || repositoryGraph.loading} onSelect={(branch) => { if (branch.name === githubConfig.branch) setRepositoryGraphBranchesOpen(false); else void switchRepositoryBranch(branch) }} />
+                  : repositoryGraph.loading && !repositoryGraph.commits.length ? <div className="repository-graph-state"><Icon name="spinner" /><span>正在读取仓库提交历史…</span></div> : repositoryGraph.commits.length ? <div className="repository-graph-list">{repositoryGraph.commits.map((commit) => <button className={`repository-graph-commit ${repositoryCommitRef === commit.sha ? 'active' : ''}`} key={commit.sha} disabled={repositoryGraph.loading || githubBusy} onClick={() => void openRepositoryCommit(commit)}><span className="repository-graph-rail"><i /></span><span className="repository-graph-commit-info"><strong title={commit.message}>{commit.message.split('\n')[0]}</strong><small><code title={commit.sha}>{commit.sha.slice(0, 7)}</code><em> · {githubConfig.branch} · {commit.author} · {formatCommitDate(commit.date)}</em></small></span><Icon name="chevron-right" /></button>)}</div> : <div className="repository-graph-state"><Icon name="clock" /><span>没有找到仓库提交记录</span></div>}
                 </div>}
                 {repositoryMenu && <RepositoryContextMenuPortal x={repositoryMenu.x} y={repositoryMenu.y}>
                   <strong>{t(repositoryMenu.target.name)}</strong>

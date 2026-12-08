@@ -389,10 +389,10 @@ export async function askAgent(config: AgentProviderConfig, mode: AgentMode, mes
 }
 
 export async function testAgentConnection(config: AgentProviderConfig) {
-  const { models, model, apiKey } = createAgentRuntime(config)
+  const { models, model, apiKey, thinking } = createAgentRuntime(config)
   const result = await models.completeSimple(model, {
     messages: [{ role: 'user', content: '只回复：连接成功。', timestamp: Date.now() }],
-  }, { apiKey, maxTokens: Math.min(256, model.maxTokens), maxRetries: 0, timeoutMs: 25_000 })
+  }, { apiKey, ...(thinking !== 'default' && thinking !== 'off' ? { reasoning: thinking } : {}), maxTokens: Math.min(256, model.maxTokens), maxRetries: 0, timeoutMs: 25_000 })
   if (result.stopReason === 'error' || result.stopReason === 'aborted') {
     throw new Error((result.errorMessage || '连接失败。').split(apiKey).join('[API key]').slice(0, 500))
   }

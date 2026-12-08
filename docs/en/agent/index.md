@@ -65,6 +65,8 @@ Advanced settings default to **16,000 tokens** and Temperature **0.3**. Maximum 
 
 Provider context windows, output limits, pricing and rate limits still apply. A larger token limit does not automatically improve answer quality.
 
+In advanced settings, turn on **Customize available levels** to choose which levels appear in the conversation. Each level can override its API value for the current endpoint and model. Use a value accepted by that API. An empty value uses the model protocol default.
+
 ## Import and export
 
 | Data | Format | Contains keys | Use |

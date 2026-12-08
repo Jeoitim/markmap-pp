@@ -5,7 +5,7 @@ import remarkGfm from 'remark-gfm'
 import { askAgent, isAgentNotePath, testAgentConnection, type AgentAppliedChange, type AgentMessage, type AgentProposal, type AgentSourceFile } from './agent-client'
 import { buildAgentDiff } from './agent-diff'
 import { activeContent, AGENT_WELCOME_MESSAGE, conversationMarkdown, createConversation, flattenMessages, loadAgentConversations, normalizeStoredWorkspaceKey, saveAgentConversations, truncateAtPath, updateAtPath, type AgentConversation, type AgentWorkspaceRef, type AgentWorkspaceSelectionResult } from './agent-history'
-import { agentThinking, defaultAgentApiProtocol, defaultAgentProviderConfig, loadAgentProviderConfig, newProviderProfile, normalizeAgentConfig, isAgentConfigured, providerDefinition, providerDefinitions, providerModels, saveAgentProviderConfig, thinkingKey, type AgentApiProtocol, type AgentProviderConfig, type AgentProviderId, type AgentProviderProfile, type AgentThinking } from './agent-provider'
+import { agentThinking, agentThinkingLevels, defaultAgentThinkingValue, defaultAgentApiProtocol, defaultAgentProviderConfig, loadAgentProviderConfig, newProviderProfile, normalizeAgentConfig, isAgentConfigured, providerDefinition, providerDefinitions, providerModels, saveAgentProviderConfig, thinkingKey, type AgentApiProtocol, type AgentProviderConfig, type AgentProviderId, type AgentProviderProfile, type AgentThinking, type AgentThinkingLevels } from './agent-provider'
 import { saveBlob } from './desktop-api'
 import { renderMermaidSvg } from './mermaid-renderer'
 import { useI18n } from '../i18n-hook'
@@ -29,6 +29,35 @@ const apiProtocolKeys: Record<AgentApiProtocol, string> = {
   gemini: 'Gemini Native generateContent',
   mistral: 'Mistral Conversations',
   'pi-messages': 'Pi Messages',
+}
+
+const thinkingLabels: Record<AgentThinking, string> = {
+  default: '默认', off: '关闭', minimal: '最低', low: '低', medium: '中', high: '高', xhigh: '极高', max: '最高',
+}
+
+function AgentThinkingSettings({ config, onUpdate }: { config: AgentProviderConfig; onUpdate: (levels: AgentThinkingLevels | undefined) => void }) {
+  const { t } = useI18n()
+  const override = config.thinkingOverrides?.[thinkingKey(config)]
+  const changeLevel = (level: Exclude<AgentThinking, 'default'>, enabled: boolean) => {
+    const updated = { ...override }
+    if (enabled) updated[level] = ''
+    else delete updated[level]
+    onUpdate(updated)
+  }
+  return <fieldset className="agent-thinking-settings">
+    <legend>{t('思考强度')}</legend>
+    <label className="agent-thinking-toggle"><input type="checkbox" checked={Boolean(override)} onChange={(event) => onUpdate(event.target.checked ? Object.fromEntries(agentThinking(config).levels.map((level) => [level, ''])) : undefined)} />{t('自定义可选档位')}</label>
+    {override && <>
+      <p>{t('勾选后可在对话中选择。API 值留空时使用模型协议的档位值。')}</p>
+      <div className="agent-thinking-table">
+        <span aria-hidden="true">{t('思考强度')}</span><span aria-hidden="true">{t('API 值')}</span>
+        {agentThinkingLevels.map((level) => <div key={level} className="agent-thinking-row">
+          <label><input type="checkbox" checked={Object.hasOwn(override, level)} onChange={(event) => changeLevel(level, event.target.checked)} />{t(thinkingLabels[level])}</label>
+          <input aria-label={`${t(thinkingLabels[level])} ${t('API 值')}`} type="text" maxLength={80} placeholder={defaultAgentThinkingValue(config, level)} disabled={!Object.hasOwn(override, level)} value={override[level] ?? ''} onChange={(event) => onUpdate({ ...override, [level]: event.target.value })} />
+        </div>)}
+      </div>
+    </>}
+  </fieldset>
 }
 
 function isAgentApiProtocol(value: unknown): value is AgentApiProtocol {
@@ -557,7 +586,7 @@ export default function AgentPanel({ workspaceKey, workspaceLabel, workspaceKind
   useEffect(() => {
     if (!providerConfigLoadedRef.current) return
     void saveAgentProviderConfig(withActiveProfile(providerConfigRef.current)).catch(() => setError('AI 配置保存失败'))
-  }, [config.thinking, config.showThinking])
+  }, [config.thinking, config.thinkingOverrides, config.showThinking])
 
   useEffect(() => {
     if (!permissionOpen && !reasoningOpen && !scopeOpen) return
@@ -979,7 +1008,6 @@ export default function AgentPanel({ workspaceKey, workspaceLabel, workspaceKind
   const modelLabel = config.model || t('未选择模型')
   const defaultApiProtocol = defaultAgentApiProtocol(config)
   const thinking = agentThinking(config)
-  const thinkingLabels: Record<AgentThinking, string> = { default: 'Pi 默认', off: '关闭', minimal: '最低', low: '低', medium: '中', high: '高', xhigh: '极高', max: '最高' }
   const phaseLabels = { connecting: '等待模型响应', thinking: '接收思考内容', tool: '正在使用笔记工具', answer: '正在回答', applying: '正在应用提案' }
   const agentTextStyle = { '--agent-font-size': `${fontSize}px`, '--agent-font-family': fontFamily, '--agent-font-weight': fontWeight } as CSSProperties
   const changedFileCount = files.filter((file) => file.status !== 'clean').length
@@ -995,8 +1023,14 @@ export default function AgentPanel({ workspaceKey, workspaceLabel, workspaceKind
       <label className="agent-field"><span>{t('模型名称')}</span><input value={config.model} list="agent-pi-models" onChange={(event) => { const model = event.target.value; setConfig((current) => ({ ...current, model })) }} placeholder={t('选择或输入模型 ID')} /><datalist id="agent-pi-models">{providerModels(config.provider).map((model) => <option key={model.id} value={model.id}>{model.name}</option>)}</datalist></label>
       <div className="agent-settings-actions"><button type="button" className="agent-test-button" onClick={() => void testConnection()} disabled={busy !== null}><AgentGlyph name={busy === 'test' ? 'refresh' : 'check'} />{busy === 'test' ? t('测试中…') : connectionStatus === 'connected' ? t('连接成功') : t('测试连接')}</button><button type="button" className="agent-save-button" onClick={() => void saveConfig()} disabled={busy !== null}><AgentGlyph name="download" />{busy === 'save' ? t('保存中…') : t('保存配置')}</button></div>
       {(notice || error) && <div className={`agent-settings-result ${error ? 'error' : 'success'}`} role={error ? 'alert' : 'status'}><AgentGlyph name={error ? 'alert' : 'check'} /><span>{error || notice}</span></div>}
-      <div className="agent-advanced"><button type="button" onClick={() => setAdvancedOpen((value) => !value)} aria-expanded={advancedOpen}><strong>{t('高级设置')}</strong><span className={advancedOpen ? 'open' : ''}><small>{advancedOpen ? t('收起') : t('展开')}</small><AgentGlyph name="chevron" /></span></button>{advancedOpen && <div className="agent-field-grid"><label className="agent-field agent-api-protocol-field"><span>{t('上游 API 格式')}</span><div className="agent-select-control"><select value={config.apiProtocol || ''} onChange={(event) => setConfig((current) => ({ ...current, apiProtocol: isAgentApiProtocol(event.target.value) ? event.target.value : undefined }))}><option value="">{t('默认')}（{t(apiProtocolKeys[defaultApiProtocol])}）</option>{Object.entries(apiProtocolKeys).map(([value, label]) => <option key={value} value={value}>{t(label)}</option>)}</select><AgentGlyph name="chevron" /></div><small>{t('通常使用默认格式；仅在服务商文档明确支持其他格式时调整。')}</small></label><label className="agent-field"><span>{t('最大 Token 数')}</span><input type="number" min="128" max="32000" value={config.maxTokens} onChange={(event) => setConfig((current) => ({ ...current, maxTokens: Number(event.target.value) || 128 }))} /></label><label className="agent-field"><span>{t('Temperature（随机性）')}</span><input type="number" min="0" max="2" step="0.1" value={config.temperature} onChange={(event) => setConfig((current) => ({ ...current, temperature: Number(event.target.value) || 0 }))} /></label></div>}</div>
-      <p className="agent-local-note">{t('模型目录来自 Pi。请求会直接发送到所选 AI 服务商。')}</p>
+      <div className="agent-advanced"><button type="button" onClick={() => setAdvancedOpen((value) => !value)} aria-expanded={advancedOpen}><strong>{t('高级设置')}</strong><span className={advancedOpen ? 'open' : ''}><small>{advancedOpen ? t('收起') : t('展开')}</small><AgentGlyph name="chevron" /></span></button>{advancedOpen && <div className="agent-field-grid"><label className="agent-field agent-api-protocol-field"><span>{t('上游 API 格式')}</span><div className="agent-select-control"><select value={config.apiProtocol || ''} onChange={(event) => setConfig((current) => ({ ...current, apiProtocol: isAgentApiProtocol(event.target.value) ? event.target.value : undefined }))}><option value="">{t('默认')}（{t(apiProtocolKeys[defaultApiProtocol])}）</option>{Object.entries(apiProtocolKeys).map(([value, label]) => <option key={value} value={value}>{t(label)}</option>)}</select><AgentGlyph name="chevron" /></div><small>{t('通常使用默认格式；仅在服务商文档明确支持其他格式时调整。')}</small></label><label className="agent-field"><span>{t('最大 Token 数')}</span><input type="number" min="128" max="32000" value={config.maxTokens} onChange={(event) => setConfig((current) => ({ ...current, maxTokens: Number(event.target.value) || 128 }))} /></label><label className="agent-field"><span>{t('Temperature（随机性）')}</span><input type="number" min="0" max="2" step="0.1" value={config.temperature} onChange={(event) => setConfig((current) => ({ ...current, temperature: Number(event.target.value) || 0 }))} /></label><AgentThinkingSettings config={config} onUpdate={(levels) => setConfig((current) => {
+        const key = thinkingKey(current)
+        const thinkingOverrides = { ...current.thinkingOverrides }
+        if (levels) thinkingOverrides[key] = levels
+        else delete thinkingOverrides[key]
+        return { ...current, thinkingOverrides }
+      })} /></div>}</div>
+      <p className="agent-local-note">{t('请求会直接发送到所选 AI 服务商。')}</p>
       </div>
     </section></>}
     <div className="agent-context-bar" aria-label={t('Agent 当前上下文')}><span><AgentGlyph name={workspaceKind === 'file' ? 'file' : 'folder'} /><strong title={workspaceLabel}>{workspaceLabel}</strong>{activePath && activePath !== workspaceLabel && <em>· {activePath}</em>}</span>{contextStatus.length > 0 && <small>{contextStatus.join(' · ')}</small>}</div>
@@ -1016,7 +1050,7 @@ export default function AgentPanel({ workspaceKey, workspaceLabel, workspaceKind
       </div>
       <div className="agent-composer-tools">
         {mode === 'edit' && repositoryScopeEnabled && <div className="agent-option-wrap"><button type="button" title={t('编辑范围')} className="agent-option-trigger agent-scope-trigger" onClick={() => setScopeOpen((value) => !value)}><AgentGlyph name={scope === 'current' ? 'file' : 'folder'} />{scope === 'current' ? t('当前文件') : locale === 'en-US' ? 'Workspace' : t('工作区笔记')}</button>{scopeOpen && <div className="agent-option-popover scope-popover" ref={clampPopover}><header><strong>{t('编辑范围')}</strong></header><button type="button" className={scope === 'current' ? 'selected' : ''} disabled={!activePath} onClick={() => { setScope('current'); setScopeOpen(false) }}><AgentGlyph name="file" /><span><strong>{t('当前文件')}</strong><small>{activePath || t('请先从工作区中打开一个文件')}</small></span><i>✓</i></button><button type="button" className={scope === 'cached' ? 'selected' : ''} onClick={() => { setScope('cached'); setScopeOpen(false) }}><AgentGlyph name="folder" /><span><strong>{t('工作区笔记')}</strong><small>{t('已读取')} {files.length}/{remoteFileCount} {t('个 Markdown 文件')}</small></span><i>✓</i></button>{files.length < remoteFileCount && <button type="button" className="scope-load-button" onClick={() => void onLoadAllFiles()} disabled={loadingFiles}>{loadingFiles ? t('正在读取全部笔记…') : t('读取全部笔记')}</button>}</div>}</div>}
-        <div className="agent-option-wrap"><button type="button" title={t('思考强度')} className={`agent-option-trigger agent-reasoning-trigger ${thinking.selected !== 'default' ? 'active' : ''}`} onClick={() => setReasoningOpen((value) => !value)}><AgentGlyph name="brain" />{t(thinkingLabels[thinking.selected])}</button>{reasoningOpen && <div className="agent-option-popover reasoning-popover" ref={clampPopover}><header><strong>{t('思考强度')}</strong></header><div className="agent-effort">{(['default', ...thinking.levels] as AgentThinking[]).map((level) => <button type="button" className={thinking.selected === level ? 'active' : ''} key={level} onClick={() => setConfig((current) => ({ ...current, thinking: { ...current.thinking, [thinkingKey(current)]: level } }))}><span>{t(thinkingLabels[level])}</span>{thinking.selected === level && <AgentGlyph name="check" />}</button>)}</div>{!thinking.levels.length && <p>{t('Pi 未提供此模型的可选思考档位。')}</p>}<button type="button" className={`reasoning-toggle ${config.showThinking ? 'on' : ''}`} aria-pressed={config.showThinking} onClick={() => setConfig((current) => ({ ...current, showThinking: !current.showThinking }))}>{t('显示模型返回的思考内容')}</button></div>}</div>
+        <div className="agent-option-wrap"><button type="button" title={t('思考强度')} className={`agent-option-trigger agent-reasoning-trigger ${thinking.selected !== 'default' ? 'active' : ''}`} onClick={() => setReasoningOpen((value) => !value)}><AgentGlyph name="brain" />{t(thinkingLabels[thinking.selected])}</button>{reasoningOpen && <div className="agent-option-popover reasoning-popover" ref={clampPopover}><header><strong>{t('思考强度')}</strong></header><div className="agent-effort">{(['default', ...thinking.levels] as AgentThinking[]).map((level) => <button type="button" className={thinking.selected === level ? 'active' : ''} key={level} onClick={() => setConfig((current) => ({ ...current, thinking: { ...current.thinking, [thinkingKey(current)]: level } }))}><span>{t(thinkingLabels[level])}</span>{thinking.selected === level && <AgentGlyph name="check" />}</button>)}</div>{!thinking.levels.length && <p>{t('可在高级设置中启用自定义档位。')}</p>}<button type="button" className={`reasoning-toggle ${config.showThinking ? 'on' : ''}`} aria-pressed={config.showThinking} onClick={() => setConfig((current) => ({ ...current, showThinking: !current.showThinking }))}>{t('显示模型返回的思考内容')}</button></div>}</div>
         {mode === 'edit' && <div className="agent-option-wrap"><button type="button" title={t('操作许可')} className={`agent-option-trigger agent-permission-trigger ${config.permissionMode === 'auto' ? 'auto' : ''}`} onClick={() => setPermissionOpen((value) => !value)}><AgentGlyph name={config.permissionMode === 'auto' ? 'alert' : 'shield'} />{config.permissionMode === 'auto' ? t('自动执行') : locale === 'en-US' ? 'Confirm first' : t('每次确认')}</button>{permissionOpen && <div className="agent-option-popover permission-popover" ref={clampPopover}><header><strong>{t('操作许可')}</strong></header><button type="button" className={config.permissionMode === 'confirm' ? 'selected' : ''} onClick={() => { setConfig((current) => ({ ...current, permissionMode: 'confirm' })); setPermissionOpen(false) }}><AgentGlyph name="shield" /><span><strong>{t('请求批准')}</strong><small>{canCommit ? t('修改、新建或提交 Git 前逐项确认。') : t('修改当前文件前逐项确认。')}</small></span><i>✓</i></button><button type="button" className={config.permissionMode === 'auto' ? 'selected auto' : ''} onClick={() => { setConfig((current) => ({ ...current, permissionMode: 'auto' })); setPermissionOpen(false) }}><AgentGlyph name="alert" /><span><strong>{t('自动执行')}</strong><small>{canCommit ? t('自动应用文件修改，Git 提交仍需确认。') : t('收到方案后直接应用到当前标签页。')}</small></span><i>✓</i></button></div>}</div>}
         <button type="button" className="agent-send-button" title={busy === 'send' ? '停止回答' : '发送'} onClick={() => { if (busy === 'send') abortRef.current?.abort(); else void send() }} disabled={busy === 'send' ? false : busy !== null || !input.trim()}><AgentGlyph name={busy === 'send' ? 'stop' : 'send'} /></button>
       </div>

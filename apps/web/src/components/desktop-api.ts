@@ -102,12 +102,12 @@ export interface MarkmapDesktopApi {
     onChanged(listener: (id: string) => void): () => void
     refresh(id: string): Promise<DesktopLocalGitRepository>
     sync(id: string): Promise<DesktopLocalGitRepository>
-    move(id: string, sourcePath: string, destinationPath: string, kind: 'file' | 'folder'): Promise<DesktopLocalGitRepository>
+    move(id: string, sourcePath: string, destinationPath: string, kind: 'file' | 'folder'): Promise<void>
     remove(id: string, relativePath: string, kind: 'file' | 'folder'): Promise<DesktopLocalGitRepository>
     discard(id: string): Promise<DesktopLocalGitRepository>
     discardFile(id: string, relativePath: string): Promise<DesktopLocalGitRepository>
     graph(id: string): Promise<DesktopLocalGitGraph>
-    switchBranch(id: string, branch: string): Promise<DesktopLocalGitRepository>
+    switchBranch(id: string, branch: string, remote?: boolean): Promise<DesktopLocalGitRepository>
     commit(id: string, message: string, scope?: { branch: string; files: { path: string; content: string }[] }): Promise<DesktopLocalGitRepository>
     push(id: string): Promise<DesktopLocalGitRepository>
   }

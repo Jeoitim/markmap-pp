@@ -631,10 +631,10 @@ function registerIpc() {
     if (typeof id !== 'string') throw new Error('仓库标识无效');
     return readLocalGitGraph(id);
   });
-  ipcMain.handle(desktopChannels.localGitSwitchBranch, async (event, id: unknown, branch: unknown) => {
+  ipcMain.handle(desktopChannels.localGitSwitchBranch, async (event, id: unknown, branch: unknown, remote?: boolean) => {
     assertTrusted(event);
     if (typeof id !== 'string' || typeof branch !== 'string') throw new Error('分支参数无效');
-    return switchLocalGitBranch(id, branch);
+    return switchLocalGitBranch(id, branch, typeof remote === 'boolean' ? remote : undefined);
   });
   ipcMain.handle(desktopChannels.localGitPush, async (event, id: unknown) => {
     assertTrusted(event);

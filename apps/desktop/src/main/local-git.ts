@@ -136,19 +136,17 @@ function gitStatusCode(value: string): DesktopLocalGitFile['gitStatus'] {
   return 'M';
 }
 
-async function listMarkdownGitStatus(root: string) {
+async function readWorkspaceStatus(root: string) {
   const output = await runGit(root, [
-    '-c',
-    'core.quotepath=false',
-    'status',
-    '--porcelain=v1',
-    '-z',
-    '--untracked-files=all',
+    '--no-optional-locks', '-c', 'core.quotepath=false',
+    'status', '--porcelain=v1', '-z', '--untracked-files=all',
   ]);
   const statuses = new Map<string, DesktopLocalGitFile['gitStatus']>();
   const records = output.split('\0').filter(Boolean);
+  let changedCount = 0;
   for (let index = 0; index < records.length; index += 1) {
     const record = records[index]!;
+    changedCount += 1;
     const code = record.slice(0, 2);
     const relative = record.slice(3).replaceAll('\\', '/');
     if (documentExtension.test(relative)) statuses.set(relative, gitStatusCode(code));
@@ -156,7 +154,11 @@ async function listMarkdownGitStatus(root: string) {
     // NUL-delimited field. The first field is the current path shown in the tree.
     if (/R|C/.test(code)) index += 1;
   }
-  return statuses;
+  return { changedCount, statuses };
+}
+
+async function listMarkdownGitStatus(root: string) {
+  return (await readWorkspaceStatus(root)).statuses;
 }
 
 async function listChangedMarkdownPaths(root: string) {
@@ -224,47 +226,48 @@ async function discardMarkdownPaths(
   }
 }
 
-async function listWorkspaceEntries(root: string, gitStatuses = new Map<string, DesktopLocalGitFile['gitStatus']>()) {
+async function listWorkspaceEntries(root: string) {
   const files: DesktopLocalGitFile[] = [];
   const folders: string[] = [];
-  const seen = new Set<string>();
+  const candidates: { absolute: string; relative: string }[] = [];
   const visit = async (directory: string, relativeDirectory: string) => {
-    if (files.length >= maxRepositoryFiles) return;
-    const entries = await fs.readdir(directory, { withFileTypes: true });
+    if (candidates.length >= maxRepositoryFiles) return;
+    const entries = await fs.readdir(directory, { withFileTypes: true }).catch((error: NodeJS.ErrnoException) => {
+      if (error.code === 'ENOENT') return [];
+      throw error;
+    });
     for (const entry of entries) {
-      if (
-        files.length >= maxRepositoryFiles ||
-        entry.isSymbolicLink() ||
-        entry.name.toLowerCase() === '.git'
-      )
-        continue;
-      const relative = relativeDirectory
-        ? `${relativeDirectory}/${entry.name}`
-        : entry.name;
+      if (candidates.length >= maxRepositoryFiles) break;
+      if (entry.isSymbolicLink() || entry.name.toLowerCase() === '.git') continue;
+      const relative = relativeDirectory ? `${relativeDirectory}/${entry.name}` : entry.name;
       const absolute = path.join(directory, entry.name);
       if (entry.isDirectory()) {
         if (folders.length < maxRepositoryFiles) folders.push(relative);
         await visit(absolute, relative);
-      }
-      else if (entry.isFile() && documentExtension.test(entry.name)) {
-        const stat = await fs.stat(absolute);
-        const normalized = relative.replaceAll('\\', '/');
-        seen.add(normalized);
-        files.push({
-          path: normalized,
-          size: stat.size,
-          updatedAt: stat.mtimeMs,
-          gitStatus: gitStatuses.get(normalized) || null,
-        });
+      } else if (entry.isFile() && documentExtension.test(entry.name)) {
+        candidates.push({ absolute, relative });
       }
     }
   };
   await visit(root, '');
-  for (const [relative, gitStatus] of gitStatuses) {
-    if (!seen.has(relative)) files.push({ path: relative, size: 0, updatedAt: 0, gitStatus });
+  for (let index = 0; index < candidates.length; index += 32) {
+    const batch = await Promise.all(candidates.slice(index, index + 32).map(async ({ absolute, relative }) => {
+      const stat = await fs.stat(absolute).catch((error: NodeJS.ErrnoException) => {
+        if (error.code === 'ENOENT') return null;
+        throw error;
+      });
+      if (!stat?.isFile()) return null;
+      return { path: relative, size: stat.size, updatedAt: stat.mtimeMs, gitStatus: null };
+    }));
+    for (const file of batch) if (file) files.push(file);
   }
   files.sort((left, right) => left.path.localeCompare(right.path));
   return { files, folders };
+}
+
+function preferredRemote(output: string) {
+  const names = output.split(/\r?\n/).filter(Boolean);
+  return names.includes('origin') ? 'origin' : names[0] ?? null;
 }
 
 async function inspectRepository(
@@ -293,45 +296,29 @@ async function inspectRepository(
       lastOpenedAt: Date.now(),
     };
   }
-  const branch = (await runGit(gitRoot, ['branch', '--show-current'])) || 'HEAD';
-  const head = await runGit(gitRoot, ['rev-parse', '--short', 'HEAD']).catch(
-    () => '',
-  );
-  const status = await runGit(gitRoot, [
-    'status',
-    '--short',
-    '--untracked-files=all',
+  const [branchName, head, status, remoteOutput, upstream, entries] = await Promise.all([
+    runGit(gitRoot, ['branch', '--show-current']),
+    runGit(gitRoot, ['rev-parse', '--short', 'HEAD']).catch(() => ''),
+    readWorkspaceStatus(gitRoot),
+    runGit(gitRoot, ['remote']),
+    runGit(gitRoot, ['rev-parse', '--abbrev-ref', '--symbolic-full-name', '@{upstream}']).catch(() => ''),
+    listWorkspaceEntries(gitRoot),
   ]);
-  const markdownGitStatuses = await listMarkdownGitStatus(gitRoot);
-  const remoteNames = (await runGit(gitRoot, ['remote']))
-    .split(/\r?\n/)
-    .filter(Boolean);
-  const remoteName = remoteNames.includes('origin')
-    ? 'origin'
-    : remoteNames[0] ?? null;
-  const remoteUrl = remoteName
-    ? await runGit(gitRoot, ['remote', 'get-url', remoteName]).catch(() => '')
-    : '';
-  const upstream = await runGit(gitRoot, [
-    'rev-parse',
-    '--abbrev-ref',
-    '--symbolic-full-name',
-    '@{upstream}',
-  ]).catch(() => '');
-  const remoteBranch = remoteName && branch !== 'HEAD'
-    ? `${remoteName}/${branch}`
-    : '';
-  const comparisonRef = upstream || (remoteBranch
-    ? await runGit(gitRoot, ['rev-parse', '--verify', remoteBranch]).then(() => remoteBranch).catch(() => '')
-    : '');
-  const divergence = comparisonRef
-    ? await runGit(gitRoot, [
-        'rev-list',
-        '--left-right',
-        '--count',
-        `HEAD...${comparisonRef}`,
-      ]).catch(() => '')
-    : '';
+  const branch = branchName || 'HEAD';
+  const remoteName = preferredRemote(remoteOutput);
+  const remoteBranch = remoteName && branch !== 'HEAD' ? `${remoteName}/${branch}` : '';
+  const comparisonRef = upstream || remoteBranch;
+  const [remoteUrl, divergence] = await Promise.all([
+    remoteName ? runGit(gitRoot, ['remote', 'get-url', remoteName]).catch(() => '') : '',
+    comparisonRef ? runGit(gitRoot, ['rev-list', '--left-right', '--count', `HEAD...${comparisonRef}`]).catch(() => '') : '',
+  ]);
+  for (const file of entries.files) {
+    file.gitStatus = status.statuses.get(file.path) || null;
+    status.statuses.delete(file.path);
+  }
+  const markdownChangedCount = entries.files.filter((file) => file.gitStatus).length + status.statuses.size;
+  for (const [relative, gitStatus] of status.statuses) entries.files.push({ path: relative, size: 0, updatedAt: 0, gitStatus });
+  if (status.statuses.size) entries.files.sort((left, right) => left.path.localeCompare(right.path));
   const [aheadText = '0', behindText = '0'] = divergence.split(/\s+/);
   return {
     id: repositoryId(gitRoot),
@@ -340,14 +327,14 @@ async function inspectRepository(
     isGitRepository: true,
     branch,
     head,
-    changedCount: status ? status.split(/\r?\n/).filter(Boolean).length : 0,
-    markdownChangedCount: markdownGitStatuses.size,
+    changedCount: status.changedCount,
+    markdownChangedCount,
     remoteName,
     remoteLabel: remoteUrl ? safeRemoteLabel(remoteUrl) : null,
     upstream: upstream || null,
     aheadCount: Number.parseInt(aheadText, 10) || 0,
     behindCount: Number.parseInt(behindText, 10) || 0,
-    ...await listWorkspaceEntries(gitRoot, markdownGitStatuses),
+    ...entries,
     lastOpenedAt: Date.now(),
   };
 }
@@ -360,9 +347,12 @@ export async function watchLocalGitRepository(
   id: string,
   onChange: (repositoryId: string) => void,
 ) {
-  const { repository } = await resolveStoredRepository(id);
+  const { root } = await resolveStoredWorkspace(id);
   let timer: NodeJS.Timeout | null = null;
-  const watcher = watchFileSystem(repository.root, { recursive: true }, () => {
+  const watcher = watchFileSystem(root, { recursive: true }, (_event, filename) => {
+    const relative = filename?.replaceAll('\\', '/');
+    if (relative?.startsWith('.git/') && !/^\.git\/(?:HEAD$|index$|packed-refs$|refs\/)/.test(relative)) return;
+    if (relative?.endsWith('.lock')) return;
     if (timer) clearTimeout(timer);
     timer = setTimeout(() => onChange(id), 180);
   });
@@ -372,11 +362,23 @@ export async function watchLocalGitRepository(
   };
 }
 
-async function resolveStoredRepository(id: string) {
+async function resolveStoredWorkspace(id: string) {
   const state = await readRepositoryState();
   const stored = state.repositories.find((item) => item.id === id);
   if (!stored) throw new Error('本地 Git 仓库记录不存在');
-  return { state, stored, repository: await inspectRepository(stored.root) };
+  return { state, stored, root: await fs.realpath(stored.root) };
+}
+
+async function resolveStoredRepository(id: string) {
+  const { state, stored, root } = await resolveStoredWorkspace(id);
+  return { state, stored, repository: await inspectRepository(root) };
+}
+
+async function resolveLocalGitRoot(id: string, error: string) {
+  const { root } = await resolveStoredWorkspace(id);
+  const gitRoot = await runGit(root, ['rev-parse', '--show-toplevel']).then((value) => fs.realpath(value)).catch(() => null);
+  if (gitRoot !== root) throw new Error(error);
+  return root;
 }
 
 async function resolveRepositoryFile(
@@ -401,26 +403,19 @@ async function resolveRepositoryFile(
   return { repository, relative, target };
 }
 
-async function resolveWorkspaceTarget(
-  id: string,
-  relativePath: string,
-  kind: 'file' | 'folder',
-  allowMissing = false,
-) {
-  const { repository } = await resolveStoredRepository(id);
-  const relative = safeRelativeWorkspacePath(relativePath, kind);
-  const target = path.resolve(repository.root, ...relative.split('/'));
-  const prefix = `${repository.root}${path.sep}`;
+async function resolveWorkspacePath(root: string, relative: string, allowMissing: boolean) {
+  const target = path.resolve(root, ...relative.split('/'));
+  const prefix = root.endsWith(path.sep) ? root : `${root}${path.sep}`;
   if (!target.startsWith(prefix)) throw new Error('目标路径超出本地工作区范围');
-  if (allowMissing) {
-    const parent = await fs.realpath(path.dirname(target));
-    if (parent !== repository.root && !parent.startsWith(prefix))
-      throw new Error('目标路径超出本地工作区范围');
-  } else {
-    const realTarget = await fs.realpath(target);
-    if (!realTarget.startsWith(prefix)) throw new Error('目标路径超出本地工作区范围');
-  }
-  return { repository, relative, target };
+  const real = await fs.realpath(allowMissing ? path.dirname(target) : target);
+  if (!(allowMissing && real === root) && !real.startsWith(prefix))
+    throw new Error('目标路径超出本地工作区范围');
+  return { relative, target };
+}
+
+async function resolveWorkspaceTarget(id: string, relativePath: string, kind: 'file' | 'folder', allowMissing = false) {
+  const { root } = await resolveStoredWorkspace(id);
+  return { root, ...await resolveWorkspacePath(root, safeRelativeWorkspacePath(relativePath, kind), allowMissing) };
 }
 
 async function assertManagedDirectory(directory: string) {
@@ -500,7 +495,8 @@ export async function forgetLocalGitRepository(id: string) {
 }
 
 export async function readLocalGitMarkdown(id: string, relativePath: string) {
-  const { relative, target } = await resolveRepositoryFile(id, relativePath);
+  const { root } = await resolveStoredWorkspace(id);
+  const { relative, target } = await resolveWorkspacePath(root, safeRelativeMarkdownPath(relativePath), false);
   const stat = await fs.stat(target);
   if (!stat.isFile()) throw new Error('目标不是文件');
   if (stat.size > maxMarkdownBytes)
@@ -509,12 +505,10 @@ export async function readLocalGitMarkdown(id: string, relativePath: string) {
 }
 
 export async function readLocalGitHistory(id: string, relativePaths: string[]) {
-  const { repository } = await resolveStoredRepository(id);
-  if (!repository.isGitRepository)
-    throw new Error('当前文件夹不是 Git 仓库，无法查看历史提交记录');
+  const root = await resolveLocalGitRoot(id, '当前文件夹不是 Git 仓库，无法查看历史提交记录');
   const paths = relativePaths.slice(0, 20).map(safeRelativeMarkdownPath);
-  return runGit(repository.root, [
-    'log',
+  return runGit(root, [
+    '--literal-pathspecs', 'log',
     '--max-count=12',
     '--date=short',
     '--pretty=format:%h | %an | %ad | %s',
@@ -523,18 +517,20 @@ export async function readLocalGitHistory(id: string, relativePaths: string[]) {
 }
 
 export async function readLocalGitFileHistory(id: string, relativePath: string) {
-  const { repository } = await resolveStoredRepository(id);
-  if (!repository.isGitRepository)
-    throw new Error('当前文件夹不是 Git 仓库，无法查看文件历史');
+  const root = await resolveLocalGitRoot(id, '当前文件夹不是 Git 仓库，无法查看文件历史');
   const relative = safeRelativeMarkdownPath(relativePath);
-  const output = await runGit(repository.root, [
-    'log',
+  const output = await runGit(root, [
+    '--literal-pathspecs', 'log',
     '--max-count=50',
     '--date=iso-strict',
     '--pretty=format:%H%x1f%P%x1f%an%x1f%aI%x1f%D%x1f%s',
     '--',
     relative,
   ]).catch(() => '');
+  return parseLocalCommits(output);
+}
+
+function parseLocalCommits(output: string): DesktopLocalGitCommit[] {
   return output.split(/\r?\n/).filter(Boolean).map((line): DesktopLocalGitCommit => {
     const [sha = '', parents = '', author = '', date = '', decorations = '', message = ''] = line.split('\x1f');
     return {
@@ -553,12 +549,10 @@ export async function readLocalGitMarkdownVersion(
   relativePath: string,
   commitSha: string,
 ) {
-  const { repository } = await resolveStoredRepository(id);
-  if (!repository.isGitRepository)
-    throw new Error('当前文件夹不是 Git 仓库，无法读取历史版本');
+  const root = await resolveLocalGitRoot(id, '当前文件夹不是 Git 仓库，无法读取历史版本');
   const relative = safeRelativeMarkdownPath(relativePath);
   if (!/^[0-9a-f]{7,40}$/i.test(commitSha)) throw new Error('提交标识无效');
-  const content = await runGit(repository.root, ['show', `${commitSha}:${relative}`], false, true)
+  const content = await runGit(root, ['show', `${commitSha}:${relative}`], false, true)
     .catch(() => { throw new Error('该提交中找不到此文件，文件可能在更早版本使用了其他名称'); });
   return { path: relative, commitSha, content };
 }
@@ -571,12 +565,12 @@ export async function writeLocalGitMarkdown(
 ) {
   if (Buffer.byteLength(content, 'utf8') > maxMarkdownBytes)
     throw new Error('Markdown 文件不能超过 20 MB');
-  const { repository, relative, target } = await resolveRepositoryFile(
-    id,
-    relativePath,
-    true,
-  );
-  if (guard && repository.isGitRepository && guard.branch !== repository.branch) throw new Error('当前分支已切换，请重新生成提案');
+  const { root } = await resolveStoredWorkspace(id);
+  const { relative, target } = await resolveWorkspacePath(root, safeRelativeMarkdownPath(relativePath), true);
+  if (guard) {
+    const branch = await runGit(root, ['branch', '--show-current']).then((value) => value || 'HEAD').catch(() => undefined);
+    if (guard.branch !== branch) throw new Error('当前分支已切换，请重新生成提案');
+  }
   try {
     const stat = await fs.lstat(target);
     if (stat.isSymbolicLink()) throw new Error('不允许写入符号链接');
@@ -592,7 +586,7 @@ export async function writeLocalGitMarkdown(
       throw new Error('文件在生成提案后已修改，请重新生成 Diff');
     await fs.writeFile(target, content, 'utf8');
   }
-  return { path: relative, repository: await resolveStoredRepository(id).then((value) => value.repository) };
+  return { path: relative, repository: await inspectRepository(root) };
 }
 
 export async function createLocalWorkspaceTarget(
@@ -603,7 +597,7 @@ export async function createLocalWorkspaceTarget(
 ) {
   if (Buffer.byteLength(content, 'utf8') > maxMarkdownBytes)
     throw new Error('Markdown 文件不能超过 20 MB');
-  const { repository, relative, target } = await resolveWorkspaceTarget(id, relativePath, kind, true);
+  const { root, relative, target } = await resolveWorkspaceTarget(id, relativePath, kind, true);
   if (relative.split('/').some((part) => part.toLowerCase() === '.git'))
     throw new Error('该名称不可用');
   const name = path.basename(target);
@@ -617,7 +611,7 @@ export async function createLocalWorkspaceTarget(
       throw new Error('目标位置已存在同名文件或文件夹');
     throw error;
   }
-  return inspectRepository(repository.root);
+  return inspectRepository(root);
 }
 
 export async function moveLocalWorkspaceTarget(
@@ -626,21 +620,26 @@ export async function moveLocalWorkspaceTarget(
   destinationPath: string,
   kind: 'file' | 'folder',
 ) {
-  const source = await resolveWorkspaceTarget(id, sourcePath, kind);
-  const destination = await resolveWorkspaceTarget(id, destinationPath, kind, true);
-  if (source.repository.id !== destination.repository.id)
-    throw new Error('不能跨本地工作区移动文件');
+  const { root } = await resolveStoredWorkspace(id);
+  const source = await resolveWorkspacePath(root, safeRelativeWorkspacePath(sourcePath, kind), false);
+  const destination = await resolveWorkspacePath(root, safeRelativeWorkspacePath(destinationPath, kind), true);
+  const sourceStat = await fs.lstat(source.target);
+  if (sourceStat.isSymbolicLink() || (kind === 'folder' ? !sourceStat.isDirectory() : !sourceStat.isFile()))
+    throw new Error('源文件或文件夹已变化');
   if (kind === 'folder') {
     if (destination.relative.startsWith(`${source.relative}/`))
       throw new Error('不能把文件夹移动到自身内部');
     await assertManagedDirectory(source.target);
   }
-  await fs.access(destination.target).then(
-    () => { throw new Error('目标位置已存在同名文件或文件夹'); },
-    () => undefined,
+  await fs.lstat(destination.target).then(
+    async () => {
+      const caseOnly = process.platform === 'win32' && source.target.toLowerCase() === destination.target.toLowerCase();
+      if (!caseOnly || await fs.realpath(source.target) !== await fs.realpath(destination.target))
+        throw new Error('目标位置已存在同名文件或文件夹');
+    },
+    (error: NodeJS.ErrnoException) => { if (error.code !== 'ENOENT') throw error; },
   );
   await fs.rename(source.target, destination.target);
-  return inspectRepository(source.repository.root);
 }
 
 export async function removeLocalWorkspaceTarget(
@@ -657,7 +656,7 @@ export async function removeLocalWorkspaceTarget(
     await assertManagedDirectory(resolved.target);
   }
   await fs.rm(resolved.target, { recursive: kind === 'folder', force: false });
-  return inspectRepository(resolved.repository.root);
+  return inspectRepository(resolved.root);
 }
 
 export async function discardLocalGitChanges(id: string) {
@@ -677,78 +676,65 @@ export async function discardLocalGitFile(id: string, relativePath: string) {
   return inspectRepository(repository.root);
 }
 
+async function readLocalBranches(root: string): Promise<DesktopLocalGitBranch[]> {
+  const output = await runGit(root, [
+    'for-each-ref',
+    '--format=%(refname)%09%(objectname:short)%09%(upstream:short)%09%(HEAD)%09%(symref)',
+    'refs/heads', 'refs/remotes',
+  ]);
+  return output.split(/\r?\n/).filter(Boolean).flatMap((line) => {
+    const [ref = '', sha = '', upstream = '', marker = '', symbolic = ''] = line.split('\t');
+    if (!ref || symbolic) return [];
+    const remote = ref.startsWith('refs/remotes/');
+    return [{
+      name: ref.slice(remote ? 'refs/remotes/'.length : 'refs/heads/'.length),
+      sha, remote, current: marker.trim() === '*', upstream: upstream || null,
+    }];
+  });
+}
+
 export async function readLocalGitGraph(id: string): Promise<DesktopLocalGitGraph> {
-  let { repository } = await resolveStoredRepository(id);
-  if (!repository.isGitRepository) throw new Error('当前文件夹不是 Git 仓库，无法查看提交图');
-  if (repository.remoteName) repository = await refreshLocalGitRepository(id).catch(() => repository);
-  const [branchOutput, commitOutput] = await Promise.all([
-    runGit(repository.root, [
-      'for-each-ref',
-      '--format=%(refname:short)%09%(objectname:short)%09%(upstream:short)%09%(HEAD)',
-      'refs/heads',
-      'refs/remotes',
-    ]),
-    runGit(repository.root, [
-      'log',
-      '--all',
-      '--max-count=100',
-      '--date=iso-strict',
+  const root = await resolveLocalGitRoot(id, '当前文件夹不是 Git 仓库，无法查看提交图');
+  const [branches, output] = await Promise.all([
+    readLocalBranches(root),
+    runGit(root, [
+      'log', '--all', '--max-count=100', '--date=iso-strict',
       '--pretty=format:%H%x1f%P%x1f%an%x1f%aI%x1f%D%x1f%s',
     ]).catch(() => ''),
   ]);
-  const branches: DesktopLocalGitBranch[] = branchOutput.split(/\r?\n/).filter(Boolean).map((line) => {
-    const [name = '', sha = '', upstream = '', marker = ''] = line.split('\t');
-    return {
-      name,
-      sha,
-      current: marker.trim() === '*',
-      remote: name.startsWith(`${repository.remoteName || 'origin'}/`),
-      upstream: upstream || null,
-    };
-  }).filter((branch) => branch.name && !branch.name.endsWith('/HEAD'));
-  const commits: DesktopLocalGitCommit[] = commitOutput.split(/\r?\n/).filter(Boolean).map((line) => {
-    const [sha = '', parents = '', author = '', date = '', decorations = '', message = ''] = line.split('\x1f');
-    return {
-      sha,
-      parents: parents.split(' ').filter(Boolean),
-      author,
-      date,
-      message,
-      refs: decorations.split(',').map((value) => value.trim().replace(/^HEAD -> /, '')).filter(Boolean),
-    };
-  });
-  return { branches, commits };
+  return { branches, commits: parseLocalCommits(output) };
 }
 
-export async function switchLocalGitBranch(id: string, requestedBranch: string) {
-  const { repository } = await resolveStoredRepository(id);
-  if (!repository.isGitRepository) throw new Error('当前文件夹不是 Git 仓库，无法切换分支');
-  if (repository.changedCount) throw new Error('切换分支前请先提交或放弃当前工作区修改');
-  const graph = await readLocalGitGraph(id);
-  const selected = graph.branches.find((branch) => branch.name === requestedBranch);
+export async function switchLocalGitBranch(id: string, requestedBranch: string, remote?: boolean) {
+  const root = await resolveLocalGitRoot(id, '当前文件夹不是 Git 仓库，无法切换分支');
+  const [status, branches] = await Promise.all([readWorkspaceStatus(root), readLocalBranches(root)]);
+  if (status.changedCount) throw new Error('切换分支前请先提交或放弃当前工作区修改');
+  const selected = branches.find((branch) => branch.name === requestedBranch && (remote === undefined || branch.remote === remote));
   if (!selected) throw new Error('所选分支不存在或已失效');
   if (selected.remote) {
     const localName = selected.name.slice(selected.name.indexOf('/') + 1);
-    const local = graph.branches.find((branch) => !branch.remote && branch.name === localName);
-    if (local) await runGit(repository.root, ['switch', local.name]);
-    else await runGit(repository.root, ['switch', '--track', '-c', localName, selected.name]);
-  } else await runGit(repository.root, ['switch', selected.name]);
-  return inspectRepository(repository.root);
+    const local = branches.find((branch) => !branch.remote && branch.name === localName);
+    if (local) await runGit(root, ['switch', '--', local.name]);
+    else await runGit(root, ['switch', '--track', '-c', localName, '--', `refs/remotes/${selected.name}`]);
+  } else await runGit(root, ['switch', '--', selected.name]);
+  return inspectRepository(root);
 }
 
 export async function refreshLocalGitRepository(id: string) {
-  const { repository } = await resolveStoredRepository(id);
-  if (!repository.isGitRepository) return repository;
-  if (!repository.remoteName) return repository;
+  const { root } = await resolveStoredWorkspace(id);
+  const gitRoot = await runGit(root, ['rev-parse', '--show-toplevel']).then((value) => fs.realpath(value)).catch(() => null);
+  if (!gitRoot) return inspectRepository(root);
+  const remoteName = preferredRemote(await runGit(gitRoot, ['remote']));
+  if (!remoteName) return inspectRepository(root);
   try {
-    await runGit(repository.root, ['fetch', '--prune', repository.remoteName], true);
+    await runGit(gitRoot, ['fetch', '--prune', remoteName], true);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     if (/authentication|permission denied|could not read username|terminal prompts disabled/i.test(message))
       throw new Error('Git 凭据不可用，请先在系统 Git 凭据管理器或 SSH Agent 中完成登录');
     throw new Error(`检查远端更新失败：${message}`);
   }
-  return inspectRepository(repository.root);
+  return inspectRepository(root);
 }
 
 export async function syncLocalGitRepository(id: string) {

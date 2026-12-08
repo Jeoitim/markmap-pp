@@ -124,6 +124,24 @@ describe('Pi 模型目录和设置迁移', () => {
     expect(agentThinking(config)).toEqual({ levels: [], selected: 'default' })
   })
 
+  it('将勾选的自定义档位和 API 值应用于实际请求', async () => {
+    const key = thinkingKey(config)
+    const custom = normalizeAgentConfig({
+      ...config, thinking: { [key]: 'max' }, thinkingOverrides: { [key]: { max: 'max', low: '' } },
+    })
+    expect(agentThinking(custom)).toEqual({ levels: ['low', 'max'], selected: 'max' })
+    const fetch = vi.fn<typeof globalThis.fetch>(async () => sse(chunk({ content: '已完成。' }, 'stop')))
+    vi.stubGlobal('fetch', fetch)
+    await askAgent(custom, 'chat', question, files)
+    expect(JSON.parse(String(fetch.mock.calls[0][1]?.body)).reasoning_effort).toBe('max')
+
+    const disabled = { ...custom, thinkingOverrides: { [key]: { low: '' } } }
+    expect(agentThinking(disabled)).toEqual({ levels: ['low'], selected: 'default' })
+    await askAgent(disabled, 'chat', question, files)
+    expect(JSON.parse(String(fetch.mock.calls[1][1]?.body))).not.toHaveProperty('reasoning_effort')
+    expect(agentThinking({ ...custom, model: 'another-model' }).levels).toEqual([])
+  })
+
   it('导入缺少密钥的不同地址不会带走旧密钥或启用自动执行', () => {
     const imported = normalizeAgentConfig({ provider: 'custom', baseUrl: 'https://another.example/v1', permissionMode: 'auto' }, config, true)
     expect(imported).toMatchObject({ apiKey: '', permissionMode: 'confirm' })
