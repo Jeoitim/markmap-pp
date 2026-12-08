@@ -277,7 +277,6 @@ const translations: Record<string, string> = {
   '新建空白文档标签页': 'New blank document tab',
   '有未保存的修改': 'Unsaved changes',
   'Git 仓库文档': 'Git repository document',
-  '本地文件夹文档': 'Local folder document',
   '已保存到磁盘': 'Saved to disk',
   '新建或打开 Markdown 后，这里会显示思维导图。': 'Create or open a Markdown file to see its mind map here.',
   '打开文件': 'Open file',
@@ -443,7 +442,6 @@ const translations: Record<string, string> = {
   '新建 Mermaid 文档': 'New Mermaid document',
   '新建文件夹': 'New folder',
   '文件夹': 'Folder',
-  '本地文件夹已打开': 'Local folder opened',
   '新建失败，请重试': 'Could not create the item. Try again.',
   '此文件夹为空': 'This folder is empty',
   '目标位置已存在同名文件或文件夹': 'A file or folder with this name already exists here',
@@ -473,27 +471,22 @@ const translations: Record<string, string> = {
   '令牌由操作系统加密后保存在本机。': 'The token is encrypted by the operating system and stored locally.',
   '远程仓库': 'Remote',
   '本地文件夹': 'Local',
-  '普通本地文件夹 · 文档自动保存': 'Regular local folder · documents auto-save',
-  '普通本地文件夹 · 自动保存': 'Regular local folder · auto-save',
-  '普通本地文件夹不支持 Git 版本管理': 'Regular local folders do not support Git version control',
   '尚未打开本地文件夹': 'No local folder is open',
   '管理本地文件夹': 'Manage local folder',
   '绑定其他仓库': 'Connect another repository',
   '移除当前绑定': 'Remove current connection',
   '编辑只写入浏览器本地缓存。只有点击仓库页的“同步”按钮时，才会自动创建一个 commit 并推送。': 'Edits stay in this browser cache. A commit is created and pushed only when you click Sync in the repository view.',
   '浏览器无法直接访问本地文件夹，请在 markmap++ 桌面版中打开。': 'Browsers cannot access local folders directly. Open it in the markmap++ desktop app.',
-  'Git 仓库和普通文件夹都可以打开并编辑 Markdown。': 'Open and edit Markdown in Git repositories or regular folders.',
+  '打开文件夹以浏览和编辑文档。': 'Open a folder to browse and edit documents.',
   '先绑定一个 GitHub 仓库，之后可以浏览仓库文件树、创建文件夹，并将当前 Markdown 暂存到指定位置。': 'Connect a GitHub repository to browse its file tree, create folders and stage the current Markdown file.',
   '先绑定一个 GitHub 仓库，之后可以浏览仓库文件树、创建文件夹，并将当前 Mermaid 源文件暂存到指定位置。': 'Connect a GitHub repository to browse its file tree, create folders and stage the current Mermaid source file.',
   '进入仓库文件树后，点击文件夹选择保存位置；也可以新建文件夹并编辑 .mmd 文件名。': 'Choose a save location in the repository tree. You can also create a folder and edit the .mmd filename.',
   '还没有打开过本地文件夹。': 'No local folder has been opened yet.',
-  '本地文件夹已打开；未检测到 Git，仅提供文件浏览、编辑与自动保存。': 'Local folder opened. No Git repository was detected; browsing, editing and auto-save are available.',
   '本地 Git 仓库已打开，文档会自动保存。': 'Local Git repository opened. Documents are saved automatically.',
   '本地 Git 提交失败': 'Local Git commit failed',
   '正在读取本地提交历史…': 'Loading local commit history…',
   '没有找到提交记录': 'No commit history found',
   'Git 工作区干净': 'Git working tree is clean',
-  '非 Git 文件夹': 'Non-Git folder',
   'GitHub Markdown 文件树': 'GitHub Markdown file tree',
   '本地 Markdown 文件树': 'Local Markdown file tree',
   '所有缓存文件均已同步': 'All cached files are synced',
@@ -707,7 +700,6 @@ const translations: Record<string, string> = {
   '思源黑体（Noto Sans SC Variable）': 'Noto Sans SC Variable',
   '思源宋体（Noto Serif SC Variable）': 'Noto Serif SC Variable',
   '霞鹜文楷（LXGW WenKai）': 'LXGW WenKai',
-  '通过受限接口浏览和自动保存 Markdown；检测到 Git 时再启用提交、同步与历史。路径记录使用系统加密缓存。': 'Browse and auto-save Markdown through a restricted interface. Git enables commits, sync and history. The path is stored in encrypted system storage.',
   '打开本地文件夹': 'Open local folder',
   '正在打开…': 'Opening…',
   '绑定仓库': 'Connect repository',
@@ -735,7 +727,7 @@ const translations: Record<string, string> = {
   '当前本地仓库上下文已切换，请重新读取后再新建。': 'The local repository changed. Reload it before creating a file.',
   '当前本地仓库上下文已切换，请重新读取后再修改。': 'The local repository changed. Reload it before editing.',
   '当前标签页还没有可持续写入的位置': 'The current tab has no persistent save location',
-  '当前是普通本地文件夹，不能创建 Git 提交。': 'This is a regular local folder, so Git commits are unavailable.',
+  '创建提交需要 Git 仓库。': 'A Git repository is required to commit.',
   '当前文件不属于 Git 仓库，无法提交。': 'The current file is not in a Git repository and cannot be committed.',
   '读取 Git 历史失败': 'Could not load Git history',
   '读取本地 Git 历史失败': 'Could not load local Git history',
@@ -1089,6 +1081,8 @@ function translateUiText(locale: Locale, value: string) {
       .replace(/^重命名 (.+)$/, 'Rename $1')
       .replace(/^预计输出为当前内容尺寸的 (\d+) 倍$/, 'Estimated output is $1× the current content size')
       .replace(/^未读取 (\d+) 篇$/, '$1 notes not loaded')
+      .replace(/^1 个文档$/, '1 document')
+      .replace(/^(\d+) 个文档$/, '$1 documents')
       .replace(/^(\d+) 个修改$/, '$1 changes')
       .replace(/^已读取 (\d+)\/(\d+) 个 Markdown 文件$/, '$1/$2 Markdown files loaded')
       .replace(/^(\d+) 项待处理$/, '$1 pending')
