@@ -1,5 +1,5 @@
-import { forwardRef, useEffect, useImperativeHandle, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react'
-import { Editor, defaultValueCtx, editorViewCtx, parserCtx, remarkStringifyOptionsCtx, rootCtx, serializerCtx } from '@milkdown/kit/core'
+import { forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react'
+import { Editor, defaultValueCtx, editorViewCtx, editorViewOptionsCtx, parserCtx, remarkStringifyOptionsCtx, rootCtx, serializerCtx } from '@milkdown/kit/core'
 import { listener, listenerCtx } from '@milkdown/kit/plugin/listener'
 import { clipboard } from '@milkdown/kit/plugin/clipboard'
 import { commonmark } from '@milkdown/kit/preset/commonmark'
@@ -17,7 +17,9 @@ import 'katex/dist/katex.min.css'
 import remarkMath from 'remark-math'
 import { useI18n } from '../i18n-hook'
 import type { EditorCommand } from './markdown-editor'
+import type { MermaidDiagram, MermaidRenderOptions } from './mermaid-renderer'
 import { visualMarkSchemaName, type VisualInlineMark, type VisualInlineStyle } from './visual-inline-format'
+import { createVisualCodeBlock, visualCodeSelection, type VisualCodeBlockConfig } from './visual-code-block'
 
 export type { VisualInlineMark, VisualInlineStyle } from './visual-inline-format'
 
@@ -25,6 +27,8 @@ export interface VisualMarkdownEditorProps {
   value: string
   onChange: (value: string) => void
   dark: boolean
+  mermaidOptions: MermaidRenderOptions
+  onOpenMermaid: (diagram: MermaidDiagram) => void
   fontSize: number
   fontFamily: string
   fontWeight: number
@@ -153,7 +157,7 @@ function findVisualBlockElement(element: Element | null): HTMLElement | null {
   const specialBlock = element.closest<HTMLElement>('[data-type="visual-math-block"]')
   if (specialBlock && editorRoot.contains(specialBlock)) return specialBlock
 
-  const codeBlock = element.closest<HTMLElement>('pre')
+  const codeBlock = element.closest<HTMLElement>('.visual-code-block')
   if (codeBlock && editorRoot.contains(codeBlock)) return codeBlock
 
   const block = element.closest<HTMLElement>('h1, h2, h3, h4, h5, h6, p, ul, ol, hr')
@@ -511,7 +515,7 @@ const visualMathBlockSchema = $nodeSchema('visual_math_block', () => ({
   },
 }))
 
-const VisualMarkdownEditorInner = forwardRef<VisualMarkdownEditorHandle, VisualMarkdownEditorProps>(function VisualMarkdownEditorInner({ value, onChange, dark, fontSize, fontFamily, fontWeight, spellCheck, spellCheckLanguage, userDictionary, onSelectionContextMenu, onSelectionChange, nativeSelectionMode = false, onOpenLink, blockShortcutLabels = {} }, ref) {
+const VisualMarkdownEditorInner = forwardRef<VisualMarkdownEditorHandle, VisualMarkdownEditorProps>(function VisualMarkdownEditorInner({ value, onChange, dark, mermaidOptions, onOpenMermaid, fontSize, fontFamily, fontWeight, spellCheck, spellCheckLanguage, userDictionary, onSelectionContextMenu, onSelectionChange, nativeSelectionMode = false, onOpenLink, blockShortcutLabels = {} }, ref) {
   const { t } = useI18n()
   const [initialParts] = useState(() => splitMarkdown(value))
   const [activeBlock, setActiveBlock] = useState<ActiveBlock | null>(null)
@@ -532,6 +536,30 @@ const VisualMarkdownEditorInner = forwardRef<VisualMarkdownEditorHandle, VisualM
   const pendingSelectionTargetRef = useRef<VisualMarkdownSelection | null>(null)
   const runBlockActionRef = useRef<(action: VisualBlockAction) => void>(() => {})
   const [loading, getInstance] = useInstance()
+  const codeBlockConfig = useMemo<VisualCodeBlockConfig>(() => ({
+    theme: dark ? 'dark' : 'default',
+    options: mermaidOptions,
+    sourceLabel: t('查看源代码'),
+    previewLabel: t('查看图表'),
+    fullscreenLabel: t('全屏'),
+    downloadLabel: t('下载 SVG'),
+    copyLabel: t('复制代码'),
+    copiedLabel: t('已复制'),
+    copyErrorLabel: t('无法写入剪贴板'),
+    languageLabel: t('编辑代码块语言'),
+    languagePlaceholder: t('语言'),
+    invalidLanguageLabel: t('语言名称不能包含空格或反引号'),
+    pendingLabel: t('正在渲染图表…'),
+    errorLabel: t('图表语法无法渲染，以下保留原始 Mermaid 代码。'),
+    openFullscreen: onOpenMermaid,
+  }), [dark, mermaidOptions, onOpenMermaid, t])
+  const codeBlockConfigRef = useRef(codeBlockConfig)
+  const codeBlockRefreshers = useRef(new Set<() => void>())
+
+  useLayoutEffect(() => {
+    codeBlockConfigRef.current = codeBlockConfig
+    codeBlockRefreshers.current.forEach((refresh) => refresh())
+  }, [codeBlockConfig])
 
   useEffect(() => {
     const parts = splitMarkdown(value)
@@ -595,6 +623,23 @@ const VisualMarkdownEditorInner = forwardRef<VisualMarkdownEditorHandle, VisualM
     .config((ctx) => {
       ctx.set(rootCtx, root)
       ctx.set(defaultValueCtx, initialParts.body)
+      const publishMarkdown = (markdown: string) => {
+        bodyRef.current = markdown
+        const nextValue = joinMarkdown(latestPartsRef.current.frontmatter, markdown)
+        if (nextValue === latestValueRef.current) return
+        latestValueRef.current = nextValue
+        onChangeRef.current(nextValue)
+      }
+      ctx.update(editorViewOptionsCtx, (options) => ({
+        ...options,
+        nodeViews: {
+          ...options.nodeViews,
+          code_block: (node, view, getPos) => createVisualCodeBlock(
+            node, view, getPos, () => codeBlockConfigRef.current, codeBlockRefreshers.current,
+            (doc) => publishMarkdown(ctx.get(serializerCtx)(doc)),
+          ),
+        },
+      }))
       ctx.update(remarkStringifyOptionsCtx, (options) => ({
         ...options,
         handlers: {
@@ -602,11 +647,7 @@ const VisualMarkdownEditorInner = forwardRef<VisualMarkdownEditorHandle, VisualM
           visualStyledText: visualStyledTextMarkdownHandler,
         } as typeof options.handlers,
       }))
-      ctx.get(listenerCtx).markdownUpdated((_, markdown) => {
-        bodyRef.current = markdown
-        const nextValue = joinMarkdown(latestPartsRef.current.frontmatter, markdown)
-        if (nextValue !== latestValueRef.current) onChangeRef.current(nextValue)
-      })
+      ctx.get(listenerCtx).markdownUpdated((_, markdown) => publishMarkdown(markdown))
     })
     .use(commonmark)
     .use(gfm)
@@ -615,6 +656,7 @@ const VisualMarkdownEditorInner = forwardRef<VisualMarkdownEditorHandle, VisualM
     .use(visualMathRemark)
     .use(visualMathInlineSchema)
     .use(visualMathBlockSchema)
+    .use(visualCodeSelection)
     .use(clipboard)
     .use(listener), [])
 
@@ -775,7 +817,7 @@ const VisualMarkdownEditorInner = forwardRef<VisualMarkdownEditorHandle, VisualM
 
   const handleContentClick = (event: ReactMouseEvent<HTMLDivElement>) => {
     const element = event.target instanceof Element ? event.target : null
-    if (element?.closest('.visual-block-actions')) return
+    if (element?.closest('.visual-block-actions, .visual-code-fence-open, .visual-code-toolbar')) return
     const anchor = element?.closest<HTMLAnchorElement>('a[href]')
     if (anchor && onOpenLink) {
       const href = anchor.getAttribute('href') || ''
@@ -828,7 +870,7 @@ const VisualMarkdownEditorInner = forwardRef<VisualMarkdownEditorHandle, VisualM
             ? new Set(['table'])
             : tagName === 'blockquote'
               ? new Set(['blockquote'])
-              : tagName === 'pre'
+              : blockElement.classList.contains('visual-code-block')
                 ? new Set(['code_block'])
                 : tagName === 'ul' || tagName === 'ol'
                   ? new Set([tagName === 'ul' ? 'bullet_list' : 'ordered_list'])
@@ -930,6 +972,7 @@ const VisualMarkdownEditorInner = forwardRef<VisualMarkdownEditorHandle, VisualM
   const buildSelectionTarget = (range: Range, element: Element | null, x = 0, y = 0): VisualMarkdownSelection | null => {
     const editorRoot = element?.closest<HTMLElement>('.ProseMirror')
     if (!editorRoot || !editorRoot.contains(range.commonAncestorContainer)) return null
+    if (element?.closest('.visual-code-source')) return null
 
     const text = range.toString()
     const targetAnchor = element?.closest<HTMLAnchorElement>('a[href]')
@@ -1119,7 +1162,7 @@ const VisualMarkdownEditorInner = forwardRef<VisualMarkdownEditorHandle, VisualM
   }
 
   const handleContentPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
-    if (event.button !== 0 || (event.target instanceof Element && event.target.closest('.visual-block-actions'))) return
+    if (event.button !== 0 || (event.target instanceof Element && event.target.closest('.visual-block-actions, .visual-code-fence-open, .visual-code-toolbar'))) return
     selectingPointerRef.current = true
     pendingSelectionTargetRef.current = null
   }

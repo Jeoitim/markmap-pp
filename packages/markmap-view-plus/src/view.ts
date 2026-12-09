@@ -517,6 +517,7 @@ export class Markmap {
       nodeBorder,
       nodeBorderWidth,
       nodeRadius,
+      renderNodeContent = (node: INode) => node.content,
     } = this.options;
     const rootNode = this.state.data;
     if (!rootNode) return;
@@ -700,7 +701,7 @@ export class Markmap {
       .append<HTMLDivElement>('xhtml:div')
       // The inner `<div>` with `display: inline-block` to get the proper width
       .append<HTMLDivElement>('xhtml:div')
-      .html((d) => d.content)
+      .html(renderNodeContent)
       .attr('xmlns', 'http://www.w3.org/1999/xhtml');
     mmFoEnter.each(function () {
       const el = this.firstChild?.firstChild as Element;
@@ -809,7 +810,7 @@ export class Markmap {
     mmFoMerge
       .select<HTMLDivElement>('div')
       .select<HTMLDivElement>('div')
-      .html((d) => d.content);
+      .html(renderNodeContent);
 
     // Update the links
     const links = nodes.flatMap((node) =>

@@ -666,10 +666,14 @@ export class ActionManager {
     }
 
     const originalHtml = d.content;
+    const source = this.ctx.options.renderNodeContent
+      ? document.createElement('template')
+      : null;
+    if (source) source.innerHTML = originalHtml;
     this.editingNode = d;
 
     this._openEditOverlay(d, contentNode, {
-      initialValue: contentNode.textContent || '',
+      initialValue: (source?.content ?? contentNode).textContent || '',
       minWidth: 40,
       selectAll: false,
       onCancel: () => {

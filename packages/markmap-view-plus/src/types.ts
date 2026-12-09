@@ -70,6 +70,8 @@ export interface IMarkmapOptions {
   onNodeAdd?: (parent: INode, child: IPureNode) => void;
   onNodeDelete?: (parent: INode, node: INode) => void;
   inputPlaceholder: string;
+  /** Render a node's HTML without changing its editable content. */
+  renderNodeContent?: (node: INode) => string;
 
   // Theme options
   /** Node appearance. Card mode draws rounded SVG surfaces behind node HTML. */

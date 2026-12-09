@@ -1,5 +1,6 @@
 import type { MarkdownThemeKey } from './markdown-theme'
 import { createEnhancedMermaidConfig, DEFAULT_MERMAID_TIMELINE_WIDTH, isTimelineDiagram, postprocessEnhancedTimelineSvg, prepareEnhancedTimelineSource, renderVerticalTimelineSvg } from './mermaid-enhanced-theme'
+import { saveBlob } from './desktop-api'
 
 export type MermaidTheme = 'dark' | 'default'
 
@@ -13,6 +14,11 @@ export interface MermaidRenderOptions {
   fontSize?: number
   fontWeight?: number
   timelineWidth?: number
+}
+
+export interface MermaidDiagram {
+  source: string
+  svg: string
 }
 
 let mermaidModule: Promise<typeof import('mermaid')> | null = null
@@ -33,10 +39,22 @@ function enqueueMermaidOperation<T>(operation: (mermaid: MermaidApi) => Promise<
   return result
 }
 
+function parseMermaidSvg(svg: string) {
+  const xml = new DOMParser().parseFromString(svg, 'image/svg+xml').documentElement
+  if (xml instanceof SVGSVGElement) return xml
+
+  // Mermaid HTML labels can contain void elements such as <br>.
+  const template = document.createElement('template')
+  template.innerHTML = svg
+  const root = template.content.firstElementChild
+  return root instanceof SVGSVGElement ? root : null
+}
+
 // 暗色模式下，Mermaid 的默认浅色节点背景会和浅色文字形成低对比度。
 // 保留色相与饱和度，只反转过亮颜色的明度，让 SVG 在暗色画布中仍然可读。
 export function adaptDarkMermaidSvg(svg: string): string {
-  const doc = new DOMParser().parseFromString(svg, 'image/svg+xml')
+  const root = parseMermaidSvg(svg)
+  if (!root) return svg
   const cache = new Map<string, string>()
   const parseColor = (raw: string): [number, number, number] | null => {
     const value = raw.trim()
@@ -80,7 +98,7 @@ export function adaptDarkMermaidSvg(svg: string): string {
     if (l < 0.55) return raw
     return hslToHex([h, s, 1 - l])
   }
-  doc.querySelectorAll('g.node > rect, g.node > circle, g.node > ellipse, g.node > polygon, g.node > path').forEach((shape) => {
+  root.querySelectorAll('g.node > rect, g.node > circle, g.node > ellipse, g.node > polygon, g.node > path').forEach((shape) => {
     const style = shape.getAttribute('style') || ''
     const match = style.match(/fill\s*:\s*([^;!]+)/i)
     if (!match) return
@@ -95,7 +113,7 @@ export function adaptDarkMermaidSvg(svg: string): string {
       label.setAttribute('style', /fill\s*:/.test(current) ? current.replace(/fill\s*:\s*[^;!]+/i, 'fill:#ccc') : current + (current ? ';' : '') + 'fill:#ccc')
     }
   })
-  return new XMLSerializer().serializeToString(doc)
+  return new XMLSerializer().serializeToString(root)
 }
 
 export async function renderMermaidSvg(chart: string, id: string, theme: MermaidTheme, options: MermaidRenderOptions = {}): Promise<string> {
@@ -163,4 +181,38 @@ export function mermaidRenderId(seed: string) {
     hash = Math.imul(hash, 16777619)
   }
   return `markmap-mermaid-${(hash >>> 0).toString(16)}`
+}
+
+const mermaidImages = new Map<string, Promise<{ svg: string; url: string; w: number; h: number } | null>>()
+
+export function renderMermaidImage(source: string, theme: MermaidTheme, options: MermaidRenderOptions) {
+  const key = JSON.stringify([source, theme, options])
+  const cached = mermaidImages.get(key)
+  if (cached) return cached
+
+  const image = renderMermaidSvg(source, mermaidRenderId(source), theme, options)
+    .then(async (markup) => {
+      const root = parseMermaidSvg(markup)
+      if (!root) return null
+      const { w, h } = mermaidViewBoxSize(markup)
+      root.setAttribute('width', String(Math.ceil(w)))
+      root.setAttribute('height', String(Math.ceil(h)))
+      root.style.removeProperty('max-width')
+      root.style.removeProperty('width')
+      root.style.removeProperty('height')
+      const svg = new XMLSerializer().serializeToString(root)
+      const url = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`
+      const preview = new Image()
+      preview.src = url
+      await preview.decode()
+      return { svg, url, w, h }
+    })
+    .catch(() => null)
+  mermaidImages.set(key, image)
+  if (mermaidImages.size > 64) mermaidImages.delete(mermaidImages.keys().next().value!)
+  return image
+}
+
+export function downloadMermaidSvg(svg: string) {
+  return saveBlob(new Blob([svg], { type: 'image/svg+xml;charset=utf-8' }), `mermaid-${Date.now()}.svg`)
 }

@@ -6,6 +6,7 @@ import { deriveOptions, Transformer } from 'markmap-plus'
 import type { IMarkmapJSONOptions } from 'markmap-plus'
 import { defaultOptions, Markmap, toMarkdown } from 'markmap-view-plus'
 import type { IMarkmapOptions } from 'markmap-view-plus'
+import type { IPureNode } from 'markmap-common'
 import type { Diagnostic } from '@codemirror/lint'
 import katexStyles from 'katex/dist/katex.min.css?inline'
 import 'katex/dist/katex.min.css'
@@ -18,7 +19,7 @@ import MarkdownEditor, { type EditorCommand, type MarkdownEditorHandle, type Mar
 import { markdownThemePalette, type MarkdownThemeKey } from './markdown-theme'
 import VisualMarkdownEditor, { type VisualBlockShortcutId, type VisualMarkdownEditorHandle, type VisualMarkdownSelection } from './visual-markdown-editor'
 import type { AgentCommitResult, AgentCommitSelection, AgentMutationResult } from './agent-panel'
-import { mermaidRenderId, mermaidViewBoxSize, renderMermaidSvg, type MermaidRenderOptions } from './mermaid-renderer'
+import { downloadMermaidSvg, mermaidRenderId, mermaidViewBoxSize, renderMermaidImage, renderMermaidSvg, type MermaidDiagram, type MermaidRenderOptions, type MermaidTheme } from './mermaid-renderer'
 import { DEFAULT_MERMAID_TIMELINE_WIDTH } from './mermaid-enhanced-theme'
 import { createEnhancedMarkmapOptions, postprocessEnhancedMarkmapSvg } from './markmap-enhanced-theme'
 import { inspectMermaid } from './mermaid-lint'
@@ -862,7 +863,7 @@ function buildRepositoryRows(remoteFiles: RemoteMarkdownFile[], cachedFiles: Cac
   return sortRepositoryRows(rows, collapsedFolders, sortMode, sortDirection)
 }
 
-type IconName = 'bot' | 'branch' | 'check' | 'chevron-down' | 'chevron-left' | 'chevron-right' | 'clock' | 'collapse' | 'copy' | 'download' | 'edit' | 'expand' | 'file-plus' | 'focus' | 'folder' | 'folder-plus' | 'github' | 'globe' | 'help' | 'link' | 'map' | 'menu' | 'mermaid-svg' | 'minus' | 'moon' | 'more' | 'plus' | 'refresh' | 'settings' | 'spinner' | 'sun' | 'svg-editor' | 'sync' | 'tabs' | 'trash' | 'undo' | 'warning' | 'window-minimize' | 'window-maximize' | 'window-restore' | 'x'
+type IconName = 'bot' | 'branch' | 'check' | 'chevron-down' | 'chevron-left' | 'chevron-right' | 'clock' | 'code' | 'collapse' | 'copy' | 'download' | 'edit' | 'expand' | 'eye' | 'file-plus' | 'focus' | 'folder' | 'folder-plus' | 'github' | 'globe' | 'help' | 'link' | 'map' | 'menu' | 'mermaid-svg' | 'minus' | 'moon' | 'more' | 'plus' | 'refresh' | 'settings' | 'spinner' | 'sun' | 'svg-editor' | 'sync' | 'tabs' | 'trash' | 'undo' | 'warning' | 'window-minimize' | 'window-maximize' | 'window-restore' | 'x'
 
 const iconPaths: Record<IconName, React.ReactNode> = {
   bot: <><rect x="4" y="7" width="16" height="12" rx="3"/><path d="M12 3v4M9 12h.01M15 12h.01M8 16c2 1.3 6 1.3 8 0"/></>,
@@ -872,11 +873,13 @@ const iconPaths: Record<IconName, React.ReactNode> = {
   'chevron-left': <path d="m15 18-6-6 6-6"/>,
   'chevron-right': <path d="m9 18 6-6-6-6"/>,
   clock: <><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></>,
+  code: <path d="m8 6-6 6 6 6m8-12 6 6-6 6m-2-15-4 18"/>,
   collapse: <><path d="M4 14h6v6M20 10h-6V4"/><path d="M14 20v-6h6M10 4v6H4"/></>,
   copy: <><rect x="8" y="8" width="11" height="11" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></>,
   download: <><path d="M12 3v12m0 0 4-4m-4 4-4-4"/><path d="M5 19h14"/></>,
   edit: <><path d="m4 16-.8 4.8L8 20l11.2-11.2a2.8 2.8 0 0 0-4-4Z"/><path d="m13.8 6.2 4 4"/></>,
   expand: <path d="M8 3H3v5M16 3h5v5M8 21H3v-5M16 21h5v-5"/>,
+  eye: <><path d="M2 12s3.6-6 10-6 10 6 10 6-3.6 6-10 6-10-6-10-6Z"/><circle cx="12" cy="12" r="2.5"/></>,
   'file-plus': <path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9l-6-6v6h6M9 15h6m-3-3v6"/>,
   focus: <><circle cx="12" cy="12" r="3"/><path d="M12 2v4m0 12v4M2 12h4m12 0h4"/></>,
   folder: <><path d="M3 7.5V6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3Z"/><path d="M3 9h18"/></>,
@@ -913,217 +916,49 @@ function Icon({ name, className, busy = false }: { name: IconName; className?: s
   return <svg className={className} data-spinning={busy || displayed === 'spinner' || undefined} aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">{iconPaths[displayed]}</svg>
 }
 
-const XHTML_NS = 'http://www.w3.org/1999/xhtml'
-const MARKMAP_MERMAID_PREVIEW_CLASS = 'markmap-mermaid-preview'
-const MARKMAP_MERMAID_OVERLAY_CLASS = 'markmap-mermaid-preview-overlay'
-const MARKMAP_MERMAID_HIDDEN_ATTRIBUTE = 'data-markmap-mermaid-hidden'
-const MARKMAP_MERMAID_OPEN_EVENT = 'markmap-mermaid-open'
-const MARKMAP_MERMAID_DOWNLOAD_EVENT = 'markmap-mermaid-download'
-
-const mermaidPreviewTargets = new WeakMap<HTMLElement, HTMLElement>()
-
-interface MermaidPreviewEventDetail {
-  source: string
-  svg: string
-}
-
-function createXhtmlElement<T extends Element>(doc: Document, tagName: string) {
-  return doc.createElementNS(XHTML_NS, tagName) as unknown as T
-}
-
-function mermaidSourceFromCode(code: Element) {
-  return String(code.textContent || '').replace(/\n$/, '')
-}
-
-function emitMermaidPreviewEvent(type: string, detail: MermaidPreviewEventDetail) {
-  document.dispatchEvent(new CustomEvent<MermaidPreviewEventDetail>(type, { detail }))
-}
-
-function markmapMermaidOwner(svg: SVGSVGElement) {
-  return svg.id || 'markmap-preview'
-}
-
-function markmapMermaidOverlays(svg: SVGSVGElement) {
-  const owner = markmapMermaidOwner(svg)
-  return Array.from(document.querySelectorAll<HTMLElement>(`.${MARKMAP_MERMAID_OVERLAY_CLASS}`)).filter((overlay) => overlay.dataset.markmapMermaidOwner === owner)
-}
-
-function removeMarkmapMermaidOverlays(svg: SVGSVGElement | null) {
-  if (!svg?.isConnected) return
-  markmapMermaidOverlays(svg).forEach((overlay) => overlay.remove())
-}
-
-function restoreMarkmapMermaidPreviews(svg: SVGSVGElement | null) {
-  if (!svg) return
-  removeMarkmapMermaidOverlays(svg)
-  svg.querySelectorAll<HTMLElement>(`.${MARKMAP_MERMAID_PREVIEW_CLASS}`).forEach((preview) => {
-    const source = preview.dataset.mermaidSource
-    if (source === undefined) return
-    const pre = createXhtmlElement<HTMLPreElement>(preview.ownerDocument, 'pre')
-    const code = createXhtmlElement<HTMLElement>(preview.ownerDocument, 'code')
-    code.className = 'language-mermaid'
-    code.textContent = source
-    pre.append(code)
-    preview.replaceWith(pre)
-  })
-  svg.querySelectorAll<HTMLElement>(`pre[${MARKMAP_MERMAID_HIDDEN_ATTRIBUTE}]`).forEach((pre) => {
-    pre.style.visibility = ''
-    pre.removeAttribute(MARKMAP_MERMAID_HIDDEN_ATTRIBUTE)
-  })
-}
-
-function wireMermaidPreviewAction(button: HTMLButtonElement, action: () => void) {
-  button.addEventListener('click', (event) => {
-    event.preventDefault()
-    event.stopPropagation()
-    action()
-  })
-}
-
-function positionMarkmapMermaidPreview(pre: HTMLElement, preview: HTMLElement) {
-  // Markmap may replace the foreignObject during a transition. Keep the old
-  // overlay alive until hydration rebinds it to the replacement node.
-  if (!pre.isConnected) return true
-  const rect = pre.getBoundingClientRect()
-  const visible = rect.width > 0 && rect.height > 0
-  preview.style.visibility = visible ? 'visible' : 'hidden'
-  if (!visible) return true
-  const hostRect = preview.parentElement?.getBoundingClientRect()
-  const left = rect.left - (hostRect?.left || 0)
-  const top = rect.top - (hostRect?.top || 0)
-  const transform = `translate3d(${left}px, ${top}px, 0)`
-  const width = `${rect.width}px`
-  const height = `${Math.max(rect.height, 86)}px`
-  if (preview.style.transform !== transform) preview.style.transform = transform
-  if (preview.style.width !== width) preview.style.width = width
-  if (preview.style.height !== height) preview.style.height = height
-  return true
-}
-
-function updateMarkmapMermaidPreview(preview: HTMLElement, pre: HTMLElement, source: string, svgMarkup: string, theme: 'dark' | 'default', styleKey = '') {
-  const diagram = preview.querySelector<HTMLElement>('.markmap-mermaid-diagram')
-  if (!diagram) return
-  const contentChanged = preview.dataset.mermaidSource !== source || preview.dataset.mermaidTheme !== theme || preview.dataset.mermaidStyle !== styleKey
-  if (contentChanged) diagram.innerHTML = svgMarkup
-  preview.dataset.mermaidSource = source
-  preview.dataset.mermaidTheme = theme
-  preview.dataset.mermaidStyle = styleKey
-  preview.dataset.mermaidReady = 'true'
-  pre.classList.remove('markmap-mermaid-error')
-  pre.removeAttribute('title')
-  pre.style.visibility = 'hidden'
-  pre.setAttribute(MARKMAP_MERMAID_HIDDEN_ATTRIBUTE, 'true')
-  mermaidPreviewTargets.set(preview, pre)
-  positionMarkmapMermaidPreview(pre, preview)
-}
-
-function createMarkmapMermaidPreview(svg: SVGSVGElement, pre: HTMLElement, source: string, svgMarkup: string, theme: 'dark' | 'default', key: string, styleKey = '') {
-  const doc = pre.ownerDocument
-  const preview = createXhtmlElement<HTMLDivElement>(doc, 'div')
-  preview.className = `${MARKMAP_MERMAID_PREVIEW_CLASS} ${MARKMAP_MERMAID_OVERLAY_CLASS}`
-  preview.dataset.markmapMermaidOwner = markmapMermaidOwner(svg)
-  preview.dataset.markmapMermaidKey = key
-  preview.style.position = 'absolute'
-  preview.style.left = '0'
-  preview.style.top = '0'
-  preview.style.boxSizing = 'border-box'
-  preview.style.margin = '0'
-  preview.style.visibility = 'hidden'
-
-  const header = createXhtmlElement<HTMLDivElement>(doc, 'div')
-  header.className = 'markmap-mermaid-header'
-  const label = createXhtmlElement<HTMLSpanElement>(doc, 'span')
-  label.textContent = 'Mermaid'
-  const actions = createXhtmlElement<HTMLSpanElement>(doc, 'span')
-  actions.className = 'markmap-mermaid-actions'
-
-  const makeAction = (glyph: string, title: string, action: () => void) => {
-    const button = createXhtmlElement<HTMLButtonElement>(doc, 'button')
-    button.type = 'button'
-    button.textContent = glyph
-    button.title = title
-    button.setAttribute('aria-label', title)
-    wireMermaidPreviewAction(button, action)
-    actions.append(button)
+async function renderMarkmapMermaidImages(root: IPureNode, theme: MermaidTheme, options: MermaidRenderOptions, imageTitle: string) {
+  const previews = new Map<string, string>()
+  const diagrams = new Map<string, MermaidDiagram>()
+  const contents = new Set<string>()
+  const collect = (node: IPureNode) => {
+    if (/language-mermaid/i.test(node.content)) contents.add(node.content)
+    node.children.forEach(collect)
   }
-  makeAction('⧉', '复制 Mermaid 源代码', () => { void navigator.clipboard?.writeText(source) })
-  makeAction('⤢', '全屏查看 Mermaid 图表', () => emitMermaidPreviewEvent(MARKMAP_MERMAID_OPEN_EVENT, { source, svg: svgMarkup }))
-  makeAction('↓', '下载 Mermaid SVG', () => emitMermaidPreviewEvent(MARKMAP_MERMAID_DOWNLOAD_EVENT, { source, svg: svgMarkup }))
-  header.append(label, actions)
-
-  const diagram = createXhtmlElement<HTMLDivElement>(doc, 'div')
-  diagram.className = 'markmap-mermaid-diagram'
-  preview.append(header, diagram)
-  const host = svg.parentElement || doc.body
-  host.append(preview)
-  updateMarkmapMermaidPreview(preview, pre, source, svgMarkup, theme, styleKey)
-  return preview
-}
-
-async function hydrateMarkmapMermaidPreviews(svg: SVGSVGElement, theme: 'dark' | 'default', options: MermaidRenderOptions, disposed: () => boolean) {
-  const styleKey = JSON.stringify(options)
-  const rawBlocks = Array.from(svg.querySelectorAll<HTMLElement>('pre > code.language-mermaid')).map((code, index) => ({
-    code,
-    pre: code.parentElement as HTMLElement,
-    index,
+  collect(root)
+  await Promise.all(Array.from(contents, async (content) => {
+    const template = document.createElement('template')
+    template.innerHTML = content
+    const blocks = Array.from(template.content.querySelectorAll('pre > code[class~="language-mermaid" i]'))
+    let changed = false
+    await Promise.all(blocks.map(async (code) => {
+      const source = code.textContent?.replace(/\n$/, '')
+      if (!source?.trim()) return
+      const image = await renderMermaidImage(source, theme, options)
+      if (!image) return
+      const element = document.createElement('img')
+      element.className = 'markmap-mermaid-image'
+      element.src = image.url
+      element.alt = 'Mermaid'
+      element.title = imageTitle
+      // Give the shrink-wrapped node a measurable size before laying out the map.
+      const scale = Math.min(1, 420 / image.w, 280 / image.h)
+      const width = Math.max(1, Math.round(image.w * scale))
+      element.width = width
+      element.height = Math.max(1, Math.round(image.h * scale))
+      element.style.width = `${width}px`
+      diagrams.set(image.url, { source, svg: image.svg })
+      const pre = code.parentElement!
+      const lines = pre.getAttribute('data-lines')
+      if (lines) element.setAttribute('data-lines', lines)
+      pre.replaceWith(element)
+      changed = true
+    }))
+    if (changed) previews.set(content, template.innerHTML)
   }))
-  const blocks = rawBlocks.map(({ code, pre, index }) => {
-      const source = mermaidSourceFromCode(code)
-      const node = code.closest('g.markmap-node')
-      const nodePath = node?.getAttribute('data-path') || 'root'
-      const nodeMermaidIndex = node ? Array.from(node.querySelectorAll('pre > code.language-mermaid')).indexOf(code) : index
-      return { code, pre, source, nodePath, key: `${nodePath}:${nodeMermaidIndex}` }
-    }).filter((block) => block.source.trim())
-  const blocksByKey = new Map(blocks.map((block) => [block.key, block]))
-  const overlays = markmapMermaidOverlays(svg)
-  const activeKeys = new Set(blocks.map((block) => block.key))
-  overlays.forEach((overlay) => {
-    const key = overlay.dataset.markmapMermaidKey
-    const block = key ? blocksByKey.get(key) : undefined
-    if (!block) {
-      overlay.remove()
-      return
-    }
-    // Rebind before awaiting Mermaid. This closes the one-frame gap where the
-    // old pre has been replaced but the new SVG is still being rendered.
-    mermaidPreviewTargets.set(overlay, block.pre)
-    block.pre.style.visibility = 'hidden'
-    block.pre.setAttribute(MARKMAP_MERMAID_HIDDEN_ATTRIBUTE, 'true')
-    positionMarkmapMermaidPreview(block.pre, overlay)
-  })
-  const jobs = blocks.map(async ({ pre, source, key }) => {
-      const existing = overlays.find((overlay) => overlay.dataset.markmapMermaidKey === key)
-      if (existing && existing.dataset.mermaidSource === source && existing.dataset.mermaidTheme === theme && existing.dataset.mermaidStyle === styleKey && existing.dataset.mermaidReady === 'true') return
-      try {
-        const svgMarkup = await renderMermaidSvg(source, mermaidRenderId(`${key}:${source}`), theme, { ...options, width: Math.max(340, pre.getBoundingClientRect().width || 520) })
-        if (disposed() || !pre.isConnected) return
-        const current = markmapMermaidOverlays(svg).find((overlay) => overlay.dataset.markmapMermaidKey === key)
-        if (current) updateMarkmapMermaidPreview(current, pre, source, svgMarkup, theme, styleKey)
-        else createMarkmapMermaidPreview(svg, pre, source, svgMarkup, theme, key, styleKey)
-      } catch {
-        if (!disposed() && pre.isConnected) {
-          const current = markmapMermaidOverlays(svg).find((overlay) => overlay.dataset.markmapMermaidKey === key)
-          current?.remove()
-          pre.style.visibility = ''
-          pre.removeAttribute(MARKMAP_MERMAID_HIDDEN_ATTRIBUTE)
-          pre.classList.add('markmap-mermaid-error')
-          pre.title = 'Mermaid 图表语法无法渲染'
-        }
-      }
-    })
-  await Promise.all(jobs)
-  // Remove overlays whose source node no longer exists after hydration settles.
-  markmapMermaidOverlays(svg).forEach((overlay) => {
-    if (!activeKeys.has(overlay.dataset.markmapMermaidKey || '')) overlay.remove()
-  })
+  return { previews, diagrams }
 }
 
-interface MermaidPreviewViewerState {
-  source: string
-  svg: string
-}
-
-function MermaidPreviewModal({ viewer, onClose }: { viewer: MermaidPreviewViewerState; onClose: () => void }) {
+function MermaidPreviewModal({ viewer, onClose }: { viewer: MermaidDiagram; onClose: () => void }) {
   const [zoom, setZoom] = useState(1)
   const [pan, setPan] = useState({ x: 0, y: 0 })
   const [diagramSize, setDiagramSize] = useState<{ w: number; h: number } | null>(null)
@@ -1160,7 +995,7 @@ function MermaidPreviewModal({ viewer, onClose }: { viewer: MermaidPreviewViewer
     setZoom(Math.max(.2, Math.min(8, viewport.clientWidth * .9 / diagramSize.w, viewport.clientHeight * .9 / diagramSize.h)))
   }
   const copySource = () => { void navigator.clipboard?.writeText(viewer.source) }
-  const downloadSvg = () => { void saveBlob(new Blob([viewer.svg], { type: 'image/svg+xml;charset=utf-8' }), `mermaid-${Date.now()}.svg`) }
+  const downloadSvg = () => { void downloadMermaidSvg(viewer.svg) }
   const pointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (event.pointerType === 'mouse' && event.button !== 0) return
     if (event.pointerType === 'mouse' && isMermaidTextTarget(event.target)) return
@@ -1197,7 +1032,7 @@ function MermaidPreviewModal({ viewer, onClose }: { viewer: MermaidPreviewViewer
   return <div className="agent-mermaid-modal" role="dialog" aria-modal="true" aria-label="全屏查看 Mermaid 图表"><div className="agent-mermaid-viewport" ref={viewportRef} onWheel={zoomWithWheel} onPointerDown={pointerDown} onPointerMove={pointerMove} onPointerUp={pointerEnd} onPointerCancel={pointerEnd}>{diagramSize && <div ref={zoomLayerRef} className="agent-mermaid-zoom-layer" style={{ '--diagram-w': `${diagramSize.w * zoom}px`, '--diagram-h': `${diagramSize.h * zoom}px`, transform: `translate(${pan.x}px, ${pan.y}px)` } as CSSProperties} />}</div><div className="agent-mermaid-tools"><button type="button" onClick={() => zoomBy(1 / 1.2)} aria-label="缩小" title="缩小"><Icon name="minus" /></button><b title="适应窗口" onClick={fitToViewport}>{Math.round(zoom * 100)}%</b><button type="button" onClick={() => zoomBy(1.2)} aria-label="放大" title="放大"><Icon name="plus" /></button><i aria-hidden="true" /><button type="button" onClick={copySource} aria-label="复制源代码" title="复制源代码"><Icon name="copy" /></button><button type="button" onClick={downloadSvg} aria-label="下载 SVG" title="下载 SVG"><Icon name="download" /></button></div><button type="button" className="agent-mermaid-close" onClick={onClose} aria-label="关闭全屏查看" title="关闭"><Icon name="x" /></button></div>
 }
 
-function StandaloneMermaidPreview({ source, theme, renderOptions, onRendered, onFitReady }: { source: string; theme: 'dark' | 'default'; renderOptions: MermaidRenderOptions; onRendered: (viewer: MermaidPreviewViewerState | null) => void; onFitReady: (fit: (() => void) | null) => void }) {
+function StandaloneMermaidPreview({ source, theme, renderOptions, onRendered, onFitReady }: { source: string; theme: 'dark' | 'default'; renderOptions: MermaidRenderOptions; onRendered: (viewer: MermaidDiagram | null) => void; onFitReady: (fit: (() => void) | null) => void }) {
   const [svg, setSvg] = useState('')
   const [error, setError] = useState('')
   const [zoom, setZoom] = useState(1)
@@ -1297,7 +1132,6 @@ interface DocumentTab {
   sourceKey: string
   name: string
   content: string
-  mode: DocumentMode
   editorMode: DocumentEditorMode
   repositoryPath: string | null
   localRepositoryId: string | null
@@ -1307,7 +1141,7 @@ interface DocumentTab {
   desktopPath: string | null
 }
 
-type DocumentTabPersistence = Pick<DocumentTab, 'savedContent' | 'desktopFileId' | 'desktopPath'> & { mode?: DocumentMode; editorMode?: DocumentEditorMode }
+type DocumentTabPersistence = Pick<DocumentTab, 'savedContent' | 'desktopFileId' | 'desktopPath'> & { editorMode?: DocumentEditorMode }
 
 let documentTabSequence = 0
 
@@ -1318,7 +1152,6 @@ function createDocumentTab(name: string, content: string, sourceKey?: string, re
     sourceKey: sourceKey || `document:${Date.now()}:${documentTabSequence}`,
     name,
     content,
-    mode: persistence.mode || documentModeForName(name),
     editorMode: persistence.editorMode || loadPreferredEditorMode(),
     repositoryPath,
     localRepositoryId,
@@ -1638,12 +1471,13 @@ export default function MarkmapHooks() {
   const [markdown, setMarkdown] = useState(() => documentTabs[0].content)
   const [renderedMarkdown, setRenderedMarkdown] = useState(markdown)
   const [fileName, setFileName] = useState(() => documentTabs[0].name)
-  const [documentMode, setDocumentMode] = useState<DocumentMode>(() => documentTabs[0].mode)
+  const documentMode = documentModeForName(fileName)
   const activeDocumentTab = documentTabs.find((tab) => tab.id === activeTabId) || documentTabs[0]
   const [mobilePane, setMobilePane] = useState<Pane>('editor')
   const [touchSelectionMode, setTouchSelectionMode] = useState(detectTouchSelectionMode)
   const [editorView, setEditorView] = useState<EditorView>(() => shouldRestoreDesktopWorkspace ? desktopWorkspaceSessionRef.current?.editorView || 'markdown' : 'markdown')
-  const [documentEditorMode, setDocumentEditorMode] = useState<DocumentEditorMode>(() => documentTabs[0].editorMode)
+  const [markdownEditorMode, setMarkdownEditorMode] = useState<DocumentEditorMode>(() => documentTabs[0].editorMode)
+  const documentEditorMode = documentMode === 'mermaid' ? 'source' : markdownEditorMode
   const [saveState, setSaveState] = useState<'saved' | 'saving'>('saved')
   const [settings, setSettings] = useState(() => initialSettingsRef.current)
   const [dark, setDark] = useState(() => resolveThemeDark(initialSettingsRef.current.themeMode))
@@ -1675,8 +1509,8 @@ export default function MarkmapHooks() {
   const [desktopMenuLanguageOpen, setDesktopMenuLanguageOpen] = useState(false)
   const [desktopMenuSection, setDesktopMenuSection] = useState<'file' | 'edit' | 'view' | 'help'>('file')
   const [exportFormat, setExportFormat] = useState<ExportFormat>('png')
-  const [mermaidViewer, setMermaidViewer] = useState<MermaidPreviewViewerState | null>(null)
-  const [standaloneMermaidViewer, setStandaloneMermaidViewer] = useState<MermaidPreviewViewerState | null>(null)
+  const [mermaidViewer, setMermaidViewer] = useState<MermaidDiagram | null>(null)
+  const [standaloneMermaidViewer, setStandaloneMermaidViewer] = useState<MermaidDiagram | null>(null)
   const [standaloneMermaidFit, setStandaloneMermaidFit] = useState<(() => void) | null>(null)
   const registerStandaloneMermaidFit = useCallback((fit: (() => void) | null) => setStandaloneMermaidFit(() => fit), [])
   const [exportScale, setExportScale] = useState(2)
@@ -1787,22 +1621,8 @@ export default function MarkmapHooks() {
   const previewNativeContextMenuOnceRef = useRef(false)
   const imageRelayoutTimerRef = useRef<number | null>(null)
   const suppressRepositoryClickRef = useRef(false)
-  useEffect(() => {
-    const openViewer = (event: Event) => {
-      const detail = (event as CustomEvent<MermaidPreviewEventDetail>).detail
-      if (detail?.source && detail.svg) setMermaidViewer(detail)
-    }
-    const downloadViewer = (event: Event) => {
-      const detail = (event as CustomEvent<MermaidPreviewEventDetail>).detail
-      if (detail?.svg) void saveBlob(new Blob([detail.svg], { type: 'image/svg+xml;charset=utf-8' }), `mermaid-${Date.now()}.svg`)
-    }
-    document.addEventListener(MARKMAP_MERMAID_OPEN_EVENT, openViewer)
-    document.addEventListener(MARKMAP_MERMAID_DOWNLOAD_EVENT, downloadViewer)
-    return () => {
-      document.removeEventListener(MARKMAP_MERMAID_OPEN_EVENT, openViewer)
-      document.removeEventListener(MARKMAP_MERMAID_DOWNLOAD_EVENT, downloadViewer)
-    }
-  }, [])
+  const markmapRenderRef = useRef<Promise<void> | null>(null)
+  const markmapMermaidImagesRef = useRef(new Map<string, MermaidDiagram>())
   const repositoryTouchGestureRef = useRef<{
     target: RepositoryTarget
     element: HTMLElement
@@ -2101,8 +1921,7 @@ export default function MarkmapHooks() {
       return { ...current, autoSave: defaultSettings.autoSave, autoSaveDelay: defaultSettings.autoSaveDelay, startupBehavior: defaultSettings.startupBehavior, repositorySort: defaultSettings.repositorySort, repositorySortDirection: defaultSettings.repositorySortDirection, titleBarBrand: defaultSettings.titleBarBrand, titleBarMaterial: defaultSettings.titleBarMaterial }
     })
     if (section === 'editor') {
-      const mode = documentMode === 'markdown' ? 'visual' : 'source'
-      setDocumentEditorMode(mode)
+      setMarkdownEditorMode('visual')
       savePreferredEditorMode('visual')
       const nextTabs = documentTabsRef.current.map((tab) => tab.id === activeTabId ? { ...tab, editorMode: 'visual' as const } : tab)
       documentTabsRef.current = nextTabs
@@ -2186,11 +2005,14 @@ export default function MarkmapHooks() {
     markdownRef.current = tab.content
     setCanUndo(false)
     setCanRedo(false)
+    setMermaidViewer(null)
+    setSelectionMenu(null)
+    setMobileSelection(null)
+    setLinkPickerSelection(null)
     setMarkdown(tab.content)
     setRenderedMarkdown(tab.content)
     setFileName(tab.name)
-    setDocumentMode(tab.mode)
-    setDocumentEditorMode(tab.mode === 'markdown' ? tab.editorMode : 'source')
+    setMarkdownEditorMode(tab.editorMode)
     setActiveRepoPath(tab.repositoryPath)
     setActiveLocalFile(tab.localRepositoryId && tab.localPath ? { repositoryId: tab.localRepositoryId, path: tab.localPath } : null)
     setSaveState('saved')
@@ -2202,10 +2024,14 @@ export default function MarkmapHooks() {
     redoHistoryRef.current = []
     lastEditRef.current = { source: '', time: 0 }
     markdownRef.current = ''
+    setMermaidViewer(null)
+    setSelectionMenu(null)
+    setMobileSelection(null)
+    setLinkPickerSelection(null)
     setMarkdown('')
     setRenderedMarkdown('')
     setFileName('')
-    setDocumentEditorMode('source')
+    setMarkdownEditorMode('source')
     setActiveRepoPath(null)
     setActiveLocalFile(null)
     setCanUndo(false)
@@ -2216,12 +2042,12 @@ export default function MarkmapHooks() {
 
   const persistActiveDocumentTab = useCallback(() => {
     const nextTabs = documentTabsRef.current.map((tab) => tab.id === activeTabId
-      ? { ...tab, name: fileName, content: markdownRef.current, mode: documentMode, editorMode: documentEditorMode, repositoryPath: activeRepoPath, localRepositoryId: activeLocalFile?.repositoryId || null, localPath: activeLocalFile?.path || null }
+      ? { ...tab, name: fileName, content: markdownRef.current, editorMode: markdownEditorMode, repositoryPath: activeRepoPath, localRepositoryId: activeLocalFile?.repositoryId || null, localPath: activeLocalFile?.path || null }
       : tab)
     documentTabsRef.current = nextTabs
     setDocumentTabs(nextTabs)
     return nextTabs
-  }, [activeLocalFile, activeRepoPath, activeTabId, documentEditorMode, documentMode, fileName])
+  }, [activeLocalFile, activeRepoPath, activeTabId, fileName, markdownEditorMode])
 
   const markActiveDocumentSaved = useCallback((content: string) => {
     const nextTabs = documentTabsRef.current.map((tab) => tab.id === activeTabId ? { ...tab, content, savedContent: content } : tab)
@@ -2238,10 +2064,9 @@ export default function MarkmapHooks() {
   const openDocumentTab = useCallback((name: string, content: string, sourceKey?: string, repositoryPath: string | null = null, localRepositoryId: string | null = null, localPath: string | null = null, persistence: Partial<DocumentTabPersistence> = {}) => {
     const savedTabs = persistActiveDocumentTab()
     const existing = sourceKey ? savedTabs.find((tab) => tab.sourceKey === sourceKey) : undefined
-    const mode = persistence.mode || documentModeForName(name)
     const tab = existing
-      ? { ...existing, name, content, mode, repositoryPath, localRepositoryId, localPath, ...persistence }
-      : createDocumentTab(name, content, sourceKey, repositoryPath, localRepositoryId, localPath, { ...persistence, mode })
+      ? { ...existing, name, content, repositoryPath, localRepositoryId, localPath, ...persistence }
+      : createDocumentTab(name, content, sourceKey, repositoryPath, localRepositoryId, localPath, persistence)
     const nextTabs = existing ? savedTabs.map((item) => item.id === tab.id ? tab : item) : [...savedTabs, tab]
     documentTabsRef.current = nextTabs
     setDocumentTabs(nextTabs)
@@ -2308,7 +2133,8 @@ export default function MarkmapHooks() {
         if (!desktop) throw new Error('文件授权已失效，请重新打开')
         await desktop.saveOpenedMarkdown(tab.desktopFileId, tab.content)
       } else {
-        const result = await saveBlob(new Blob([tab.content], { type: documentMimeType(tab.mode) }), documentNameForMode(tab.name, tab.mode))
+        const mode = documentModeForName(tab.name)
+        const result = await saveBlob(new Blob([tab.content], { type: documentMimeType(mode) }), documentNameForMode(tab.name, mode))
         if (result.canceled) return
       }
       const nextTabs = documentTabsRef.current.map((item) => item.id === tab.id ? { ...item, savedContent: item.content } : item)
@@ -2475,7 +2301,10 @@ export default function MarkmapHooks() {
     if (mode === 'visual' && documentMode !== 'markdown') return
     if (mode === documentEditorMode) return
     savePreferredEditorMode(mode)
-    setDocumentEditorMode(mode)
+    setSelectionMenu(null)
+    setMobileSelection(null)
+    setLinkPickerSelection(null)
+    setMarkdownEditorMode(mode)
     const nextTabs = documentTabsRef.current.map((tab) => tab.id === activeTabId ? { ...tab, editorMode: mode } : tab)
     documentTabsRef.current = nextTabs
     setDocumentTabs(nextTabs)
@@ -2492,26 +2321,8 @@ export default function MarkmapHooks() {
     }
     window.setTimeout(reveal, needsLayout ? 240 : 0)
   }, [documentEditorMode, documentMode, editorCollapsed, editorView, mobilePane])
-  const setActiveDocumentMode = useCallback((mode: DocumentMode) => {
-    const active = documentTabsRef.current.find((tab) => tab.id === activeTabId)
-    if (!active || mode === documentMode) return
-    const canRenameStandalone = !active.desktopFileId && !active.repositoryPath && !active.localPath
-    const nextName = canRenameStandalone ? documentNameForMode(fileName, mode) : fileName
-    const markdownEditorMode = active.editorMode || loadPreferredEditorMode()
-    const nextTabs = documentTabsRef.current.map((tab) => tab.id === activeTabId ? { ...tab, mode, name: nextName } : tab)
-    documentTabsRef.current = nextTabs
-    setDocumentTabs(nextTabs)
-    mermaidDiagnosticsRevisionRef.current += 1
-    setMermaidDiagnostics([])
-    setShowDiagnostics(false)
-    setDocumentMode(mode)
-    setDocumentEditorMode(mode === 'mermaid' ? 'source' : markdownEditorMode)
-    if (nextName !== fileName) setFileName(nextName)
-    setStandaloneMermaidViewer(null)
-    setMermaidViewer(null)
-  }, [activeTabId, documentMode, fileName])
   const applyOpenedMarkdown = useCallback((name: string, content: string, sourceKey?: string, persistence: Partial<DocumentTabPersistence> = {}) => {
-    openDocumentTab(name, content, sourceKey, null, null, null, { ...persistence, mode: persistence.mode || documentModeForName(name) })
+    openDocumentTab(name, content, sourceKey, null, null, null, persistence)
   }, [openDocumentTab])
 
   useEffect(() => desktopApi()?.onOpenedMarkdown((file) => applyOpenedMarkdown(file.name, file.content, `desktop:${file.id}`, { desktopFileId: file.id, desktopPath: file.path, savedContent: file.content })), [applyOpenedMarkdown])
@@ -3366,7 +3177,8 @@ export default function MarkmapHooks() {
         setLocalGitNotice(`已保存 ${tab.name}`)
         return
       }
-      const result = await saveBlob(new Blob([markdownRef.current], { type: documentMimeType(tab.mode) }), documentNameForMode(tab.name, tab.mode))
+      const mode = documentModeForName(tab.name)
+      const result = await saveBlob(new Blob([markdownRef.current], { type: documentMimeType(mode) }), documentNameForMode(tab.name, mode))
       if (!result.canceled) {
         markActiveDocumentSaved(markdownRef.current)
         setLocalGitNotice(`已下载 ${tab.name} 的副本`)
@@ -3653,7 +3465,7 @@ export default function MarkmapHooks() {
   const handlePreviewNodeClick = (event: React.MouseEvent<HTMLDivElement>) => {
     if (!settings.previewNodeNavigation) return
     const target = event.target instanceof Element ? event.target : null
-    if (target?.closest('a[href], .markmap-mermaid-preview, .markmap-edit-wrapper, .markmap-edit-input, .markmap-collapse-control, .markmap-collapse-hit')) return
+    if (target?.closest('a[href], .markmap-mermaid-image, .markmap-edit-wrapper, .markmap-edit-input, .markmap-collapse-control, .markmap-collapse-hit')) return
     const nodeGroup = target?.closest<SVGGElement>('g.markmap-node')
     const nodePath = nodeGroup?.dataset.path
     if (!nodePath) return
@@ -3678,7 +3490,7 @@ export default function MarkmapHooks() {
 
   const handlePreviewBlankPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
     const target = event.target instanceof Element ? event.target : null
-    if (target?.closest('g.markmap-node, .markmap-mermaid-preview, .preview-floating-tools')) return
+    if (target?.closest('g.markmap-node, .preview-floating-tools')) return
     clearNativeTextSelection()
     void mmRef.current?.setHighlight(null)
   }
@@ -3686,8 +3498,21 @@ export default function MarkmapHooks() {
   const syncPreviewSelection = (selection: Extract<TextSelectionTarget, { source: 'preview' }>) => {
     const root = mmRef.current?.getData()
     if (!root) return
+    const content = selection.contentElement.cloneNode(true) as HTMLElement
+    content.querySelectorAll<HTMLImageElement>('img.markmap-mermaid-image').forEach((image) => {
+      const diagram = markmapMermaidImagesRef.current.get(image.src)
+      if (!diagram) return
+      const pre = document.createElement('pre')
+      const lines = image.getAttribute('data-lines')
+      if (lines) pre.setAttribute('data-lines', lines)
+      const code = document.createElement('code')
+      code.className = 'language-mermaid'
+      code.textContent = `${diagram.source}\n`
+      pre.append(code)
+      image.replaceWith(pre)
+    })
     const update = (node: typeof root): boolean => {
-      if (node.state.path === selection.nodePath) { node.content = selection.contentElement.innerHTML; return true }
+      if (node.state.path === selection.nodePath) { node.content = content.innerHTML; return true }
       return node.children.some(update)
     }
     if (update(root)) syncFromMap()
@@ -4499,7 +4324,7 @@ export default function MarkmapHooks() {
     } finally { setGithubBusyAction(null) }
   }
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const svg = svgRef.current
     if (documentMode === 'mermaid' || !svg) return
     const mm = Markmap.create(svg)
@@ -4681,7 +4506,7 @@ export default function MarkmapHooks() {
     return () => window.clearTimeout(timer)
   }, [activeRepoPath, markdown])
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (documentMode === 'mermaid') return
     const mm = mmRef.current
     const svg = svgRef.current
@@ -4698,13 +4523,15 @@ export default function MarkmapHooks() {
       }, 40)
     }
     svg.style.setProperty('--markmap-font', effectiveMarkmapFont)
-    void (async () => {
-      await waitForFontReady(effectiveMarkmapFont)
+    const updateMode = lastRenderedMarkmapTabIdRef.current === activeTabId ? 'update' : 'replace'
+    const render = async () => {
+      if (updateMode === 'update') await waitForFontReady(effectiveMarkmapFont)
       if (disposed) return
-      const updateMode = lastRenderedMarkmapTabIdRef.current === activeTabId ? 'update' : 'replace'
-      await mm.setData(documentRenderConfig.root, viewOptions(effectiveMarkmapOptions, previewBackgroundColor, documentOwnsBranchColors), { mode: updateMode })
-      if (disposed) return
+      const options = viewOptions(effectiveMarkmapOptions, previewBackgroundColor, documentOwnsBranchColors)
       lastRenderedMarkmapTabIdRef.current = activeTabId
+      markmapMermaidImagesRef.current.clear()
+      await mm.setData(documentRenderConfig.root, { ...options, renderNodeContent: undefined }, { mode: updateMode })
+      if (disposed) return
       const { width, height } = svg.getBoundingClientRect()
       if (updateMode === 'replace' && width > 0 && height > 0) void mm.fit()
       svg.querySelectorAll('img').forEach((image) => {
@@ -4721,9 +4548,20 @@ export default function MarkmapHooks() {
         // new failed image and would otherwise start an endless relayout loop.
         image.addEventListener('load', onLoad, { once: true })
       })
-    })()
+      if (settings.previewMermaid) {
+        const theme = previewDarkMode ? 'dark' : 'default'
+        const { previews, diagrams } = await renderMarkmapMermaidImages(documentRenderConfig.root, theme, mermaidPreviewRenderOptions, t('双击全屏查看 Mermaid 图表'))
+        if (disposed || !previews.size) return
+        markmapMermaidImagesRef.current = diagrams
+        mm.setOptions({ renderNodeContent: (node) => previews.get(node.content) ?? node.content })
+        await mm.setData()
+        if (!disposed && updateMode === 'replace' && width > 0 && height > 0) void mm.fit()
+      }
+    }
+    markmapRenderRef.current = render()
     return () => {
       disposed = true
+      markmapRenderRef.current = null
       trackedImages.forEach(({ image, onLoad }) => {
         image.removeEventListener('load', onLoad)
       })
@@ -4732,69 +4570,17 @@ export default function MarkmapHooks() {
         imageRelayoutTimerRef.current = null
       }
     }
-  }, [activeTabId, documentMode, documentOwnsBranchColors, documentRenderConfig, effectiveMarkmapFont, effectiveMarkmapOptions, previewBackgroundColor, previewDarkMode, settings.previewMermaid, viewOptions])
+  }, [activeTabId, documentMode, documentOwnsBranchColors, documentRenderConfig, effectiveMarkmapFont, effectiveMarkmapOptions, mermaidPreviewRenderOptions, previewBackgroundColor, previewDarkMode, settings.previewMermaid, t, viewOptions])
 
-  useEffect(() => {
-    if (documentMode === 'mermaid') {
-      restoreMarkmapMermaidPreviews(svgRef.current)
-      return
-    }
-    const svg = svgRef.current
-    if (!svg) return
-    if (!settings.previewMermaid) {
-      restoreMarkmapMermaidPreviews(svg)
-      return
-    }
-
-    let disposed = false
-    let running = false
-    let scheduled = false
-    let pending = false
-    let hydrationFrame = 0
-    let trackingFrame = 0
-    const hasRawMermaidBlocks = () => Boolean(svg.querySelector('pre > code.language-mermaid'))
-    const schedule = () => {
-      if (disposed || !hasRawMermaidBlocks()) return
-      if (running) {
-        pending = true
-        return
-      }
-      if (scheduled) return
-      scheduled = true
-      hydrationFrame = window.requestAnimationFrame(() => {
-        hydrationFrame = 0
-        scheduled = false
-        if (disposed || running || !hasRawMermaidBlocks()) return
-        running = true
-        void hydrateMarkmapMermaidPreviews(svg, previewDarkMode ? 'dark' : 'default', mermaidPreviewRenderOptions, () => disposed).finally(() => {
-          running = false
-          if (!disposed && pending) {
-            pending = false
-            schedule()
-          }
-        })
-      })
-    }
-    const trackOverlays = () => {
-      if (disposed) return
-      markmapMermaidOverlays(svg).forEach((overlay) => {
-        const pre = mermaidPreviewTargets.get(overlay)
-        if (!pre || !positionMarkmapMermaidPreview(pre, overlay)) overlay.remove()
-      })
-      trackingFrame = window.requestAnimationFrame(trackOverlays)
-    }
-    const observer = new MutationObserver(schedule)
-    observer.observe(svg, { childList: true, subtree: true })
-    schedule()
-    trackingFrame = window.requestAnimationFrame(trackOverlays)
-    return () => {
-      disposed = true
-      observer.disconnect()
-      if (hydrationFrame) window.cancelAnimationFrame(hydrationFrame)
-      if (trackingFrame) window.cancelAnimationFrame(trackingFrame)
-      restoreMarkmapMermaidPreviews(svg)
-    }
-  }, [documentMode, mermaidPreviewRenderOptions, previewDarkMode, settings.previewMermaid])
+  const openMarkmapMermaidImage = (event: React.MouseEvent<HTMLDivElement>) => {
+    const image = event.target
+    if (!(image instanceof HTMLImageElement) || !image.matches('.markmap-node img.markmap-mermaid-image')) return
+    const diagram = markmapMermaidImagesRef.current.get(image.src)
+    if (!diagram) return
+    event.preventDefault()
+    event.stopPropagation()
+    setMermaidViewer(diagram)
+  }
 
   useEffect(() => {
     document.documentElement.dataset.theme = dark ? 'dark' : 'light'
@@ -5072,8 +4858,6 @@ export default function MarkmapHooks() {
       link.removeAttribute('stroke-dasharray')
       link.removeAttribute('stroke-dashoffset')
     })
-    // Mermaid 预览只属于屏幕显示。导出副本还原为原始代码块，保持既有 Markmap 导出内容。
-    restoreMarkmapMermaidPreviews(clone)
     const tablePadding = clone.querySelectorAll('foreignObject table').length * 20
     const outputHeight = height + tablePadding
     const exportThemePalette = exportPaletteForBackground(activeThemePreset, settings.exportThemePreset)
@@ -5536,7 +5320,6 @@ ${documentRenderConfig.style}
     const baseName = documentStem(fileName) || (documentMode === 'mermaid' ? 'mermaid' : 'markmap')
     const desktop = desktopApi()
     const printWindow = exportFormat === 'pdf' && !desktop ? openPdfPrintWindow() : null
-    const restorePreviewAfterExport = documentMode === 'markdown' && settings.previewMermaid && exportFormat !== 'md'
     try {
       if (documentMode === 'mermaid') {
         if (exportFormat === 'md') {
@@ -5577,15 +5360,16 @@ ${documentRenderConfig.style}
       } else if (exportFormat === 'md') {
         await saveBlob(new Blob([markdown], { type: documentMimeType('markdown') }), `${baseName}.md`)
       } else {
-        if (restorePreviewAfterExport) {
-          restoreMarkmapMermaidPreviews(svgRef.current)
-        }
         const svg = svgRef.current
         const mm = mmRef.current
         if (!svg || !mm) throw new Error('思维导图尚未准备好')
         svg.style.setProperty('--markmap-font', effectiveMarkmapFont)
         await waitForFontReady(effectiveMarkmapFont)
+        const render = markmapRenderRef.current
+        await render
+        if (mmRef.current !== mm || activeTabIdRef.current !== activeTabId || markmapRenderRef.current !== render) throw new Error(t('导出期间文档已切换或更新，请重试'))
         await renderStableMarkmap(mm)
+        if (mmRef.current !== mm || activeTabIdRef.current !== activeTabId || markmapRenderRef.current !== render) throw new Error(t('导出期间文档已切换或更新，请重试'))
         const { source, width, height } = createExportSvg(exportBackgroundColor, exportDarkMode, exportUsesTransparentBackground, exportFormat === 'pdf' ? 1 : exportScale)
         const exportSource = await prepareExportSvg(source, exportDarkMode, exportBackgroundColor, exportUsesTransparentBackground)
         if (exportFormat === 'svg') await saveBlob(new Blob([exportSource], { type: 'image/svg+xml;charset=utf-8' }), `${baseName}.svg`)
@@ -5616,9 +5400,6 @@ ${documentRenderConfig.style}
       if (printWindow && !printWindow.closed) printWindow.close()
       setExportError(error instanceof Error ? error.message : '导出失败，请重试')
     } finally {
-      if (restorePreviewAfterExport && svgRef.current && mmRef.current) {
-        await hydrateMarkmapMermaidPreviews(svgRef.current, previewDarkMode ? 'dark' : 'default', mermaidPreviewRenderOptions, () => false)
-      }
       setExporting(false)
     }
   }
@@ -5850,7 +5631,7 @@ ${documentRenderConfig.style}
             </div>
               {editorView === 'markdown' ? <>
                {!hasOpenDocument && <div className="document-empty-state editor-empty-state"><Icon name="map" /><strong>当前没有打开文件</strong><span>{t('打开现有 Markdown，或新建一个空白标签页。')}</span><div><button type="button" onClick={() => void chooseMarkdownFile()}><Icon name="folder" />打开文件</button><button type="button" className="primary" onClick={createBlankDocumentTab}><Icon name="plus" />{t('新建标签页')}</button></div></div>}
-               {documentEditorMode === 'visual' ? <VisualMarkdownEditor ref={visualMarkdownEditorRef} value={markdown} onChange={updateMarkdown} dark={dark} fontSize={settings.editorFontSize} fontFamily={previewFonts[settings.editorFont].family} fontWeight={settings.editorWeight} spellCheck={settings.editorSpellCheck} spellCheckLanguage={settings.spellCheckLanguage} userDictionary={settings.userDictionary} blockShortcutLabels={visualBlockShortcutLabels} nativeSelectionMode={touchSelectionMode} onSelectionChange={(selection) => { if (touchSelectionMode) setMobileSelection(selection) }} onSelectionContextMenu={(selection) => setSelectionMenu(selection)} onOpenLink={(href) => void openRepositoryLink(href)} /> : <MarkdownEditor ref={markdownEditorRef} value={markdown} onChange={updateMarkdown} dark={dark} fontSize={settings.editorFontSize} fontFamily={previewFonts[settings.editorFont].family} fontWeight={settings.editorWeight} spellCheck={settings.editorSpellCheck} spellCheckLanguage={settings.spellCheckLanguage} userDictionary={settings.userDictionary} theme={editorHighlightTheme} locale={locale} mode={documentMode} nativeSelectionMode={touchSelectionMode} onSelectionChange={(selection) => { if (touchSelectionMode) setMobileSelection(selection ? { source: 'editor', ...selection } : null) }} onSelectionContextMenu={(selection) => setSelectionMenu({ source: 'editor', ...selection })} onOpenLink={(href) => void openRepositoryLink(href)} />}
+               {documentEditorMode === 'visual' ? <VisualMarkdownEditor key={activeTabId} ref={visualMarkdownEditorRef} mermaidOptions={mermaidPreviewRenderOptions} onOpenMermaid={setMermaidViewer} value={markdown} onChange={updateMarkdown} dark={dark} fontSize={settings.editorFontSize} fontFamily={previewFonts[settings.editorFont].family} fontWeight={settings.editorWeight} spellCheck={settings.editorSpellCheck} spellCheckLanguage={settings.spellCheckLanguage} userDictionary={settings.userDictionary} blockShortcutLabels={visualBlockShortcutLabels} nativeSelectionMode={touchSelectionMode} onSelectionChange={(selection) => { if (touchSelectionMode) setMobileSelection(selection) }} onSelectionContextMenu={(selection) => setSelectionMenu(selection)} onOpenLink={(href) => void openRepositoryLink(href)} /> : <MarkdownEditor ref={markdownEditorRef} value={markdown} onChange={updateMarkdown} dark={dark} fontSize={settings.editorFontSize} fontFamily={previewFonts[settings.editorFont].family} fontWeight={settings.editorWeight} spellCheck={settings.editorSpellCheck} spellCheckLanguage={settings.spellCheckLanguage} userDictionary={settings.userDictionary} theme={editorHighlightTheme} locale={locale} mode={documentMode} nativeSelectionMode={touchSelectionMode} onSelectionChange={(selection) => { if (touchSelectionMode) setMobileSelection(selection ? { source: 'editor', ...selection } : null) }} onSelectionContextMenu={(selection) => setSelectionMenu({ source: 'editor', ...selection })} onOpenLink={(href) => void openRepositoryLink(href)} />}
               <footer className="editor-status">
                 <button type="button" className={`lint-status ${diagnostics.length ? 'has-issues' : ''}`} onClick={() => setShowDiagnostics((value) => !value)} aria-label={diagnostics.length ? `${t('语法问题')} ${diagnostics.length}` : t('没有发现语法错误')} title={diagnostics.length ? `${t('语法问题')} ${diagnostics.length}` : t('没有发现语法错误')}><span className="lint-status-mark"><Icon name={diagnostics.length ? 'warning' : 'check'} /></span><span className="lint-status-count">{diagnostics.length}</span></button>
                 <span title={t('行数')}>{locale === 'en-US' ? `L ${lineCount}` : `${lineCount} 行`}</span>
@@ -5859,12 +5640,14 @@ ${documentRenderConfig.style}
                 <span className="editor-status-actions">
                   {agentUsesStandaloneFile && activeTabUnsaved && activeDocumentTab?.sourceKey !== 'starter' && (!desktopApi() || Boolean(activeDocumentTab?.desktopFileId)) && <button type="button" className="editor-local-save" onClick={() => void saveStandaloneDocument()} title={activeDocumentTab?.desktopFileId ? '保存到原文件' : documentMode === 'mermaid' ? '下载 Mermaid 副本' : '下载 Markdown 副本'}><Icon name="download" /><span>{activeDocumentTab?.desktopFileId ? '保存' : '下载副本'}</span></button>}
                   {activeRepoPath && <button type="button" className="editor-status-settings" onClick={() => setActivePanel('links')} title={`笔记链接 · ${backlinks.length} 个反向链接`} aria-label={`打开笔记链接面板，${backlinks.length} 个反向链接`}><Icon name="link" /></button>}
-                  <button type="button" className="editor-status-language" onClick={() => setActiveDocumentMode(documentMode === 'markdown' ? 'mermaid' : 'markdown')} title={`切换为${documentMode === 'markdown' ? 'Mermaid' : 'Markdown'} 文档模式`} aria-label={`切换为${documentMode === 'markdown' ? 'Mermaid' : 'Markdown'} 文档模式`}>{documentMode === 'markdown' ? 'Markdown' : 'Mermaid'}</button>
+                  {documentMode === 'markdown' ? (
+                    <button type="button" className="editor-status-settings editor-status-mode" onClick={() => changeDocumentEditorMode(documentEditorMode === 'visual' ? 'source' : 'visual')} title={t(documentEditorMode === 'visual' ? '切换到源码模式' : '切换到视觉模式')} aria-label={t(documentEditorMode === 'visual' ? '切换到源码模式' : '切换到视觉模式')}><Icon name={documentEditorMode === 'visual' ? 'eye' : 'code'} /></button>
+                  ) : <span className="editor-status-language">Mermaid</span>}
                   <button type="button" className="editor-status-settings" onClick={() => openPreferencesPanel('editor')} title={t('编辑器设置')} aria-label={t('编辑器设置')}><Icon name="settings" /></button>
                 </span>
               </footer>
               {showDiagnostics && <div className="diagnostics-popover"><header><strong>{t('语法检查')}</strong><button className="header-icon" onClick={() => setShowDiagnostics(false)} aria-label={t('关闭问题列表')}><Icon name="x" /></button></header>{diagnostics.length ? diagnostics.map((item, index) => { const line = markdown.slice(0, item.from).split('\n').length; const lineLabel = locale === 'en-US' ? `Line ${line}` : `第 ${line} 行`; const jumpLabel = locale === 'en-US' ? `Jump to line ${line}` : `跳转到第 ${line} 行`; return <button key={`${item.from}-${index}`} onClick={() => { if (documentEditorMode !== 'source') changeDocumentEditorMode('source'); window.setTimeout(() => markdownEditorRef.current?.revealLine(line), 0); setShowDiagnostics(false) }} title={jumpLabel}><Icon name="warning" /><span><strong>{lineLabel}</strong><small>{item.message}</small></span></button> }) : <div className="diagnostics-empty"><Icon name="check" /><span>{t('没有发现语法错误')}</span></div>}</div>}
-            </> : editorView === 'agent' ? <Suspense fallback={<div className="agent-processing-status" role="status">{t('正在加载 Agent…')}</div>}><AgentPanel workspaceKey={agentWorkspaceKey} workspaceLabel={agentWorkspaceLabel} workspaceKind={agentWorkspaceKind} workspaceLocator={agentWorkspace.locator} onSelectWorkspace={selectAgentWorkspace} repositoryScopeEnabled={!agentUsesStandaloneFile} canCreateFiles={!agentUsesStandaloneFile} canCommit={!agentUsesStandaloneFile && (agentUsesLocalRepository ? Boolean(agentLocalRepository?.isGitRepository) && agentLocalRepository?.branch !== 'HEAD' : Boolean(githubConfig) && !repositoryCommitRef)} files={agentFiles} activePath={agentActivePath} onApplyChange={agentApplyChange} onCreateFile={agentCreateFile} onOpenFile={(path) => { if (agentUsesLocalRepository && agentLocalRepository) void openLocalRepositoryFile(agentLocalRepository.id, path); else if (!agentUsesStandaloneFile) { const file = cachedFilesRef.current.find((item) => item.path === path); if (file) activateCachedFile(file) } }} onCommit={agentCommit} getGitContext={agentGitContext} remoteFileCount={agentFileCount} remotePaths={agentPaths} repositoryBranch={agentUsesLocalRepository && agentLocalRepository?.isGitRepository ? agentLocalRepository.branch : agentUsesStandaloneFile ? undefined : githubConfig?.branch} onLoadAllFiles={loadAgentFiles} loadingFiles={agentUsesStandaloneFile ? false : agentUsesLocalRepository ? localGitBusy : githubBusyAction === 'load-repository'} fontSize={settings.editorFontSize} fontFamily={previewFonts[settings.editorFont].family} fontWeight={settings.editorWeight} /></Suspense> : <div className="repository-workspace" style={{ fontSize: settings.editorFontSize, fontFamily: previewFonts[settings.editorFont].family, fontWeight: settings.editorWeight }}>
+            </> : editorView === 'agent' ? <Suspense fallback={<div className="agent-cold-loading" role="status" aria-label={t('正在加载 Agent…')}><span className="loading-spinner" aria-hidden="true" /></div>}><AgentPanel workspaceKey={agentWorkspaceKey} workspaceLabel={agentWorkspaceLabel} workspaceKind={agentWorkspaceKind} workspaceLocator={agentWorkspace.locator} onSelectWorkspace={selectAgentWorkspace} repositoryScopeEnabled={!agentUsesStandaloneFile} canCreateFiles={!agentUsesStandaloneFile} canCommit={!agentUsesStandaloneFile && (agentUsesLocalRepository ? Boolean(agentLocalRepository?.isGitRepository) && agentLocalRepository?.branch !== 'HEAD' : Boolean(githubConfig) && !repositoryCommitRef)} files={agentFiles} activePath={agentActivePath} onApplyChange={agentApplyChange} onCreateFile={agentCreateFile} onOpenFile={(path) => { if (agentUsesLocalRepository && agentLocalRepository) void openLocalRepositoryFile(agentLocalRepository.id, path); else if (!agentUsesStandaloneFile) { const file = cachedFilesRef.current.find((item) => item.path === path); if (file) activateCachedFile(file) } }} onCommit={agentCommit} getGitContext={agentGitContext} remoteFileCount={agentFileCount} remotePaths={agentPaths} repositoryBranch={agentUsesLocalRepository && agentLocalRepository?.isGitRepository ? agentLocalRepository.branch : agentUsesStandaloneFile ? undefined : githubConfig?.branch} onLoadAllFiles={loadAgentFiles} loadingFiles={agentUsesStandaloneFile ? false : agentUsesLocalRepository ? localGitBusy : githubBusyAction === 'load-repository'} fontSize={settings.editorFontSize} fontFamily={previewFonts[settings.editorFont].family} fontWeight={settings.editorWeight} /></Suspense> : <div className="repository-workspace" style={{ fontSize: settings.editorFontSize, fontFamily: previewFonts[settings.editorFont].family, fontWeight: settings.editorWeight }}>
               {repositorySource === 'local' ? !activeLocalRepository ? <div className="repository-unbound"><Icon name="folder" /><strong>{t('尚未打开本地文件夹')}</strong><span>{desktopApi() ? t('打开文件夹以浏览和编辑文档。') : t('网页端不能直接访问本地文件夹，请使用桌面应用。')}</span><button onClick={() => { setRepositorySettingsTab('local'); setActivePanel('github') }}>{t('管理本地文件夹')}</button></div> : <>
                 <div className="repository-toolbar local-repository-toolbar"><div><strong>{activeLocalRepository.name}</strong><small title={activeLocalRepository.root}>{activeLocalRepository.isGitRepository ? `${activeLocalRepository.branch} · ${activeLocalRepository.remoteLabel || '仅本地'} · ${activeLocalRepository.head || '暂无提交'}` : activeLocalRepository.root}</small></div>{activeLocalRepository.isGitRepository && <button className="discard-button" title="放弃所有未提交的 Markdown 修改" onClick={() => void discardLocalRepositoryChanges()} disabled={localGitBusy || !activeLocalRepository.markdownChangedCount}><Icon name="undo" busy={localGitActivity === 'discard'} /><span>放弃</span></button>}{renderRepositoryCreationActions(repositoryRoot, true, activeLocalRepository)}<button className="repository-icon-button" title="文件夹设置" aria-label="文件夹设置" onClick={() => { setRepositorySettingsTab('local'); setActivePanel('github') }}><i><Icon name="settings" /></i></button><button className="repository-icon-button" title={activeLocalRepository.isGitRepository ? '检查本地与远端状态' : '刷新文件树'} aria-label={activeLocalRepository.isGitRepository ? '检查本地与远端状态' : '刷新文件树'} onClick={() => void refreshLocalGitState()} disabled={localGitBusy}><i><Icon name="refresh" busy={localGitActivity === 'refresh'} /></i></button>{activeLocalRepository.isGitRepository && <button className={`repository-icon-button local-source-action ${localRepositoryAction}`} title={localRepositoryActionTitle} aria-label={localRepositoryActionTitle} onClick={() => { if (localRepositoryAction === 'sync') void syncLocalRepository(); else if (localRepositoryAction === 'push') void pushLocalRepository(); else if (localRepositoryAction === 'commit') void commitLocalRepository() }} disabled={localGitBusy || localRepositoryAction === 'clean' || (localRepositoryAction === 'sync' && activeTabUnsaved)}><i><Icon name={localRepositoryAction === 'sync' ? 'download' : localRepositoryAction === 'push' ? 'sync' : 'check'} busy={localGitActivity === localRepositoryAction} /></i>{localRepositoryAction === 'sync' && <b>{activeLocalRepository.behindCount}</b>}{localRepositoryAction === 'push' && activeLocalRepository.aheadCount > 0 && <b>{activeLocalRepository.aheadCount}</b>}</button>}</div>
                 {localGitError && <div className="repository-error"><Icon name="warning" />{localGitError}</div>}
@@ -5958,7 +5741,7 @@ ${documentRenderConfig.style}
               {tabScrollState.overflow && <button type="button" className="document-tab-scroll-button" disabled={!tabScrollState.canBack} aria-label="向前滚动标签页" title="向前滚动标签页" onClick={() => scrollDocumentTabs(-1)}><Icon name="chevron-left" /></button>}
               <div ref={documentTabsScrollRef} className="document-tabs-scroll" role="tablist">
                 {documentTabs.map((tab) => <div className={`document-tab ${tab.id === activeTabId ? 'active' : ''} ${tab.id === draggingTabId ? 'dragging' : ''}`} data-tab-id={tab.id} key={tab.id}>
-                  <button type="button" className="document-tab-select" role="tab" aria-selected={tab.id === activeTabId} title={tab.localPath ?? tab.name} onPointerDown={(event) => { startDocumentTabDrag(event, tab.id); if (tab.id !== activeTabId) activateDocumentTab(tab.id) }} onClick={() => { if (suppressTabClickRef.current !== tab.id) activateDocumentTab(tab.id) }}><Icon name={tab.mode === 'mermaid' ? 'svg-editor' : 'map'} /><span>{tab.name}</span>{tabHasUnsavedChanges(tab.id === activeTabId ? { ...tab, content: markdown } : tab) ? <i className="dirty" title="有未保存的修改" /> : (tab.repositoryPath || tab.localPath || tab.desktopFileId) && <i title={tab.repositoryPath ? t('Git 仓库文档') : t('已保存到磁盘')} />}</button>
+                  <button type="button" className="document-tab-select" role="tab" aria-selected={tab.id === activeTabId} title={tab.localPath ?? tab.name} onPointerDown={(event) => { startDocumentTabDrag(event, tab.id); if (tab.id !== activeTabId) activateDocumentTab(tab.id) }} onClick={() => { if (suppressTabClickRef.current !== tab.id) activateDocumentTab(tab.id) }}><Icon name={documentModeForName(tab.id === activeTabId ? fileName : tab.name) === 'mermaid' ? 'svg-editor' : 'map'} /><span>{tab.name}</span>{tabHasUnsavedChanges(tab.id === activeTabId ? { ...tab, content: markdown } : tab) ? <i className="dirty" title="有未保存的修改" /> : (tab.repositoryPath || tab.localPath || tab.desktopFileId) && <i title={tab.repositoryPath ? t('Git 仓库文档') : t('已保存到磁盘')} />}</button>
                    <button type="button" className="document-tab-close" aria-label={`关闭 ${tab.name}`} title={t('关闭标签页')} onClick={() => closeDocumentTab(tab.id)}><Icon name="x" /></button>
                 </div>)}
               </div>
@@ -5974,9 +5757,9 @@ ${documentRenderConfig.style}
                     <button type="button" onClick={() => standaloneMermaidFit?.()} disabled={!standaloneMermaidFit} title={t('适应画布')} aria-label={t('适应画布')}><Icon name="focus" /></button>
                     <button type="button" onClick={() => openPreferencesPanel('preview')} title={t('预览设置')} aria-label={t('预览设置')}><Icon name="settings" /></button>
                   </div>
-                  <StandaloneMermaidPreview key={`${previewDarkMode ? 'dark' : 'default'}:${JSON.stringify(mermaidPreviewRenderOptions)}:${renderedMarkdown}`} source={renderedMarkdown} theme={previewDarkMode ? 'dark' : 'default'} renderOptions={mermaidPreviewRenderOptions} onRendered={setStandaloneMermaidViewer} onFitReady={registerStandaloneMermaidFit} />
+                  <StandaloneMermaidPreview key={`${activeTabId}:${previewDarkMode ? 'dark' : 'default'}:${JSON.stringify(mermaidPreviewRenderOptions)}:${renderedMarkdown}`} source={renderedMarkdown} theme={previewDarkMode ? 'dark' : 'default'} renderOptions={mermaidPreviewRenderOptions} onRendered={setStandaloneMermaidViewer} onFitReady={registerStandaloneMermaidFit} />
                 </div>
-              : <div className={effectiveShowGrid ? 'map-canvas' : 'map-canvas no-grid'} onContextMenu={handlePreviewContextMenu} onPointerDown={handlePreviewBlankPointerDown} onClickCapture={handlePreviewClick} onAuxClickCapture={handlePreviewAuxClick} style={{ '--preview-background': previewBackgroundColor, '--preview-foreground': previewTextColor } as React.CSSProperties}>
+              : <div className={effectiveShowGrid ? 'map-canvas' : 'map-canvas no-grid'} onContextMenu={handlePreviewContextMenu} onPointerDown={handlePreviewBlankPointerDown} onClickCapture={handlePreviewClick} onDoubleClickCapture={openMarkmapMermaidImage} onAuxClickCapture={handlePreviewAuxClick} style={{ '--preview-background': previewBackgroundColor, '--preview-foreground': previewTextColor } as React.CSSProperties}>
                   <div className="preview-floating-tools">
                     <button type="button" className="mobile-pane-switch" onClick={() => setMobilePane('editor')} title={t('返回编辑器')}><Icon name="svg-editor" /><span>{t('编辑器')}</span></button>
                     <button type="button" onClick={() => mmRef.current?.fit()} title={t('适应画布')} aria-label={t('适应画布')}><Icon name="focus" /></button>
@@ -5992,7 +5775,7 @@ ${documentRenderConfig.style}
         <section className="mobile-tabs-sheet" role="dialog" aria-modal="true" aria-label={t('文档标签页')} onMouseDown={(event) => event.stopPropagation()}>
           <header><div><strong>{t('文档标签页')}</strong><small>{documentTabs.length} 个打开的文档</small></div><button type="button" className="header-icon" aria-label={t('关闭文档标签页')} onClick={() => setMobileTabsOpen(false)}><Icon name="x" /></button></header>
           <div className="mobile-tabs-list" role="tablist">{documentTabs.map((tab, index) => <article className={`${tab.id === activeTabId ? 'active' : ''} ${tabHasUnsavedChanges(tab.id === activeTabId ? { ...tab, content: markdown } : tab) ? 'dirty' : ''}`} key={tab.id}>
-            <button type="button" className="mobile-tab-select" role="tab" aria-selected={tab.id === activeTabId} onClick={() => activateDocumentTab(tab.id)}><span><Icon name={tab.mode === 'mermaid' ? 'svg-editor' : 'map'} /><b>{index + 1}</b></span><span><strong>{tab.name}</strong><small>{tabHasUnsavedChanges(tab.id === activeTabId ? { ...tab, content: markdown } : tab) ? t('未保存的修改') : tab.repositoryPath ? t('Git 仓库文档') : tab.localPath ? tab.localPath : tab.desktopFileId ? t('已保存到磁盘') : tab.id === activeTabId ? t('当前文档') : tab.mode === 'mermaid' ? t('Mermaid 文档') : t('Markdown 文档')}</small></span></button>
+            <button type="button" className="mobile-tab-select" role="tab" aria-selected={tab.id === activeTabId} onClick={() => activateDocumentTab(tab.id)}><span><Icon name={documentModeForName(tab.id === activeTabId ? fileName : tab.name) === 'mermaid' ? 'svg-editor' : 'map'} /><b>{index + 1}</b></span><span><strong>{tab.name}</strong><small>{tabHasUnsavedChanges(tab.id === activeTabId ? { ...tab, content: markdown } : tab) ? t('未保存的修改') : tab.repositoryPath ? t('Git 仓库文档') : tab.localPath ? tab.localPath : tab.desktopFileId ? t('已保存到磁盘') : tab.id === activeTabId ? t('当前文档') : documentModeForName(tab.id === activeTabId ? fileName : tab.name) === 'mermaid' ? t('Mermaid 文档') : t('Markdown 文档')}</small></span></button>
             <button type="button" className="mobile-tab-close" aria-label={`关闭 ${tab.name}`} onClick={() => closeDocumentTab(tab.id)}><Icon name="x" /></button>
           </article>)}</div>
           <footer><button type="button" onClick={() => { setMobileTabsOpen(false); void chooseMarkdownFile() }}><Icon name="folder" />{t('打开文件')}</button><button type="button" onClick={createBlankDocumentTab} aria-label={t('新建 Markdown 文件')}><Icon name="file-plus" />Markdown</button><button type="button" onClick={createMermaidDocumentTab} aria-label={t('新建 Mermaid 文档')}><Icon name="mermaid-svg" />Mermaid</button></footer>
@@ -6136,7 +5919,7 @@ ${documentRenderConfig.style}
                   <label className={`switch-field ${documentRenderConfig.showGrid !== undefined ? 'code-controlled' : ''}`}><span><strong>{t('点阵背景')}</strong><small>{documentRenderConfig.showGrid !== undefined ? t('由 Frontmatter 代码控制') : t('辅助观察画布移动与缩放')}</small></span><input type="checkbox" checked={effectiveShowGrid} disabled={documentRenderConfig.showGrid !== undefined} onChange={(event) => updateSettings('showGrid', event.target.checked)} /></label>
                   <label className="switch-field"><span><strong>{t('点击预览节点定位')}</strong><small>{t('点击右侧思维导图节点时，编辑器自动跳转到对应的 Markdown 内容。')}</small></span><input type="checkbox" checked={settings.previewNodeNavigation} onChange={(event) => updateSettings('previewNodeNavigation', event.target.checked)} /></label>
                   <div className="preferences-section-heading"><strong>{t('扩展预览')}</strong><small>{t('控制 Markdown 中 Mermaid 代码块的预览方式。')}</small></div>
-                  <label className="switch-field experimental-setting"><span><strong>{t('Mermaid 代码块预览')} <b>{t('实验性')}</b></strong><small>{t('将 Markdown 中的 mermaid 代码块显示为 SVG 缩略图，可全屏查看；不会改变 Markmap 导出内容。')}</small></span><input type="checkbox" checked={settings.previewMermaid} onChange={(event) => updateSettings('previewMermaid', event.target.checked)} /></label>
+                  <label className="switch-field experimental-setting"><span><strong>{t('Mermaid 代码块预览')} <b>{t('实验性')}</b></strong><small>{t('将 Mermaid 代码块显示为节点内的 SVG 图片，双击可全屏查看。导出思维导图时会包含图片。')}</small></span><input type="checkbox" checked={settings.previewMermaid} onChange={(event) => updateSettings('previewMermaid', event.target.checked)} /></label>
                   <label className="switch-field"><span><strong>{t('增强 Mermaid 主题')}</strong><small>{t('按当前 Markdown 主题使用专属图表配色；关闭后恢复 Mermaid 原生主题。')}</small></span><input type="checkbox" checked={settings.mermaidEnhancedTheme} onChange={(event) => updateSettings('mermaidEnhancedTheme', event.target.checked)} /></label>
                   <label className="switch-field"><span><strong>{t('纵向 Timeline 美化')}</strong><small>{t('将 Timeline 渲染为适合长文本和移动端的纵向节点卡片；关闭后使用原生布局。')}</small></span><input type="checkbox" checked={settings.mermaidVerticalTimeline} onChange={(event) => updateSettings('mermaidVerticalTimeline', event.target.checked)} /></label>
                   <label className={`field ${settings.mermaidVerticalTimeline ? '' : 'code-controlled'}`}><span>{t('Timeline 横向宽度')} <b>{settings.mermaidTimelineWidth}px</b></span><input type="range" min={MERMAID_TIMELINE_WIDTH_MIN} max={MERMAID_TIMELINE_WIDTH_MAX} step={MERMAID_TIMELINE_WIDTH_STEP} value={settings.mermaidTimelineWidth} disabled={!settings.mermaidVerticalTimeline} onChange={(event) => updateSettings('mermaidTimelineWidth', normalizeMermaidTimelineWidth(Number(event.target.value)))} /><small>{t('调整纵向 Timeline 的卡片画布宽度，默认 480px；预览会自动缩放以适应可用空间。')}</small></label>
