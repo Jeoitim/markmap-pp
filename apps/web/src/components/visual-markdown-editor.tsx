@@ -17,9 +17,12 @@ import 'katex/dist/katex.min.css'
 import remarkMath from 'remark-math'
 import { useI18n } from '../i18n-hook'
 import type { EditorCommand } from './markdown-editor'
+import { markdownThemePalette, type MarkdownThemeKey } from './markdown-theme'
 import type { MermaidDiagram, MermaidRenderOptions } from './mermaid-renderer'
 import { visualMarkSchemaName, type VisualInlineMark, type VisualInlineStyle } from './visual-inline-format'
 import { createVisualCodeBlock, visualCodeSelection, type VisualCodeBlockConfig } from './visual-code-block'
+import { visualCodeHighlight } from './visual-code-highlight'
+import { createVisualDetailsView, visualDetailsSchema, visualHtmlAtomSchema, visualHtmlBlockSchema, visualHtmlInlineSchema, visualHtmlLayoutSchema, visualHtmlMarkdownHandlers, visualHtmlRemark, visualSummarySchema } from './visual-html'
 
 export type { VisualInlineMark, VisualInlineStyle } from './visual-inline-format'
 
@@ -27,6 +30,7 @@ export interface VisualMarkdownEditorProps {
   value: string
   onChange: (value: string) => void
   dark: boolean
+  theme: MarkdownThemeKey
   mermaidOptions: MermaidRenderOptions
   onOpenMermaid: (diagram: MermaidDiagram) => void
   fontSize: number
@@ -515,7 +519,7 @@ const visualMathBlockSchema = $nodeSchema('visual_math_block', () => ({
   },
 }))
 
-const VisualMarkdownEditorInner = forwardRef<VisualMarkdownEditorHandle, VisualMarkdownEditorProps>(function VisualMarkdownEditorInner({ value, onChange, dark, mermaidOptions, onOpenMermaid, fontSize, fontFamily, fontWeight, spellCheck, spellCheckLanguage, userDictionary, onSelectionContextMenu, onSelectionChange, nativeSelectionMode = false, onOpenLink, blockShortcutLabels = {} }, ref) {
+const VisualMarkdownEditorInner = forwardRef<VisualMarkdownEditorHandle, VisualMarkdownEditorProps>(function VisualMarkdownEditorInner({ value, onChange, dark, theme, mermaidOptions, onOpenMermaid, fontSize, fontFamily, fontWeight, spellCheck, spellCheckLanguage, userDictionary, onSelectionContextMenu, onSelectionChange, nativeSelectionMode = false, onOpenLink, blockShortcutLabels = {} }, ref) {
   const { t } = useI18n()
   const [initialParts] = useState(() => splitMarkdown(value))
   const [activeBlock, setActiveBlock] = useState<ActiveBlock | null>(null)
@@ -634,6 +638,7 @@ const VisualMarkdownEditorInner = forwardRef<VisualMarkdownEditorHandle, VisualM
         ...options,
         nodeViews: {
           ...options.nodeViews,
+          visual_html_details: createVisualDetailsView,
           code_block: (node, view, getPos) => createVisualCodeBlock(
             node, view, getPos, () => codeBlockConfigRef.current, codeBlockRefreshers.current,
             (doc) => publishMarkdown(ctx.get(serializerCtx)(doc)),
@@ -644,19 +649,28 @@ const VisualMarkdownEditorInner = forwardRef<VisualMarkdownEditorHandle, VisualM
         ...options,
         handlers: {
           ...options.handlers,
+          ...visualHtmlMarkdownHandlers,
           visualStyledText: visualStyledTextMarkdownHandler,
         } as typeof options.handlers,
       }))
       ctx.get(listenerCtx).markdownUpdated((_, markdown) => publishMarkdown(markdown))
     })
+    .use(visualHtmlRemark)
     .use(commonmark)
     .use(gfm)
+    .use(visualDetailsSchema)
+    .use(visualSummarySchema)
+    .use(visualHtmlInlineSchema)
+    .use(visualHtmlAtomSchema)
+    .use(visualHtmlBlockSchema)
+    .use(visualHtmlLayoutSchema)
     .use(visualStyledTextSchema)
     .use(visualStyledTextRemark)
     .use(visualMathRemark)
     .use(visualMathInlineSchema)
     .use(visualMathBlockSchema)
     .use(visualCodeSelection)
+    .use(visualCodeHighlight)
     .use(clipboard)
     .use(listener), [])
 
@@ -1335,7 +1349,13 @@ const VisualMarkdownEditorInner = forwardRef<VisualMarkdownEditorHandle, VisualM
 
   runBlockActionRef.current = runBlockAction
 
+  const syntaxColors = markdownThemePalette[theme]
   const editorStyle = {
+    '--visual-syntax-keyword': syntaxColors.keyword,
+    '--visual-syntax-type': syntaxColors.heading,
+    '--visual-syntax-value': syntaxColors.code,
+    '--visual-syntax-title': syntaxColors.link,
+    '--visual-syntax-comment': syntaxColors.quote,
     '--visual-editor-font-size': `${fontSize}px`,
     '--visual-editor-font-family': fontFamily,
     '--visual-editor-font-weight': fontWeight,

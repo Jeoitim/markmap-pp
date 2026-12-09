@@ -321,6 +321,11 @@ svg { flex: 0 0 auto; }
 .visual-markdown-content code { padding: .13em .35em; border: 1px solid color-mix(in srgb,var(--border) 75%,transparent); border-radius: 5px; color: var(--markdown-code-color, var(--accent)); background: color-mix(in srgb,var(--markdown-code-block-bg, var(--editor-bg)) 65%,var(--panel)); font: .88em "JetBrains Mono Variable", monospace; }
 .visual-markdown-content pre { margin: 18px 0; padding: 15px 17px; overflow: auto; border: 1px solid var(--border); border-radius: 9px; color: var(--markdown-body-color, var(--text)); background: var(--markdown-code-block-bg, var(--visual-code-block-bg)); font: .88em/1.65 "JetBrains Mono Variable", monospace; }
 .visual-markdown-content pre code { padding: 0; border: 0; color: inherit; background: transparent; font: inherit; }
+.visual-code-block .hljs-keyword, .visual-code-block .hljs-selector-tag, .visual-code-block .hljs-meta { color: var(--visual-syntax-keyword); }
+.visual-code-block .hljs-type, .visual-code-block .hljs-built_in, .visual-code-block .hljs-name, .visual-code-block .hljs-tag, .visual-code-block .hljs-attr, .visual-code-block .hljs-attribute { color: var(--visual-syntax-type); }
+.visual-code-block .hljs-string, .visual-code-block .hljs-number, .visual-code-block .hljs-literal, .visual-code-block .hljs-regexp, .visual-code-block .hljs-symbol { color: var(--visual-syntax-value); }
+.visual-code-block .hljs-title, .visual-code-block .hljs-variable, .visual-code-block .hljs-operator { color: var(--visual-syntax-title); }
+.visual-code-block .hljs-comment, .visual-code-block .hljs-quote { color: var(--visual-syntax-comment); font-style: italic; }
 .visual-code-block { position: relative; margin: 18px 0; }
 .visual-code-source { position: relative; }
 .visual-markdown-content .visual-code-source pre { margin: 0; padding-inline-end: 64px; }
@@ -356,6 +361,19 @@ svg { flex: 0 0 auto; }
 .visual-markdown-content .visual-math-block .katex-display { margin: 0; min-width: max-content; }
 .visual-markdown-content .visual-math-block.ProseMirror-selectednode { outline: 2px solid color-mix(in srgb,var(--accent) 55%,transparent); outline-offset: 2px; }
 .visual-markdown-content hr { margin: 25px 0; border: 0; border-top: 1px solid var(--border); }
+.visual-markdown-content details { margin-block: 10px; border: 1px solid var(--border); border-radius: 8px; }
+.visual-markdown-content summary { padding: 7px 12px; color: var(--text); font-weight: 600; cursor: pointer; }
+.visual-markdown-content summary::marker { color: var(--muted); }
+.visual-markdown-content summary:hover::marker { color: var(--accent); }
+.visual-markdown-content details[open] > summary { border-bottom: 1px solid var(--border); }
+.visual-markdown-content details > :not(summary) { margin-inline: 12px; }
+.visual-markdown-content details > summary + * { margin-block-start: 10px; }
+.visual-markdown-content details > :last-child:not(summary) { margin-block-end: 10px; }
+.visual-html-block { margin-block: 16px; overflow-x: auto; }
+.visual-markdown-content img.visual-html-inline-image { display: inline-block; margin: 0; vertical-align: middle; }
+.visual-markdown-content kbd, .visual-markdown-content samp { font: .88em "JetBrains Mono Variable", monospace; }
+.visual-markdown-content kbd { padding: .12em .35em; border: 1px solid var(--border); border-bottom-width: 2px; border-radius: 4px; background: var(--panel); }
+.visual-markdown-content mark { padding-inline: .1em; color: inherit; background: color-mix(in srgb, #f5ca55 45%, transparent); }
 .visual-markdown-content img { display: block; max-width: 100%; height: auto; margin: 18px 0; border-radius: 8px; }
 .visual-markdown-content img[alt$='图标'], .visual-markdown-content img[alt$='icon'] { width: 44px; height: 44px; max-width: 44px; max-height: 44px; border-radius: 6px; object-fit: contain; }
 .visual-markdown-content table { width: 100%; margin: 18px 0; border-collapse: collapse; font-size: .94em; }
