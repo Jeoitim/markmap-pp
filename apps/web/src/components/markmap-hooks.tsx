@@ -6070,7 +6070,7 @@ ${documentRenderConfig.style}
           </>}
         </section>
 
-        <div className="split-handle">{!editorHidden && <div className="grab-zone" onPointerDown={startResize} onKeyDown={resizeWithKeyboard} role="separator" aria-orientation="vertical" aria-controls="workspace-editor" tabIndex={0} aria-valuemin={24} aria-valuemax={76} aria-valuenow={Math.round(editorWidth)} aria-label={t('调整编辑器与预览宽度')}><span /></div>}<button className="split-toggle" aria-controls="workspace-editor" aria-expanded={!editorHidden} onClick={toggleEditor} title={t(editorCollapsed ? '展开编辑器' : '收起编辑器')} aria-label={t(editorCollapsed ? '展开编辑器' : '收起编辑器')}><Icon name="chevron-left" /></button></div>
+        <div className="split-handle">{!editorHidden && <div className="grab-zone" onPointerDown={startResize} onKeyDown={resizeWithKeyboard} role="separator" aria-orientation="vertical" aria-controls="workspace-editor" tabIndex={0} aria-valuemin={24} aria-valuemax={76} aria-valuenow={Math.round(editorWidth)} aria-label={t('调整编辑器与预览宽度')}><span /></div>}<button className="split-toggle" aria-controls="workspace-editor" aria-expanded={!editorHidden} onClick={toggleEditor} title={t(editorCollapsed ? '展开侧栏' : '收起侧栏')} aria-label={t(editorCollapsed ? '展开侧栏' : '收起侧栏')}><Icon name="chevron-left" /></button></div>
 
         <section className="preview-pane" aria-label="思维导图预览" style={{ '--preview-background': previewBackgroundColor, '--preview-foreground': previewTextColor } as CSSProperties}>
           <>
