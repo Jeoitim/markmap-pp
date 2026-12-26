@@ -45,18 +45,49 @@ function AgentThinkingSettings({ config, onUpdate }: { config: AgentProviderConf
     onUpdate(updated)
   }
   return <fieldset className="agent-thinking-settings">
-    <legend>{t('思考强度')}</legend>
-    <label className="agent-thinking-toggle"><input type="checkbox" checked={Boolean(override)} onChange={(event) => onUpdate(event.target.checked ? Object.fromEntries(agentThinking(config).levels.map((level) => [level, ''])) : undefined)} />{t('自定义可选档位')}</label>
-    {override && <>
-      <p>{t('勾选后可在对话中选择。API 值留空时使用模型协议的档位值。')}</p>
+    <legend className="visually-hidden">{t('思考强度')}</legend>
+    <label className="agent-thinking-header">
+      <span className="agent-thinking-title">
+        <i className="agent-thinking-icon" aria-hidden="true"><AgentGlyph name="brain" /></i>
+        <span>
+          <strong>{t('思考强度')}</strong>
+          <small>{t('自定义可选档位')}</small>
+        </span>
+      </span>
+      <input
+        type="checkbox"
+        className="agent-thinking-switch"
+        aria-label={t('自定义可选档位')}
+        checked={Boolean(override)}
+        onChange={(event) => onUpdate(event.target.checked ? Object.fromEntries(agentThinking(config).levels.map((level) => [level, ''])) : undefined)}
+      />
+    </label>
+    {override && <div className="agent-thinking-body">
+      <p className="agent-thinking-desc">{t('勾选后可在对话中选择。API 值留空时使用模型协议的档位值。')}</p>
       <div className="agent-thinking-table">
-        <span aria-hidden="true">{t('思考强度')}</span><span aria-hidden="true">{t('API 值')}</span>
-        {agentThinkingLevels.map((level) => <div key={level} className="agent-thinking-row">
-          <label><input type="checkbox" checked={Object.hasOwn(override, level)} onChange={(event) => changeLevel(level, event.target.checked)} />{t(thinkingLabels[level])}</label>
-          <input aria-label={`${t(thinkingLabels[level])} ${t('API 值')}`} type="text" maxLength={80} placeholder={defaultAgentThinkingValue(config, level)} disabled={!Object.hasOwn(override, level)} value={override[level] ?? ''} onChange={(event) => onUpdate({ ...override, [level]: event.target.value })} />
-        </div>)}
+        <div className="agent-thinking-table-head" aria-hidden="true">
+          <span>{t('思考强度')}</span><span>{t('API 值')}</span>
+        </div>
+        {agentThinkingLevels.map((level) => {
+          const enabled = Object.hasOwn(override, level)
+          return <div key={level} className={`agent-thinking-row${enabled ? ' active' : ''}`}>
+            <label className="agent-thinking-level">
+              <input type="checkbox" checked={enabled} onChange={(event) => changeLevel(level, event.target.checked)} />
+              <span>{t(thinkingLabels[level])}</span>
+            </label>
+            <input
+              aria-label={`${t(thinkingLabels[level])} ${t('API 值')}`}
+              type="text"
+              maxLength={80}
+              placeholder={defaultAgentThinkingValue(config, level)}
+              disabled={!enabled}
+              value={override[level] ?? ''}
+              onChange={(event) => onUpdate({ ...override, [level]: event.target.value })}
+            />
+          </div>
+        })}
       </div>
-    </>}
+    </div>}
   </fieldset>
 }
 

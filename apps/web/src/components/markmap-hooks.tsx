@@ -900,7 +900,7 @@ const iconPaths: Record<IconName, React.ReactNode> = {
   edit: <><path d="m4 16-.8 4.8L8 20l11.2-11.2a2.8 2.8 0 0 0-4-4Z"/><path d="m13.8 6.2 4 4"/></>,
   expand: <path d="M8 3H3v5M16 3h5v5M8 21H3v-5M16 21h5v-5"/>,
   eye: <><path d="M2 12s3.6-6 10-6 10 6 10 6-3.6 6-10 6-10-6-10-6Z"/><circle cx="12" cy="12" r="2.5"/></>,
-  'file-plus': <path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9l-6-6v6h6M9 15h6m-3-3v6"/>,
+  'file-plus': <><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8l-5-5Z"/><path d="M14 3v5h5"/><path d="M9 12h6M9 16h4"/></>,
   focus: <><circle cx="12" cy="12" r="3"/><path d="M12 2v4m0 12v4M2 12h4m12 0h4"/></>,
   folder: <><path d="M3 7.5V6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3Z"/><path d="M3 9h18"/></>,
   'folder-plus': <><path d="M3 7.5V6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3Z"/><path d="M9 13h6m-3-3v6"/></>,
@@ -910,7 +910,7 @@ const iconPaths: Record<IconName, React.ReactNode> = {
   link: <><path d="M10 13a5 5 0 0 0 7.1.1l2-2A5 5 0 0 0 12 4l-1.1 1.1"/><path d="M14 11a5 5 0 0 0-7.1-.1l-2 2A5 5 0 0 0 12 20l1.1-1.1"/></>,
   map: <><path d="m3 6 6-3 6 3 6-3v15l-6 3-6-3-6 3Z"/><path d="M9 3v15m6-12v15"/></>,
   menu: <path d="M4 7h16M4 12h16M4 17h16"/>,
-  'mermaid-svg': <><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M8 8h8M8 12h5M8 16h8"/><circle cx="18" cy="12" r="1.2" fill="currentColor" stroke="none"/></>,
+  'mermaid-svg': <><rect x="8.5" y="3.5" width="7" height="4.5" rx="1.2"/><rect x="3" y="16" width="6.5" height="4.5" rx="1.2"/><rect x="14.5" y="16" width="6.5" height="4.5" rx="1.2"/><path d="M12 8v4M6.25 16v-2a2 2 0 0 1 2-2h7.5a2 2 0 0 1 2 2v2"/></>,
   minus: <path d="M5 12h14"/>,
   moon: <path d="M20 15.2A8 8 0 1 1 8.8 4 6.5 6.5 0 0 0 20 15.2Z"/>,
   more: <><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></>,
@@ -1487,6 +1487,8 @@ export default function MarkmapHooks() {
   const tabDragRef = useRef<{ id: string; pointerId: number; grabOffset: number; pointerX: number; startX: number; startScrollLeft: number; originIndex: number; tabStride: number; dragging: boolean } | null>(null)
   const suppressTabClickRef = useRef<string | null>(null)
   const [draggingTabId, setDraggingTabId] = useState<string | null>(null)
+  const [closingTabIds, setClosingTabIds] = useState<string[]>([])
+  const closingTimersRef = useRef<Map<string, number>>(new Map())
   const [tabScrollState, setTabScrollState] = useState({ overflow: false, canBack: false, canForward: false })
   const [markdown, setMarkdown] = useState(() => documentTabs[0].content)
   const [renderedMarkdown, setRenderedMarkdown] = useState(markdown)
@@ -2249,11 +2251,19 @@ export default function MarkmapHooks() {
     displayDocumentTab(tab)
   }, [activeTabId, displayDocumentTab, persistActiveDocumentTab])
 
+  useEffect(() => {
+    const timers = closingTimersRef.current
+    return () => {
+      for (const timer of timers.values()) window.clearTimeout(timer)
+      timers.clear()
+    }
+  }, [])
+
   const closeDocumentTab = useCallback((tabId: string, discardUnsaved = false) => {
+    if (closingTimersRef.current.has(tabId)) return
     const savedTabs = persistActiveDocumentTab()
     const closingIndex = savedTabs.findIndex((tab) => tab.id === tabId)
     if (closingIndex < 0) return
-    const nextTabs = savedTabs.filter((tab) => tab.id !== tabId)
     const closing = savedTabs[closingIndex]
     if (closing && tabHasUnsavedChanges(closing) && !discardUnsaved) {
       if (closing.localRepositoryId && closing.localPath) {
@@ -2272,17 +2282,40 @@ export default function MarkmapHooks() {
       setPendingCloseError('')
       return
     }
-    documentTabsRef.current = nextTabs
-    setDocumentTabs(nextTabs)
-    if (tabId !== activeTabId) return
-    if (!nextTabs.length) {
-      setActiveTabId('')
-      displayNoOpenDocument()
+    const remainingVisible = savedTabs.filter((tab) => tab.id !== tabId && !closingTimersRef.current.has(tab.id))
+    if (tabId === activeTabId) {
+      if (!remainingVisible.length) {
+        setActiveTabId('')
+        displayNoOpenDocument()
+      } else {
+        const nextIndex = Math.min(
+          Math.max(0, savedTabs.slice(0, closingIndex).filter((tab) => !closingTimersRef.current.has(tab.id)).length),
+          remainingVisible.length - 1,
+        )
+        const nextTab = remainingVisible[nextIndex]
+        setActiveTabId(nextTab.id)
+        displayDocumentTab(nextTab)
+      }
+    }
+    const skipAnimation =
+      typeof window === 'undefined' ||
+      window.innerWidth <= 720 ||
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    if (skipAnimation) {
+      const nextTabs = savedTabs.filter((tab) => tab.id !== tabId)
+      documentTabsRef.current = nextTabs
+      setDocumentTabs(nextTabs)
       return
     }
-    const nextTab = nextTabs[Math.min(closingIndex, nextTabs.length - 1)]
-    setActiveTabId(nextTab.id)
-    displayDocumentTab(nextTab)
+    setClosingTabIds((current) => (current.includes(tabId) ? current : [...current, tabId]))
+    const timer = window.setTimeout(() => {
+      closingTimersRef.current.delete(tabId)
+      const nextTabs = documentTabsRef.current.filter((tab) => tab.id !== tabId)
+      documentTabsRef.current = nextTabs
+      setDocumentTabs(nextTabs)
+      setClosingTabIds((current) => current.filter((id) => id !== tabId))
+    }, 160)
+    closingTimersRef.current.set(tabId, timer)
   }, [activeTabId, displayDocumentTab, displayNoOpenDocument, markDocumentSaved, persistActiveDocumentTab])
 
   const savePendingDocumentAndClose = useCallback(async () => {
@@ -2343,7 +2376,7 @@ export default function MarkmapHooks() {
     const scroller = documentTabsScrollRef.current
     if (!tab || !scroller) return
     const rect = tab.getBoundingClientRect()
-    tabDragRef.current = { id: tabId, pointerId: event.pointerId, grabOffset: event.clientX - rect.left, pointerX: event.clientX, startX: event.clientX, startScrollLeft: scroller.scrollLeft, originIndex: documentTabsRef.current.findIndex((item) => item.id === tabId), tabStride: rect.width + 3, dragging: false }
+    tabDragRef.current = { id: tabId, pointerId: event.pointerId, grabOffset: event.clientX - rect.left, pointerX: event.clientX, startX: event.clientX, startScrollLeft: scroller.scrollLeft, originIndex: documentTabsRef.current.findIndex((item) => item.id === tabId), tabStride: rect.width + 2, dragging: false }
   }, [])
 
   useEffect(() => {
@@ -5499,8 +5532,14 @@ ${documentRenderConfig.style}
   render();
 })();
 </script>`
-  const toolbarBackground = darkMode ? '#252a33dd' : '#ffffffdd'; const toolbarColor = darkMode ? '#f4f6f9' : '#30333a'; const toolbarBorder = darkMode ? '#4c5666' : '#dfe2e8';
-  return `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>${baseName}</title><style>html,body{margin:0;width:100%;height:100%;overflow:hidden;background:${backgroundColor}}body{font-family:system-ui,sans-serif;user-select:none}svg.markmap{display:block;width:100%;height:100%;touch-action:none}svg.markmap .markmap-node,svg.markmap .markmap-link{transition:none}.markmap-foreign,.markmap-foreign *{user-select:text}.markmap-export-toolbar{position:fixed;z-index:2;top:14px;right:14px;display:flex;gap:6px;padding:6px;border:1px solid ${toolbarBorder};border-radius:10px;background:${toolbarBackground};box-shadow:0 8px 22px #10131a1c}.markmap-export-toolbar button{display:grid;place-items:center;width:30px;height:30px;padding:0;border:1px solid ${toolbarBorder};border-radius:7px;background:${darkMode ? '#303743' : '#fff'};color:${toolbarColor};cursor:pointer;font:16px/1 system-ui,sans-serif;user-select:none}.markmap-export-toolbar button svg{display:block;width:16px;height:16px}.markmap-export-toolbar button:hover{border-color:#7056e8;color:#7056e8}</style></head><body><div class="markmap-export-toolbar" aria-label="思维导图工具"><button type="button" data-action="zoom-out" aria-label="缩小" title="缩小">−</button><button type="button" data-action="zoom-in" aria-label="放大" title="放大">＋</button><button type="button" data-action="fit" aria-label="适应画布" title="适应画布"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v4m0 12v4M2 12h4m12 0h4"/></svg></button></div>${safeSource}${script}</body></html>`
+  const toolbarAccent = (typeof getComputedStyle === 'function' ? getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() : '') || '#7056e8';
+  const toolbarBackground = darkMode ? 'rgba(24,27,33,0.84)' : 'rgba(255,255,255,0.86)';
+  const toolbarColor = darkMode ? '#d5d9e2' : '#4f5664';
+  const toolbarBorder = darkMode ? 'rgba(255,255,255,0.12)' : 'rgba(17,24,39,0.12)';
+  const toolbarHighlight = darkMode ? 'rgba(255,255,255,0.10)' : 'rgba(255,255,255,0.60)';
+  const toolbarShadow = darkMode ? '0 10px 28px rgba(0,0,0,0.38),0 2px 6px rgba(0,0,0,0.22)' : '0 8px 24px rgba(10,14,24,0.12),0 1px 4px rgba(10,14,24,0.06)';
+  const toolbarAccentBorder = toolbarAccent;
+  return `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>${baseName}</title><style>html,body{margin:0;width:100%;height:100%;overflow:hidden;background:${backgroundColor}}body{font-family:system-ui,sans-serif;user-select:none}svg.markmap{display:block;width:100%;height:100%;touch-action:none}svg.markmap .markmap-node,svg.markmap .markmap-link{transition:none}.markmap-foreign,.markmap-foreign *{user-select:text}.markmap-export-toolbar{position:fixed;z-index:2;top:14px;right:14px;display:flex;flex-direction:column;gap:8px;padding:0;border:0;background:transparent}.markmap-export-toolbar button{display:grid;place-items:center;width:36px;height:36px;padding:0;border:1px solid ${toolbarBorder};border-radius:999px;background:${toolbarBackground};color:${toolbarColor};-webkit-backdrop-filter:blur(16px) saturate(1.32);backdrop-filter:blur(16px) saturate(1.32);box-shadow:${toolbarShadow},inset 0 1px 0 ${toolbarHighlight};cursor:pointer;user-select:none;transition:color 140ms ease,border-color 140ms ease,background-color 140ms ease,transform 200ms cubic-bezier(0.22,1,0.36,1),box-shadow 140ms ease}.markmap-export-toolbar button svg{display:block;width:16px;height:16px}.markmap-export-toolbar button:hover{border-color:${toolbarAccentBorder};color:${toolbarAccent};transform:translateY(-1px) scale(1.06)}.markmap-export-toolbar button:active{transform:scale(0.94)}@media (prefers-reduced-motion:reduce){.markmap-export-toolbar button{transition:none}}</style></head><body><div class="markmap-export-toolbar" aria-label="思维导图工具"><button type="button" data-action="zoom-in" aria-label="放大" title="放大"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button><button type="button" data-action="zoom-out" aria-label="缩小" title="缩小"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/></svg></button><button type="button" data-action="fit" aria-label="适应画布" title="适应画布"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v4m0 12v4M2 12h4m12 0h4"/></svg></button></div>${safeSource}${script}</body></html>`
   }
 
   const createStandaloneMermaidExportSvg = (source: string, backgroundColor: string, darkMode: boolean, transparentBackground: boolean, renderScale = exportScale) => {
@@ -5949,15 +5988,33 @@ ${documentRenderConfig.style}
           </>}
         </section>
 
-        <div className="split-handle">{!editorHidden && <div className="grab-zone" onPointerDown={startResize} onKeyDown={resizeWithKeyboard} role="separator" aria-orientation="vertical" aria-controls="workspace-editor" tabIndex={0} aria-valuemin={24} aria-valuemax={76} aria-valuenow={Math.round(editorWidth)} aria-label={t('调整编辑器与预览宽度')}><span /></div>}<button className="split-toggle" aria-controls="workspace-editor" aria-expanded={!editorHidden} onClick={toggleEditor} title={t(editorCollapsed ? '展开编辑器' : '收起编辑器')} aria-label={t(editorCollapsed ? '展开编辑器' : '收起编辑器')}><Icon name={editorCollapsed ? 'chevron-right' : 'chevron-left'} /></button></div>
+        <div className="split-handle">{!editorHidden && <div className="grab-zone" onPointerDown={startResize} onKeyDown={resizeWithKeyboard} role="separator" aria-orientation="vertical" aria-controls="workspace-editor" tabIndex={0} aria-valuemin={24} aria-valuemax={76} aria-valuenow={Math.round(editorWidth)} aria-label={t('调整编辑器与预览宽度')}><span /></div>}<button className="split-toggle" aria-controls="workspace-editor" aria-expanded={!editorHidden} onClick={toggleEditor} title={t(editorCollapsed ? '展开编辑器' : '收起编辑器')} aria-label={t(editorCollapsed ? '展开编辑器' : '收起编辑器')}><Icon name="chevron-left" /></button></div>
 
-        <section className="preview-pane" aria-label="思维导图预览">
+        <section className="preview-pane" aria-label="思维导图预览" style={{ '--preview-background': previewBackgroundColor, '--preview-foreground': previewTextColor } as CSSProperties}>
           <>
             <nav className="document-tabs-bar" aria-label="打开的文档">
               {tabScrollState.overflow && <button type="button" className="document-tab-scroll-button" disabled={!tabScrollState.canBack} aria-label="向前滚动标签页" title="向前滚动标签页" onClick={() => scrollDocumentTabs(-1)}><Icon name="chevron-left" /></button>}
-              <div ref={documentTabsScrollRef} className="document-tabs-scroll" role="tablist">
-                {documentTabs.map((tab) => <div className={`document-tab ${tab.id === activeTabId ? 'active' : ''} ${tab.id === draggingTabId ? 'dragging' : ''}`} data-tab-id={tab.id} key={tab.id}>
-                  <button type="button" className="document-tab-select" role="tab" aria-selected={tab.id === activeTabId} title={tab.localPath ?? tab.name} onPointerDown={(event) => { startDocumentTabDrag(event, tab.id); if (tab.id !== activeTabId) activateDocumentTab(tab.id) }} onClick={() => { if (suppressTabClickRef.current !== tab.id) activateDocumentTab(tab.id) }}><Icon name={documentModeForName(tab.id === activeTabId ? fileName : tab.name) === 'mermaid' ? 'svg-editor' : 'map'} /><span>{tab.name}</span>{tabHasUnsavedChanges(tab.id === activeTabId ? { ...tab, content: markdown } : tab) ? <i className="dirty" title="有未保存的修改" /> : (tab.repositoryPath || tab.localPath || tab.desktopFileId) && <i title={tab.repositoryPath ? t('Git 仓库文档') : t('已保存到磁盘')} />}</button>
+              <div
+                ref={documentTabsScrollRef}
+                className={`document-tabs-scroll${tabScrollState.canBack ? ' can-back' : ''}${tabScrollState.canForward ? ' can-forward' : ''}`}
+                role="tablist"
+                onWheel={(event) => {
+                  const scroller = documentTabsScrollRef.current
+                  if (!scroller || scroller.scrollWidth <= scroller.clientWidth + 2) return
+                  if (Math.abs(event.deltaY) > Math.abs(event.deltaX)) {
+                    event.preventDefault()
+                    scroller.scrollLeft += event.deltaY
+                  }
+                }}
+              >
+                {documentTabs.map((tab) => <div
+                  className={`document-tab ${tab.id === activeTabId ? 'active' : ''} ${tab.id === draggingTabId ? 'dragging' : ''} ${closingTabIds.includes(tab.id) ? 'closing' : ''}`}
+                  data-tab-id={tab.id}
+                  key={tab.id}
+                  onMouseDown={(event) => { if (event.button === 1) event.preventDefault() }}
+                  onAuxClick={(event) => { if (event.button === 1) { event.preventDefault(); closeDocumentTab(tab.id) } }}
+                >
+                  <button type="button" className="document-tab-select" role="tab" aria-selected={tab.id === activeTabId} title={tab.localPath ?? tab.name} onPointerDown={(event) => { startDocumentTabDrag(event, tab.id); if (tab.id !== activeTabId) activateDocumentTab(tab.id) }} onClick={() => { if (suppressTabClickRef.current !== tab.id) activateDocumentTab(tab.id) }}><Icon name={documentModeForName(tab.id === activeTabId ? fileName : tab.name) === 'mermaid' ? 'mermaid-svg' : 'map'} /><span>{tab.name}</span>{tabHasUnsavedChanges(tab.id === activeTabId ? { ...tab, content: markdown } : tab) ? <i className="dirty" title="有未保存的修改" /> : (tab.repositoryPath || tab.localPath || tab.desktopFileId) && <i title={tab.repositoryPath ? t('Git 仓库文档') : t('已保存到磁盘')} />}</button>
                    <button type="button" className="document-tab-close" aria-label={`关闭 ${tab.name}`} title={t('关闭标签页')} onClick={() => closeDocumentTab(tab.id)}><Icon name="x" /></button>
                 </div>)}
               </div>
@@ -6022,11 +6079,11 @@ ${documentRenderConfig.style}
       {linkNotice && <div className="link-notice" role="status" aria-live="polite">{linkNotice}</div>}
 
       {activePanel && <div className="panel-backdrop" onMouseDown={() => { if (repositorySaveMode) cancelRepositorySave(); setActivePanel(null) }}>
-        <section ref={settingsPanelRef} tabIndex={-1} className={`settings-panel ${activePanel === 'preferences' ? 'preferences-panel' : ''} ${activePanel === 'help' ? 'help-panel' : ''} ${activePanel === 'about' ? 'about-panel' : ''} ${activePanel === 'github' ? 'github-panel' : ''} ${activePanel === 'links' ? 'note-links-settings-panel' : ''} ${activePanel === 'export' && exportTab === 'repository' && repositorySaveMode ? 'repository-save-panel' : ''}`} role="dialog" aria-label={activePanel === 'preferences' ? t('偏好设置') : activePanel === 'export' ? t('导出设置') : activePanel === 'github' ? 'GitHub 仓库' : activePanel === 'help' ? '使用说明' : activePanel === 'about' ? t('关于 markmap++') : activePanel === 'links' ? '笔记链接' : '显示设置'} onMouseDown={(event) => event.stopPropagation()}>
+        <section ref={settingsPanelRef} tabIndex={-1} className={`settings-panel ${activePanel === 'preferences' ? 'preferences-panel' : ''} ${activePanel === 'help' ? 'help-panel' : ''} ${activePanel === 'about' ? 'about-panel' : ''} ${activePanel === 'github' ? 'github-panel' : ''} ${activePanel === 'links' ? 'note-links-settings-panel' : ''} ${activePanel === 'export' ? 'export-panel' : ''} ${activePanel === 'export' && exportTab === 'repository' && repositorySaveMode ? 'repository-save-panel' : ''}`} role="dialog" aria-label={activePanel === 'preferences' ? t('偏好设置') : activePanel === 'export' ? t('导出设置') : activePanel === 'github' ? 'GitHub 仓库' : activePanel === 'help' ? '使用说明' : activePanel === 'about' ? t('关于 markmap++') : activePanel === 'links' ? '笔记链接' : '显示设置'} onMouseDown={(event) => event.stopPropagation()}>
           <header><div><strong>{activePanel === 'preferences' ? t('偏好设置') : activePanel === 'github' ? t('仓库设置') : activePanel === 'help' ? t('使用说明') : activePanel === 'about' ? t('关于 markmap++') : activePanel === 'links' ? t('笔记链接') : exportTab === 'repository' ? t('另存到 Git 仓库') : documentMode === 'mermaid' ? t('导出 Mermaid 文档') : t('导出思维导图')}</strong>{activePanel !== 'help' && <small>{activePanel === 'preferences' ? t('编辑器与预览的显示偏好') : activePanel === 'export' ? exportTab === 'repository' ? t(documentMode === 'mermaid' ? '选择仓库位置并暂存当前 Mermaid' : '选择仓库位置并暂存当前 Markdown') : documentMode === 'mermaid' ? t('Mermaid 图形与 .mmd 源文件') : t('选择格式与清晰度') : activePanel === 'github' ? t('在远程仓库与本地文件夹之间随时切换') : activePanel === 'about' ? t('版本、作者与上游项目鸣谢') : activePanel === 'links' ? t('反向链接、出站链接与失效目标') : t('更改会立即生效')}</small>}</div><div className="panel-header-actions"><button className="header-icon" onClick={() => { if (repositorySaveMode) cancelRepositorySave(); setActivePanel(null) }} aria-label={t('关闭')}><Icon name="x" /></button></div></header>
           {activePanel === 'github' && <div className="github-body">
             <div className="repository-settings-tabs" role="tablist"><button role="tab" aria-selected={repositorySettingsTab === 'remote'} className={repositorySettingsTab === 'remote' ? 'active' : ''} onClick={() => { setRepositorySettingsTab('remote'); if (githubConfig) setRepositorySource('remote') }}>{githubConfig ? <ProviderIcon provider={githubConfig.provider || 'github'} size={16} /> : <Icon name="github" />}<span>{t('远程仓库')}</span><b>{githubProfiles.length}</b></button><button role="tab" aria-selected={repositorySettingsTab === 'local'} className={repositorySettingsTab === 'local' ? 'active' : ''} onClick={() => { setRepositorySettingsTab('local'); if (localGitState.activeId) setRepositorySource('local') }}><ProviderIcon provider="local-git" size={16} /><span>{t('本地文件夹')}</span><b>{localGitState.repositories.length}</b></button></div>
-            {repositorySettingsTab === 'remote' ? !githubConfig || addingRemoteRepository ? <RepositoryWizard
+            <div key={repositorySettingsTab} className="github-panel-stage">{repositorySettingsTab === 'remote' ? !githubConfig || addingRemoteRepository ? <RepositoryWizard
               currentConfig={githubConfig ? {
                 provider: githubConfig.provider || 'github',
                 owner: githubConfig.owner,
@@ -6118,7 +6175,7 @@ ${documentRenderConfig.style}
               {localGitNotice && <div className="github-notice"><Icon name="check" />{localGitNotice}</div>}
               <div className="local-repository-cards">{localGitState.repositories.map((repository) => <article className={repository.id === localGitState.activeId ? 'active' : ''} key={repository.id}><button type="button" className="local-repository-select" onClick={() => void selectLocalRepository(repository.id)}>{repository.isGitRepository ? <ProviderIcon provider="local-git" size={17} /> : <Icon name="folder" />}<span><strong>{repository.name}</strong><small title={repository.root}>{repository.root}</small><em>{repository.isGitRepository && `${repository.branch} · ${repository.remoteLabel || t('仅本地')} · `}{t(`${repository.files.filter((file) => file.gitStatus !== 'D').length} 个文档`)}</em></span></button><button type="button" className="local-repository-forget" aria-label={`移除 ${repository.name} 的打开记录`} title="仅移除记录，不删除文件" onClick={() => void forgetLocalRepository(repository.id)}><Icon name="x" /></button></article>)}</div>
               {!localGitState.repositories.length && <div className="local-repositories-empty">{t('还没有打开过本地文件夹。')}</div>}
-            </div>}
+            </div>}</div>
           </div>}
           {activePanel === 'links' && activeRepoPath && <NoteLinksPanel embedded activePath={activeRepoPath} backlinks={backlinks} outgoing={outgoingLinks} indexedCount={repositoryIndexes.length} totalCount={repositoryPaths.length} loading={githubBusyAction === 'load-repository'} onOpenBacklink={(entry) => { setActivePanel(null); void openRepositoryLocation(entry.sourcePath, entry.line) }} onOpenOutgoing={(entry) => { if (!entry.broken) { setActivePanel(null); void openRepositoryLink(entry.href) } }} onIndexAll={() => void loadAllRepositoryNotes()} />}
           {activePanel === 'about' && <div className="about-body">
@@ -6130,7 +6187,7 @@ ${documentRenderConfig.style}
           {activePanel === 'help' && <div className="help-body">
             <div className="help-tip-stage" role="region" aria-roledescription="carousel" aria-label="使用说明提示卡片" onTouchStart={startHelpSwipe} onTouchEnd={endHelpSwipe}>
               <button type="button" className="help-tip-nav" onClick={() => moveHelpTip(-1)} aria-label="上一条说明"><Icon name="chevron-left" /></button>
-              <article className="help-tip-card" aria-live="polite">
+              <article key={helpTipIndex} className="help-tip-card" aria-live="polite">
                 <div className="help-tip-heading"><span>{currentHelpTip.kicker}</span><small>{helpTipIndex + 1} / {HELP_TIP_COUNT}</small></div>
                 <h2>{currentHelpTip.title}</h2>
                 <p className="help-tip-description">{currentHelpTip.description}</p>
@@ -6154,7 +6211,7 @@ ${documentRenderConfig.style}
             </nav>
             <div className="preferences-content">
               <div className="preferences-page-toolbar"><div><strong>{preferenceSectionTitle}</strong><small>{t('当前页设置会立即生效')}</small></div><button className="reset-settings-button" type="button" onClick={() => resetPreferenceSection(preferenceSection)}><Icon name="refresh" />{t('恢复默认设置')}</button></div>
-              {preferenceSection === 'editor' && <div className="settings-body preferences-section-body">
+              {preferenceSection === 'editor' && <div key="editor" className="settings-body preferences-section-body">
                 <div className="preferences-section-heading"><strong>{t('编辑体验')}</strong><small>{t('控制源码、视觉模式和输入辅助。')}</small></div>
                 <section className="editor-mode-setting" aria-labelledby="editor-mode-setting-title">
                   <div className="editor-mode-setting-copy">
@@ -6174,7 +6231,7 @@ ${documentRenderConfig.style}
                 <label className="field"><span>{t('字重')} <b>{settings.editorWeight}</b></span><input type="range" min="300" max="700" step="50" value={settings.editorWeight} onChange={(event) => updateSettings('editorWeight', Number(event.target.value))} /></label>
                 <div className="settings-note"><Icon name="warning" /><span>{t('语法检查包括标题层级、代码块闭合与缩进一致性，问题会直接标记在编辑器中。')}</span></div>
               </div>}
-              {preferenceSection === 'preview' && <div className="settings-body preferences-section-body">
+              {preferenceSection === 'preview' && <div key="preview" className="settings-body preferences-section-body">
                 {documentMode === 'mermaid' ? <>
                   <div className="settings-note"><Icon name="check" /><span>{t('这些设置只影响当前 Mermaid 预览，不会改变源代码。')}</span></div>
                   <div className="preferences-section-heading"><strong>{t('Mermaid 图表显示')}</strong><small>{t('调整独立 Mermaid 图表的文字和画布。')}</small></div>
@@ -6212,7 +6269,7 @@ ${documentRenderConfig.style}
                   <label className={`field ${settings.mermaidVerticalTimeline ? '' : 'code-controlled'}`}><span>{t('Timeline 横向宽度')} <b>{settings.mermaidTimelineWidth}px</b></span><input type="range" min={MERMAID_TIMELINE_WIDTH_MIN} max={MERMAID_TIMELINE_WIDTH_MAX} step={MERMAID_TIMELINE_WIDTH_STEP} value={settings.mermaidTimelineWidth} disabled={!settings.mermaidVerticalTimeline} onChange={(event) => updateSettings('mermaidTimelineWidth', normalizeMermaidTimelineWidth(Number(event.target.value)))} /><small>{t('调整纵向 Timeline 的卡片画布宽度，默认 480px；预览会自动缩放以适应可用空间。')}</small></label>
                 </>}
               </div>}
-              {preferenceSection === 'appearance' && <div className="settings-body preferences-section-body">
+              {preferenceSection === 'appearance' && <div key="appearance" className="settings-body preferences-section-body">
                 <div className="settings-note"><Icon name="sun" /><span>{t('Markdown 主题会同时影响应用界面、编辑器背景和预览画布；导出页面的背景单独设置。')}</span></div>
                 <div className="preferences-section-heading"><strong>{t('主题模式')}</strong><small>{t('浅色、深色和跟随系统只决定当前使用哪一套主题，不会再根据背景颜色自动切换。')}</small></div>
                 <label className="field"><span>{t('当前模式')}</span><select value={settings.themeMode} onChange={(event) => updateThemeMode(event.target.value as ThemeMode)}><option value="system">{t('跟随系统')}</option><option value="light">{t('浅色')}</option><option value="dark">{t('深色')}</option></select></label>
@@ -6229,7 +6286,7 @@ ${documentRenderConfig.style}
                 <label className="switch-field"><span><strong>{t('单独设置语法高亮')}</strong><small>{t('关闭时由当前 Markdown 主题自动决定；打开后可以固定源码高亮预设。')}</small></span><input type="checkbox" checked={settings.editorHighlightTheme !== 'follow'} onChange={(event) => updateSettings('editorHighlightTheme', event.target.checked ? activeThemePreset : 'follow')} /></label>
                 <label className={`field ${settings.editorHighlightTheme === 'follow' ? 'code-controlled' : ''}`}><span>{t('高亮预设')}</span><select value={settings.editorHighlightTheme} disabled={settings.editorHighlightTheme === 'follow'} onChange={(event) => updateSettings('editorHighlightTheme', event.target.value as EditorHighlightTheme)}><option value="follow">{t('跟随 Markdown 主题')}</option>{Object.entries({ ...lightThemePresets, ...darkThemePresets }).map(([value, preset]) => <option key={value} value={value}>{preset.label}</option>)}</select><small>{t('手动选择源码高亮颜色；默认跟随当前 Markdown 主题。')}</small></label>
               </div>}
-              {preferenceSection === 'spelling' && <div className="settings-body preferences-section-body">
+              {preferenceSection === 'spelling' && <div key="spelling" className="settings-body preferences-section-body">
                 <div className="settings-note"><Icon name="globe" /><span>{t('拼写提示由浏览器或桌面系统提供；语言会同步到源码和视觉编辑器。')}</span></div>
                 <div className="preferences-section-heading"><strong>{t('拼写检查')}</strong><small>{t('开启后，源码和视觉模式都会显示系统拼写提示。')}</small></div>
                 <label className="switch-field"><span><strong>{t('启用拼写检查')}</strong><small>{t('关闭后不会显示浏览器原生拼写标记。')}</small></span><input type="checkbox" checked={settings.editorSpellCheck} onChange={(event) => updateSettings('editorSpellCheck', event.target.checked)} /></label>
@@ -6244,7 +6301,7 @@ ${documentRenderConfig.style}
                 {dictionaryNotice && <div className="dictionary-transfer-note" role="status" aria-live="polite"><Icon name="check" />{dictionaryNotice}</div>}
                 {settings.userDictionary.length ? <div className="dictionary-chips" aria-label={t('用户词典')}>{settings.userDictionary.map((word) => <button type="button" key={word} onClick={() => removeDictionaryWord(word)} title={t('移除词条')}>{word}<Icon name="x" /></button>)}</div> : <div className="settings-note"><Icon name="check" /><span>{t('还没有自定义词条。')}</span></div>}
               </div>}
-              {preferenceSection === 'shortcuts' && <div className="settings-body preferences-section-body shortcuts-preferences-body">
+              {preferenceSection === 'shortcuts' && <div key="shortcuts" className="settings-body preferences-section-body shortcuts-preferences-body">
                 <div className="settings-note"><Icon name="settings" /><span>{t('快捷键设置说明')}</span></div>
                 <div className="preferences-section-heading"><strong>{t('快捷键')}</strong><small>{t('自定义键盘快捷键。')}</small></div>
                 {shortcutNotice && <div className="shortcut-notice" role="status" aria-live="polite"><Icon name="warning" />{shortcutNotice}</div>}
@@ -6273,7 +6330,7 @@ ${documentRenderConfig.style}
                 </div>
                 <small className="shortcut-help-text">{t('编辑时按 Esc 取消；同一组合键不能分配给多个操作。')}</small>
               </div>}
-              {preferenceSection === 'global' && <div className="settings-body preferences-section-body">
+              {preferenceSection === 'global' && <div key="global" className="settings-body preferences-section-body">
                 <div className="settings-note"><Icon name="settings" /><span>{t('全局设置会影响后续打开的文档和仓库视图；已经打开的内容会立即使用新的排序和保存策略。')}</span></div>
                 <div className="preferences-section-heading"><strong>{t('保存策略')}</strong><small>{t('控制编辑内容写入本地文件的时机。')}</small></div>
                 <label className="switch-field"><span><strong>{t('自动保存')}</strong><small>{desktopApi() ? t('本地仓库和桌面打开的 Markdown 会自动写回文件。') : t('浏览器会保留当前标签页内容；下载副本仍需手动执行。')}</small></span><input type="checkbox" checked={settings.autoSave} onChange={(event) => updateSettings('autoSave', event.target.checked)} /></label>
