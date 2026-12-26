@@ -29,6 +29,7 @@ import guideEnglish from '../content/markmap++ guide.md?raw'
 import guideChinese from '../content/markmap++ 操作指南.md?raw'
 import { useI18n } from '../i18n-hook'
 import { GlassSelect } from './glass-select'
+import { renderDocumentHtml } from './document-export'
 import type { Locale } from '../i18n'
 import { desktopApi, saveBlob, type DesktopAppInfo, type DesktopLocalGitCommit, type DesktopLocalGitFile, type DesktopLocalGitGraph, type DesktopLocalGitRepository, type DesktopLocalGitState } from './desktop-api'
 import { createStaticPdfHtml, openPdfPrintWindow, printStaticPdf } from './pdf-export'
@@ -112,6 +113,8 @@ type TitleBarBrand = 'both' | 'icon' | 'name' | 'none'
 type EditorView = 'markdown' | 'repository' | 'agent'
 type DocumentMode = 'markdown' | 'mermaid'
 type DocumentEditorMode = 'source' | 'visual'
+type WorkspaceMode = 'mindmap' | 'editor'
+type ExportTab = 'document' | 'image' | 'repository'
 const EDITOR_MODE_KEY = 'markmap-plus-plus:editor-mode'
 
 const shortcutDefinitions = [
@@ -399,6 +402,7 @@ interface AppSettings {
   editorFont: PreviewFont
   editorWeight: number
   editorHighlightTheme: EditorHighlightTheme
+  workspaceMode: WorkspaceMode
   editorSpellCheck: boolean
   spellCheckLanguage: SpellCheckLanguage
   userDictionary: string[]
@@ -438,6 +442,7 @@ const defaultSettings: AppSettings = {
   editorFont: 'notoSans',
   editorWeight: 400,
   editorHighlightTheme: 'follow',
+  workspaceMode: 'mindmap',
   editorSpellCheck: false,
   spellCheckLanguage: 'auto',
   userDictionary: [],
@@ -1202,6 +1207,7 @@ function loadSettings(): AppSettings {
     const legacyHighlightThemes: Record<string, EditorHighlightTheme> = { violet: 'catppuccin-mocha', github: 'github-light', solarized: 'solarized-light' }
     const requestedEditorHighlightTheme = stored.editorHighlightTheme || legacyHighlightThemes[stored.highlightScheme || ''] || defaultSettings.editorHighlightTheme
     const editorHighlightTheme: EditorHighlightTheme = requestedEditorHighlightTheme === 'follow' || isMarkdownThemeKey(requestedEditorHighlightTheme) ? requestedEditorHighlightTheme : defaultSettings.editorHighlightTheme
+    const workspaceMode: WorkspaceMode = stored.workspaceMode === 'editor' || stored.workspaceMode === 'mindmap' ? stored.workspaceMode : defaultSettings.workspaceMode
     const themeMode = stored.themeMode === 'light' || stored.themeMode === 'dark' || stored.themeMode === 'system' ? stored.themeMode : defaultSettings.themeMode
     const storedLightThemePreset = typeof stored.lightThemePreset === 'string' ? stored.lightThemePreset : ''
     const storedDarkThemePreset = typeof stored.darkThemePreset === 'string' ? stored.darkThemePreset : ''
@@ -1246,6 +1252,7 @@ function loadSettings(): AppSettings {
       ...stored,
       editorFont,
       editorHighlightTheme,
+      workspaceMode,
       previewFont,
       markmapEnhancedTheme: typeof stored.markmapEnhancedTheme === 'boolean' ? stored.markmapEnhancedTheme : defaultSettings.markmapEnhancedTheme,
       mermaidEnhancedTheme: typeof stored.mermaidEnhancedTheme === 'boolean' ? stored.mermaidEnhancedTheme : defaultSettings.mermaidEnhancedTheme,
@@ -1513,7 +1520,13 @@ export default function MarkmapHooks() {
   const [helpTipIndex, setHelpTipIndex] = useState(0)
   const [editorWidth, setEditorWidth] = useState(38)
   const [editorCollapsed, setEditorCollapsed] = useState(false)
+  const lastLeftSidebarTabRef = useRef<'repository' | 'agent'>(editorView === 'agent' ? 'agent' : 'repository')
+  useEffect(() => {
+    if (editorView === 'repository' || editorView === 'agent') lastLeftSidebarTabRef.current = editorView
+  }, [editorView])
   const [compactWorkspace, setCompactWorkspace] = useState(() => window.matchMedia('(max-width: 45rem)').matches)
+  const pureEditorActive = !compactWorkspace && settings.workspaceMode === 'editor'
+  const effectiveLeftView: EditorView = pureEditorActive && editorView === 'markdown' ? lastLeftSidebarTabRef.current : editorView
   const editorHidden = editorCollapsed && !compactWorkspace
   useEffect(() => {
     const media = window.matchMedia('(max-width: 45rem)')
@@ -1539,10 +1552,13 @@ export default function MarkmapHooks() {
   const [exportScale, setExportScale] = useState(2)
   const [exportTransparentBackground, setExportTransparentBackground] = useState(false)
   const [exportTextTheme, setExportTextTheme] = useState<ExportTextTheme>('auto')
-  const [exportTab, setExportTab] = useState<'file' | 'repository'>('file')
+  const [exportTab, setExportTab] = useState<ExportTab>('image')
+  const [documentExportFormat, setDocumentExportFormat] = useState<'pdf' | 'html' | 'md'>('pdf')
+  const [documentExportTheme, setDocumentExportTheme] = useState<'follow' | MarkdownThemeKey>('follow')
   useEffect(() => {
     if (documentMode === 'mermaid' && exportFormat === 'html') setExportFormat('svg')
   }, [documentMode, exportFormat])
+  const showMindmapCanvas = documentMode !== 'mermaid' && (!pureEditorActive || (activePanel === 'export' && exportTab === 'image'))
   const [exporting, setExporting] = useState(false)
   const [exportError, setExportError] = useState('')
   const [showDiagnostics, setShowDiagnostics] = useState(false)
@@ -2015,6 +2031,22 @@ export default function MarkmapHooks() {
     ? { font: codeFont.shorthand }
     : { fontFamily: effectiveFontFamily, fontSize: effectiveFontSizeCss, fontWeight: effectiveFontWeightCss }
   const updateSettings = <K extends keyof AppSettings>(key: K, value: AppSettings[K]) => setSettings((current) => ({ ...current, [key]: value }))
+  const changeWorkspaceMode = (mode: WorkspaceMode) => {
+    updateSettings('workspaceMode', mode)
+    if (mode === 'editor') {
+      if (editorView === 'markdown') setEditorView(lastLeftSidebarTabRef.current)
+    } else {
+      setEditorView('markdown')
+    }
+  }
+  const openExportPanel = (preferredTab?: ExportTab) => {
+    setExportError('')
+    cancelRepositorySave()
+    const nextTab: ExportTab = preferredTab || (documentMode === 'mermaid' ? 'image' : (pureEditorActive || (compactWorkspace && mobilePane === 'editor') ? 'document' : 'image'))
+    if (nextTab === 'image' && documentMode === 'markdown' && exportFormat === 'md') setExportFormat('png')
+    setExportTab(nextTab)
+    setActivePanel('export')
+  }
   const updatePreviewBackground = (color: string) => {
     setSettings((current) => ({
       ...current,
@@ -2079,7 +2111,7 @@ export default function MarkmapHooks() {
   }
   const resetPreferenceSection = (section: PreferenceSection) => {
     setSettings((current) => {
-      if (section === 'editor') return { ...current, editorFontSize: defaultSettings.editorFontSize, editorFont: defaultSettings.editorFont, editorWeight: defaultSettings.editorWeight, editorHighlightTheme: defaultSettings.editorHighlightTheme }
+      if (section === 'editor') return { ...current, editorFontSize: defaultSettings.editorFontSize, editorFont: defaultSettings.editorFont, editorWeight: defaultSettings.editorWeight, editorHighlightTheme: defaultSettings.editorHighlightTheme, workspaceMode: defaultSettings.workspaceMode }
       if (section === 'preview') return { ...current, previewNodeNavigation: defaultSettings.previewNodeNavigation, previewFontSize: defaultSettings.previewFontSize, previewFont: defaultSettings.previewFont, previewWeight: defaultSettings.previewWeight, colorFreezeLevel: defaultSettings.colorFreezeLevel, showGrid: defaultSettings.showGrid, previewMermaid: defaultSettings.previewMermaid, markmapEnhancedTheme: defaultSettings.markmapEnhancedTheme, mermaidEnhancedTheme: defaultSettings.mermaidEnhancedTheme, mermaidVerticalTimeline: defaultSettings.mermaidVerticalTimeline, mermaidTimelineWidth: defaultSettings.mermaidTimelineWidth }
       if (section === 'appearance') {
         const nextDark = resolveThemeDark(defaultSettings.themeMode)
@@ -4576,7 +4608,7 @@ export default function MarkmapHooks() {
 
   useLayoutEffect(() => {
     const svg = svgRef.current
-    if (documentMode === 'mermaid' || !svg) return
+    if (!showMindmapCanvas || !svg) return
     const mm = Markmap.create(svg)
     mmRef.current = mm
     lastRenderedMarkmapTabIdRef.current = null
@@ -4595,7 +4627,7 @@ export default function MarkmapHooks() {
       if (imageRelayoutTimerRef.current !== null) window.clearTimeout(imageRelayoutTimerRef.current)
       mm.destroy(); mmRef.current = null
     }
-  }, [documentMode])
+  }, [documentMode, showMindmapCanvas])
 
   useEffect(() => {
     const syncAfterDelete = (event: KeyboardEvent) => {
@@ -4757,7 +4789,7 @@ export default function MarkmapHooks() {
   }, [activeRepoPath, markdown])
 
   useLayoutEffect(() => {
-    if (documentMode === 'mermaid') return
+    if (!showMindmapCanvas) return
     const mm = mmRef.current
     const svg = svgRef.current
     if (!mm || !svg) return
@@ -4820,7 +4852,7 @@ export default function MarkmapHooks() {
         imageRelayoutTimerRef.current = null
       }
     }
-  }, [activeTabId, documentMode, documentOwnsBranchColors, documentRenderConfig, effectiveMarkmapFont, effectiveMarkmapOptions, mermaidPreviewRenderOptions, previewBackgroundColor, previewDarkMode, settings.previewMermaid, t, viewOptions])
+  }, [activeTabId, documentMode, documentOwnsBranchColors, documentRenderConfig, effectiveMarkmapFont, effectiveMarkmapOptions, mermaidPreviewRenderOptions, previewBackgroundColor, previewDarkMode, settings.previewMermaid, showMindmapCanvas, t, viewOptions])
 
   const openMarkmapMermaidImage = (event: React.MouseEvent<HTMLDivElement>) => {
     const image = event.target
@@ -5570,6 +5602,46 @@ ${documentRenderConfig.style}
     return { source: new XMLSerializer().serializeToString(root), width, height }
   }
 
+  const exportPureDocument = async () => {
+    setExporting(true)
+    setExportError('')
+    const baseName = documentStem(fileName) || 'document'
+    const desktop = desktopApi()
+    const printWindow = documentExportFormat === 'pdf' && !desktop ? openPdfPrintWindow() : null
+    try {
+      if (documentExportFormat === 'md') {
+        await saveBlob(new Blob([markdown], { type: documentMimeType('markdown') }), `${baseName}.md`)
+      } else {
+        const themeKey: MarkdownThemeKey = documentExportTheme === 'follow' ? activeThemePreset : documentExportTheme
+        const html = await renderDocumentHtml({
+          markdown,
+          title: baseName,
+          themeKey,
+          fontFamily: previewFonts[settings.editorFont].family,
+          fontSize: settings.editorFontSize,
+          fontWeight: settings.editorWeight,
+          forPrint: documentExportFormat === 'pdf',
+          mermaidEnhancedTheme: settings.mermaidEnhancedTheme,
+          mermaidVerticalTimeline: settings.mermaidVerticalTimeline,
+          mermaidTimelineWidth: settings.mermaidTimelineWidth,
+        })
+        if (documentExportFormat === 'html') {
+          await saveBlob(new Blob([html], { type: 'text/html;charset=utf-8' }), `${baseName}.html`)
+        } else if (desktop) {
+          await desktop.savePdf({ suggestedName: `${baseName}.pdf`, html, width: 794, height: 1123, pageSize: 'A4' })
+        } else {
+          await printStaticPdf(printWindow, html, t('浏览器阻止了打印窗口，请允许弹出窗口后重试'))
+        }
+      }
+      setActivePanel(null)
+    } catch (error) {
+      if (printWindow && !printWindow.closed) printWindow.close()
+      setExportError(error instanceof Error ? error.message : '导出失败，请重试')
+    } finally {
+      setExporting(false)
+    }
+  }
+
   const exportDocument = async () => {
     setExporting(true)
     setExportError('')
@@ -5791,6 +5863,33 @@ ${documentRenderConfig.style}
   const showTitleBarIcon = settings.titleBarBrand === 'both' || settings.titleBarBrand === 'icon'
   const showTitleBarName = settings.titleBarBrand === 'both' || settings.titleBarBrand === 'name'
 
+  const renderMarkdownEditorSurface = (inPureMode: boolean) => (
+    <div className={inPureMode ? 'pure-editor-surface' : 'editor-surface'}>
+      {!hasOpenDocument && <div className="document-empty-state editor-empty-state"><Icon name="map" /><strong>当前没有打开文件</strong><span>{t('打开现有 Markdown，或新建一个空白标签页。')}</span><div><button type="button" onClick={() => void chooseMarkdownFile()}><Icon name="folder" />打开文件</button><button type="button" className="primary" onClick={createBlankDocumentTab}><Icon name="plus" />{t('新建标签页')}</button></div></div>}
+      {documentEditorMode === 'visual' ? <VisualMarkdownEditor key={activeTabId} ref={visualMarkdownEditorRef} mermaidOptions={mermaidPreviewRenderOptions} onOpenMermaid={setMermaidViewer} theme={editorHighlightTheme} value={markdown} onChange={updateMarkdown} dark={dark} fontSize={settings.editorFontSize} fontFamily={previewFonts[settings.editorFont].family} fontWeight={settings.editorWeight} spellCheck={settings.editorSpellCheck} spellCheckLanguage={settings.spellCheckLanguage} userDictionary={settings.userDictionary} blockShortcutLabels={visualBlockShortcutLabels} nativeSelectionMode={touchSelectionMode} onSelectionChange={(selection) => { if (touchSelectionMode) setMobileSelection(selection) }} onSelectionContextMenu={(selection) => setSelectionMenu(selection)} onOpenLink={(href) => void openRepositoryLink(href)} /> : <MarkdownEditor ref={markdownEditorRef} value={markdown} onChange={updateMarkdown} dark={dark} fontSize={settings.editorFontSize} fontFamily={previewFonts[settings.editorFont].family} fontWeight={settings.editorWeight} spellCheck={settings.editorSpellCheck} spellCheckLanguage={settings.spellCheckLanguage} userDictionary={settings.userDictionary} theme={editorHighlightTheme} locale={locale} mode={documentMode} nativeSelectionMode={touchSelectionMode} onSelectionChange={(selection) => { if (touchSelectionMode) setMobileSelection(selection ? { source: 'editor', ...selection } : null) }} onSelectionContextMenu={(selection) => setSelectionMenu({ source: 'editor', ...selection })} onOpenLink={(href) => void openRepositoryLink(href)} />}
+      <footer className="editor-status">
+        <button type="button" className={`lint-status ${diagnostics.length ? 'has-issues' : ''}`} onClick={() => setShowDiagnostics((value) => !value)} aria-label={diagnostics.length ? `${t('语法问题')} ${diagnostics.length}` : t('没有发现语法错误')} title={diagnostics.length ? `${t('语法问题')} ${diagnostics.length}` : t('没有发现语法错误')}><span className="lint-status-mark"><Icon name={diagnostics.length ? 'warning' : 'check'} /></span><span className="lint-status-count">{diagnostics.length}</span></button>
+        <span title={t('行数')}>{locale === 'en-US' ? `L ${lineCount}` : `${lineCount} 行`}</span>
+        <span title={t('字符数')}>{locale === 'en-US' ? `C ${markdown.length}` : `${markdown.length} 字符`}</span>
+        {activeTabUnsaved && <span className="editor-unsaved"><i />{activeLocalFile && settings.autoSave ? '自动保存中' : '未保存'}</span>}
+        <span className="editor-status-actions">
+          {agentUsesStandaloneFile && activeTabUnsaved && activeDocumentTab?.sourceKey !== 'starter' && (!desktopApi() || Boolean(activeDocumentTab?.desktopFileId)) && <button type="button" className="editor-local-save" onClick={() => void saveStandaloneDocument()} title={activeDocumentTab?.desktopFileId ? '保存到原文件' : documentMode === 'mermaid' ? '下载 Mermaid 副本' : '下载 Markdown 副本'}><Icon name="download" /><span>{activeDocumentTab?.desktopFileId ? '保存' : '下载副本'}</span></button>}
+          {activeRepoPath && <button type="button" className="editor-status-settings" onClick={() => setActivePanel('links')} title={`笔记链接 · ${backlinks.length} 个反向链接`} aria-label={`打开笔记链接面板，${backlinks.length} 个反向链接`}><Icon name="link" /></button>}
+          {documentMode === 'markdown' ? (
+            <button type="button" className="editor-status-settings editor-status-mode" onClick={() => changeDocumentEditorMode(documentEditorMode === 'visual' ? 'source' : 'visual')} title={t(documentEditorMode === 'visual' ? '切换到源码模式' : '切换到视觉模式')} aria-label={t(documentEditorMode === 'visual' ? '切换到源码模式' : '切换到视觉模式')}><Icon name={documentEditorMode === 'visual' ? 'eye' : 'code'} /></button>
+          ) : <span className="editor-status-language">Mermaid</span>}
+          <button type="button" className="editor-status-settings" onClick={() => openPreferencesPanel('editor')} title={t('编辑器设置')} aria-label={t('编辑器设置')}><Icon name="settings" /></button>
+        </span>
+      </footer>
+      {showDiagnostics && <div className="diagnostics-popover"><header><strong>{t('语法检查')}</strong><button className="header-icon" onClick={() => setShowDiagnostics(false)} aria-label={t('关闭问题列表')}><Icon name="x" /></button></header>{diagnostics.length ? diagnostics.map((item, index) => { const line = markdown.slice(0, item.from).split('\n').length; const lineLabel = locale === 'en-US' ? `Line ${line}` : `第 ${line} 行`; const jumpLabel = locale === 'en-US' ? `Jump to line ${line}` : `跳转到第 ${line} 行`; return <button key={`${item.from}-${index}`} onClick={() => { if (documentEditorMode !== 'source') changeDocumentEditorMode('source'); window.setTimeout(() => markdownEditorRef.current?.revealLine(line), 0); setShowDiagnostics(false) }} title={jumpLabel}><Icon name="warning" /><span><strong>{lineLabel}</strong><small>{item.message}</small></span></button> }) : <div className="diagnostics-empty"><Icon name="check" /><span>{t('没有发现语法错误')}</span></div>}</div>}
+    </div>
+  )
+
+  const effectiveDocumentTheme: MarkdownThemeKey = documentExportTheme === 'follow' ? activeThemePreset : documentExportTheme
+  const allThemeOptions = [...Object.entries(lightThemePresets), ...Object.entries(darkThemePresets)]
+  const activeThemeLabel = dark ? darkThemePresets[settings.darkThemePreset].label : lightThemePresets[settings.lightThemePreset].label
+  const effectiveImageExportFormat: ExportFormat = documentMode === 'markdown' && exportFormat === 'md' ? 'png' : exportFormat
+
   return (
     <main className="app-shell">
       {documentRenderConfig.style && <style>{documentRenderConfig.style}</style>}
@@ -5825,7 +5924,7 @@ ${documentRenderConfig.style}
                 {desktopApi() && <button onClick={() => { setDesktopMenuOpen(false); void openLocalGitFolder() }}><span>{t('打开本地文件夹…')}</span></button>}
                 <hr />
                 <button disabled={Boolean(activeRepoPath) || !activeTabUnsaved} onClick={() => { setDesktopMenuOpen(false); if (activeLocalFile) void saveActiveLocalDocument(); else void saveStandaloneDocument() }}><span>{t('保存')}</span><kbd>{shortcutLabel('save')}</kbd></button>
-                <button onClick={() => { setDesktopMenuOpen(false); setExportError(''); setExportFormat('md'); setExportTab('file'); setActivePanel('export') }}><span>{t('另存 / 导出…')}</span></button>
+                <button onClick={() => { setDesktopMenuOpen(false); setDocumentExportFormat('md'); openExportPanel(documentMode === 'mermaid' ? 'image' : 'document') }}><span>{t('另存 / 导出…')}</span></button>
                 <hr />
                 <button onClick={() => { setDesktopMenuOpen(false); closeDocumentTab(activeTabId) }}><span>{t('关闭标签页')}</span><kbd>{shortcutLabel('closeTab')}</kbd></button>
               </> : desktopMenuSection === 'edit' ? <>
@@ -5840,7 +5939,7 @@ ${documentRenderConfig.style}
                 <hr />
                 <button onClick={() => { setDesktopMenuOpen(false); openPreferencesPanel('editor') }}><span>{t('编辑器偏好设置')}</span></button>
               </> : desktopMenuSection === 'view' ? <>
-                <button onClick={() => { setDesktopMenuOpen(false); setEditorView('markdown') }}><span>编辑器</span></button>
+                <button onClick={() => { setDesktopMenuOpen(false); if (pureEditorActive) changeWorkspaceMode('mindmap'); else setEditorView('markdown') }}><span>编辑器</span></button>
                 <button onClick={() => { setDesktopMenuOpen(false); openGitHubPanel() }}><span>{t('仓库')}</span></button>
                 <button onClick={() => { setDesktopMenuOpen(false); setEditorView('agent') }}><span>{t('Agent')}</span></button>
                 <hr />
@@ -5862,7 +5961,7 @@ ${documentRenderConfig.style}
           <input ref={fileInputRef} className="visually-hidden" type="file" accept=".md,.markdown,.mmd,.mermaid,text/markdown,text/plain" onChange={openFile} />
           <button type="button" className="button secondary collapsible-action" onClick={() => void chooseMarkdownFile()}><Icon name="folder" /><span>打开</span></button>
           <button type="button" className="button secondary collapsible-action" onClick={undoLastChange} disabled={!canUndo} title="撤回上一次修改"><Icon name="undo" /><span>撤回</span></button>
-          <button type="button" className="button primary" aria-label={t('导出')} title={t('导出')} disabled={!hasOpenDocument} onClick={() => { setExportError(''); setExportTab('file'); setActivePanel('export') }}><Icon name="download" /><span>导出</span></button>
+          <button type="button" className="button primary" aria-label={t('导出')} title={t('导出')} disabled={!hasOpenDocument} onClick={() => openExportPanel()}><Icon name="download" /><span>导出</span></button>
           <button type="button" className="icon-button" aria-label={fullscreen ? t('退出全屏') : t('进入全屏')} title={fullscreen ? t('退出全屏') : t('全屏')} onClick={() => void toggleFullscreen()}><Icon name={fullscreen ? 'collapse' : 'expand'} /></button>
           <button type="button" className="icon-button" aria-label={dark ? t('切换浅色模式') : t('切换深色模式')} title={dark ? t('切换浅色模式') : t('切换深色模式')} onClick={toggleThemeMode}><Icon name={dark ? 'sun' : 'moon'} /></button>
           <button type="button" className="icon-button mobile-tabs-trigger" aria-label={`打开文档标签页，共 ${documentTabs.length} 个`} title={t('文档标签页')} aria-expanded={mobileTabsOpen} onClick={() => setMobileTabsOpen(true)}><Icon name="tabs" /><b>{documentTabs.length}</b></button>
@@ -5878,32 +5977,14 @@ ${documentRenderConfig.style}
         </nav>
       </header>
 
-      <section ref={workspaceRef} className={`workspace mobile-${mobilePane}${editorHidden ? ' editor-hidden' : ''}`} style={{ '--editor-share': `${editorWidth}%` } as CSSProperties}>
-        <section id="workspace-editor" className={`editor-pane ${editorHidden ? 'collapsed' : ''} ${editorView === 'repository' || editorView === 'agent' ? 'repository-view' : ''}`} aria-label="编辑器">
+      <section ref={workspaceRef} className={`workspace mobile-${mobilePane}${editorHidden ? ' editor-hidden' : ''}${pureEditorActive ? ' pure-editor-mode' : ''}`} style={{ '--editor-share': `${editorWidth}%` } as CSSProperties}>
+        <section id="workspace-editor" className={`editor-pane ${editorHidden ? 'collapsed' : ''} ${effectiveLeftView === 'repository' || effectiveLeftView === 'agent' ? 'repository-view' : ''}`} aria-label={pureEditorActive ? '仓库与 Agent' : '编辑器'}>
           {!editorHidden && <>
             <div className="pane-header">
-              <div className="editor-view-tabs"><button className={editorView === 'markdown' ? 'active' : ''} onClick={() => setEditorView('markdown')}><Icon name="svg-editor" />{t('编辑器')}</button><button className={editorView === 'repository' ? 'active' : ''} onClick={openGitHubPanel}>{repositorySource === 'local' && activeLocalRepository ? <ProviderIcon provider="local-git" size={14} /> : repositorySource === 'remote' && githubConfig ? <ProviderIcon provider={githubConfig.provider || 'github'} size={14} /> : <Icon name="github" />}仓库{changedFiles.length > 0 && <b>{changedFiles.length}</b>}</button><button className={editorView === 'agent' ? 'active' : ''} onClick={() => setEditorView('agent')} title="Agent"><Icon name="bot" />Agent</button></div>
+              <div className="editor-view-tabs">{!pureEditorActive && <button className={effectiveLeftView === 'markdown' ? 'active' : ''} onClick={() => setEditorView('markdown')}><Icon name="svg-editor" />{t('编辑器')}</button>}<button className={effectiveLeftView === 'repository' ? 'active' : ''} onClick={openGitHubPanel}>{repositorySource === 'local' && activeLocalRepository ? <ProviderIcon provider="local-git" size={14} /> : repositorySource === 'remote' && githubConfig ? <ProviderIcon provider={githubConfig.provider || 'github'} size={14} /> : <Icon name="github" />}仓库{changedFiles.length > 0 && <b>{changedFiles.length}</b>}</button><button className={effectiveLeftView === 'agent' ? 'active' : ''} onClick={() => setEditorView('agent')} title="Agent"><Icon name="bot" />Agent</button></div>
               <button type="button" className="mobile-pane-switch" onClick={() => setMobilePane('preview')} title={t(documentMode === 'mermaid' ? '切换到 Mermaid SVG 预览' : '切换到预览')}><Icon name={documentMode === 'mermaid' ? 'mermaid-svg' : 'map'} /><span>{t('预览')}</span></button>
             </div>
-              {editorView === 'markdown' ? <>
-               {!hasOpenDocument && <div className="document-empty-state editor-empty-state"><Icon name="map" /><strong>当前没有打开文件</strong><span>{t('打开现有 Markdown，或新建一个空白标签页。')}</span><div><button type="button" onClick={() => void chooseMarkdownFile()}><Icon name="folder" />打开文件</button><button type="button" className="primary" onClick={createBlankDocumentTab}><Icon name="plus" />{t('新建标签页')}</button></div></div>}
-               {documentEditorMode === 'visual' ? <VisualMarkdownEditor key={activeTabId} ref={visualMarkdownEditorRef} mermaidOptions={mermaidPreviewRenderOptions} onOpenMermaid={setMermaidViewer} theme={editorHighlightTheme} value={markdown} onChange={updateMarkdown} dark={dark} fontSize={settings.editorFontSize} fontFamily={previewFonts[settings.editorFont].family} fontWeight={settings.editorWeight} spellCheck={settings.editorSpellCheck} spellCheckLanguage={settings.spellCheckLanguage} userDictionary={settings.userDictionary} blockShortcutLabels={visualBlockShortcutLabels} nativeSelectionMode={touchSelectionMode} onSelectionChange={(selection) => { if (touchSelectionMode) setMobileSelection(selection) }} onSelectionContextMenu={(selection) => setSelectionMenu(selection)} onOpenLink={(href) => void openRepositoryLink(href)} /> : <MarkdownEditor ref={markdownEditorRef} value={markdown} onChange={updateMarkdown} dark={dark} fontSize={settings.editorFontSize} fontFamily={previewFonts[settings.editorFont].family} fontWeight={settings.editorWeight} spellCheck={settings.editorSpellCheck} spellCheckLanguage={settings.spellCheckLanguage} userDictionary={settings.userDictionary} theme={editorHighlightTheme} locale={locale} mode={documentMode} nativeSelectionMode={touchSelectionMode} onSelectionChange={(selection) => { if (touchSelectionMode) setMobileSelection(selection ? { source: 'editor', ...selection } : null) }} onSelectionContextMenu={(selection) => setSelectionMenu({ source: 'editor', ...selection })} onOpenLink={(href) => void openRepositoryLink(href)} />}
-              <footer className="editor-status">
-                <button type="button" className={`lint-status ${diagnostics.length ? 'has-issues' : ''}`} onClick={() => setShowDiagnostics((value) => !value)} aria-label={diagnostics.length ? `${t('语法问题')} ${diagnostics.length}` : t('没有发现语法错误')} title={diagnostics.length ? `${t('语法问题')} ${diagnostics.length}` : t('没有发现语法错误')}><span className="lint-status-mark"><Icon name={diagnostics.length ? 'warning' : 'check'} /></span><span className="lint-status-count">{diagnostics.length}</span></button>
-                <span title={t('行数')}>{locale === 'en-US' ? `L ${lineCount}` : `${lineCount} 行`}</span>
-                <span title={t('字符数')}>{locale === 'en-US' ? `C ${markdown.length}` : `${markdown.length} 字符`}</span>
-                {activeTabUnsaved && <span className="editor-unsaved"><i />{activeLocalFile && settings.autoSave ? '自动保存中' : '未保存'}</span>}
-                <span className="editor-status-actions">
-                  {agentUsesStandaloneFile && activeTabUnsaved && activeDocumentTab?.sourceKey !== 'starter' && (!desktopApi() || Boolean(activeDocumentTab?.desktopFileId)) && <button type="button" className="editor-local-save" onClick={() => void saveStandaloneDocument()} title={activeDocumentTab?.desktopFileId ? '保存到原文件' : documentMode === 'mermaid' ? '下载 Mermaid 副本' : '下载 Markdown 副本'}><Icon name="download" /><span>{activeDocumentTab?.desktopFileId ? '保存' : '下载副本'}</span></button>}
-                  {activeRepoPath && <button type="button" className="editor-status-settings" onClick={() => setActivePanel('links')} title={`笔记链接 · ${backlinks.length} 个反向链接`} aria-label={`打开笔记链接面板，${backlinks.length} 个反向链接`}><Icon name="link" /></button>}
-                  {documentMode === 'markdown' ? (
-                    <button type="button" className="editor-status-settings editor-status-mode" onClick={() => changeDocumentEditorMode(documentEditorMode === 'visual' ? 'source' : 'visual')} title={t(documentEditorMode === 'visual' ? '切换到源码模式' : '切换到视觉模式')} aria-label={t(documentEditorMode === 'visual' ? '切换到源码模式' : '切换到视觉模式')}><Icon name={documentEditorMode === 'visual' ? 'eye' : 'code'} /></button>
-                  ) : <span className="editor-status-language">Mermaid</span>}
-                  <button type="button" className="editor-status-settings" onClick={() => openPreferencesPanel('editor')} title={t('编辑器设置')} aria-label={t('编辑器设置')}><Icon name="settings" /></button>
-                </span>
-              </footer>
-              {showDiagnostics && <div className="diagnostics-popover"><header><strong>{t('语法检查')}</strong><button className="header-icon" onClick={() => setShowDiagnostics(false)} aria-label={t('关闭问题列表')}><Icon name="x" /></button></header>{diagnostics.length ? diagnostics.map((item, index) => { const line = markdown.slice(0, item.from).split('\n').length; const lineLabel = locale === 'en-US' ? `Line ${line}` : `第 ${line} 行`; const jumpLabel = locale === 'en-US' ? `Jump to line ${line}` : `跳转到第 ${line} 行`; return <button key={`${item.from}-${index}`} onClick={() => { if (documentEditorMode !== 'source') changeDocumentEditorMode('source'); window.setTimeout(() => markdownEditorRef.current?.revealLine(line), 0); setShowDiagnostics(false) }} title={jumpLabel}><Icon name="warning" /><span><strong>{lineLabel}</strong><small>{item.message}</small></span></button> }) : <div className="diagnostics-empty"><Icon name="check" /><span>{t('没有发现语法错误')}</span></div>}</div>}
-            </> : editorView === 'agent' ? <Suspense fallback={<div className="agent-cold-loading" role="status" aria-label={t('正在加载 Agent…')}><span className="loading-spinner" aria-hidden="true" /></div>}><AgentPanel workspaceKey={agentWorkspaceKey} workspaceLabel={agentWorkspaceLabel} workspaceKind={agentWorkspaceKind} workspaceLocator={agentWorkspace.locator} onSelectWorkspace={selectAgentWorkspace} repositoryScopeEnabled={!agentUsesStandaloneFile} canCreateFiles={!agentUsesStandaloneFile} canCommit={!agentUsesStandaloneFile && (agentUsesLocalRepository ? Boolean(agentLocalRepository?.isGitRepository) && agentLocalRepository?.branch !== 'HEAD' : Boolean(githubConfig) && !repositoryCommitRef)} files={agentFiles} activePath={agentActivePath} onApplyChange={agentApplyChange} onCreateFile={agentCreateFile} onOpenFile={(path) => { if (agentUsesLocalRepository && agentLocalRepository) void openLocalRepositoryFile(agentLocalRepository.id, path); else if (!agentUsesStandaloneFile) { const file = cachedFilesRef.current.find((item) => item.path === path); if (file) activateCachedFile(file) } }} onCommit={agentCommit} getGitContext={agentGitContext} remoteFileCount={agentFileCount} remotePaths={agentPaths} repositoryBranch={agentUsesLocalRepository && agentLocalRepository?.isGitRepository ? agentLocalRepository.branch : agentUsesStandaloneFile ? undefined : githubConfig?.branch} onLoadAllFiles={loadAgentFiles} loadingFiles={agentUsesStandaloneFile ? false : agentUsesLocalRepository ? localGitBusy : githubBusyAction === 'load-repository'} fontSize={settings.editorFontSize} fontFamily={previewFonts[settings.editorFont].family} fontWeight={settings.editorWeight} /></Suspense> : <div className="repository-workspace" style={{ fontSize: settings.editorFontSize, fontFamily: previewFonts[settings.editorFont].family, fontWeight: settings.editorWeight }}>
+              {effectiveLeftView === 'markdown' ? renderMarkdownEditorSurface(false) : effectiveLeftView === 'agent' ? <Suspense fallback={<div className="agent-cold-loading" role="status" aria-label={t('正在加载 Agent…')}><span className="loading-spinner" aria-hidden="true" /></div>}><AgentPanel workspaceKey={agentWorkspaceKey} workspaceLabel={agentWorkspaceLabel} workspaceKind={agentWorkspaceKind} workspaceLocator={agentWorkspace.locator} onSelectWorkspace={selectAgentWorkspace} repositoryScopeEnabled={!agentUsesStandaloneFile} canCreateFiles={!agentUsesStandaloneFile} canCommit={!agentUsesStandaloneFile && (agentUsesLocalRepository ? Boolean(agentLocalRepository?.isGitRepository) && agentLocalRepository?.branch !== 'HEAD' : Boolean(githubConfig) && !repositoryCommitRef)} files={agentFiles} activePath={agentActivePath} onApplyChange={agentApplyChange} onCreateFile={agentCreateFile} onOpenFile={(path) => { if (agentUsesLocalRepository && agentLocalRepository) void openLocalRepositoryFile(agentLocalRepository.id, path); else if (!agentUsesStandaloneFile) { const file = cachedFilesRef.current.find((item) => item.path === path); if (file) activateCachedFile(file) } }} onCommit={agentCommit} getGitContext={agentGitContext} remoteFileCount={agentFileCount} remotePaths={agentPaths} repositoryBranch={agentUsesLocalRepository && agentLocalRepository?.isGitRepository ? agentLocalRepository.branch : agentUsesStandaloneFile ? undefined : githubConfig?.branch} onLoadAllFiles={loadAgentFiles} loadingFiles={agentUsesStandaloneFile ? false : agentUsesLocalRepository ? localGitBusy : githubBusyAction === 'load-repository'} fontSize={settings.editorFontSize} fontFamily={previewFonts[settings.editorFont].family} fontWeight={settings.editorWeight} /></Suspense> : <div className="repository-workspace" style={{ fontSize: settings.editorFontSize, fontFamily: previewFonts[settings.editorFont].family, fontWeight: settings.editorWeight }}>
               {repositorySource === 'local' ? !activeLocalRepository ? <div className="repository-unbound"><Icon name="folder" /><strong>{t('尚未打开本地文件夹')}</strong><span>{desktopApi() ? t('打开文件夹以浏览和编辑文档。') : t('网页端不能直接访问本地文件夹，请使用桌面应用。')}</span><button onClick={() => { setRepositorySettingsTab('local'); setActivePanel('github') }}>{t('管理本地文件夹')}</button></div> : <>
                 <div className="repository-toolbar local-repository-toolbar"><div><span className="repository-toolbar-title">{activeLocalRepository.isGitRepository ? <ProviderIcon provider="local-git" size={15} className="repository-toolbar-provider" /> : <Icon name="folder" className="repository-toolbar-provider" />}<strong>{activeLocalRepository.name}</strong></span><small title={activeLocalRepository.root}>{activeLocalRepository.isGitRepository ? `${activeLocalRepository.branch} · ${activeLocalRepository.remoteLabel || '仅本地'} · ${activeLocalRepository.head || '暂无提交'}` : activeLocalRepository.root}</small></div>{activeLocalRepository.isGitRepository && <button className="discard-button" title="放弃所有未提交的 Markdown 修改" onClick={() => void discardLocalRepositoryChanges()} disabled={localGitBusy || !activeLocalRepository.markdownChangedCount}><Icon name="undo" busy={localGitActivity === 'discard'} /><span>放弃</span></button>}{renderRepositoryCreationActions(repositoryRoot, true, activeLocalRepository)}<button className="repository-icon-button" title="文件夹设置" aria-label="文件夹设置" onClick={() => { setRepositorySettingsTab('local'); setActivePanel('github') }}><i><Icon name="settings" /></i></button><button className="repository-icon-button" title={activeLocalRepository.isGitRepository ? '检查本地与远端状态' : '刷新文件树'} aria-label={activeLocalRepository.isGitRepository ? '检查本地与远端状态' : '刷新文件树'} onClick={() => void refreshLocalGitState()} disabled={localGitBusy}><i><Icon name="refresh" busy={localGitActivity === 'refresh'} /></i></button>{activeLocalRepository.isGitRepository && <button className={`repository-icon-button local-source-action ${localRepositoryAction}`} title={localRepositoryActionTitle} aria-label={localRepositoryActionTitle} onClick={() => { if (localRepositoryAction === 'sync') void syncLocalRepository(); else if (localRepositoryAction === 'push') void pushLocalRepository(); else if (localRepositoryAction === 'commit') void commitLocalRepository() }} disabled={localGitBusy || localRepositoryAction === 'clean' || (localRepositoryAction === 'sync' && activeTabUnsaved)}><i><Icon name={localRepositoryAction === 'sync' ? 'download' : localRepositoryAction === 'push' ? 'sync' : 'check'} busy={localGitActivity === localRepositoryAction} /></i>{localRepositoryAction === 'sync' && <b>{activeLocalRepository.behindCount}</b>}{localRepositoryAction === 'push' && activeLocalRepository.aheadCount > 0 && <b>{activeLocalRepository.aheadCount}</b>}</button>}</div>
                 {localGitError && <div className="repository-error"><Icon name="warning" />{localGitError}</div>}
@@ -6023,11 +6104,24 @@ ${documentRenderConfig.style}
                <button type="button" className="document-tab-new" aria-label={t('新建 Markdown 文件')} title={t('新建 Markdown 文件')} onClick={createBlankDocumentTab}><Icon name="file-plus" /></button>
               <button type="button" className="document-tab-new" aria-label={t('新建 Mermaid 文档')} title={t('新建 Mermaid 文档')} onClick={createMermaidDocumentTab}><Icon name="mermaid-svg" /></button>
              </nav>
-             {!hasOpenDocument && <div className="document-empty-state preview-empty-state"><Icon name="map" /><strong>当前没有打开文件</strong><span>新建或打开 Markdown 后，这里会显示思维导图。</span><div><button type="button" onClick={() => void chooseMarkdownFile()}><Icon name="folder" />打开文件</button><button type="button" className="primary" onClick={createBlankDocumentTab}><Icon name="plus" />{t('新建标签页')}</button></div></div>}
-            {documentMode === 'mermaid'
+             {!pureEditorActive && !hasOpenDocument && <div className="document-empty-state preview-empty-state"><Icon name="map" /><strong>当前没有打开文件</strong><span>新建或打开 Markdown 后，这里会显示思维导图。</span><div><button type="button" onClick={() => void chooseMarkdownFile()}><Icon name="folder" />打开文件</button><button type="button" className="primary" onClick={createBlankDocumentTab}><Icon name="plus" />{t('新建标签页')}</button></div></div>}
+            {pureEditorActive ? (
+              <div className="pure-editor-stage">
+                <div className="preview-floating-tools pure-editor-floating-tools">
+                  <button type="button" className="desktop-only-tool" onClick={() => changeWorkspaceMode('mindmap')} title={t(documentMode === 'mermaid' ? '切换到 Mermaid 预览' : '切换到思维导图模式')} aria-label={t(documentMode === 'mermaid' ? '切换到 Mermaid 预览' : '切换到思维导图模式')}><Icon name={documentMode === 'mermaid' ? 'mermaid-svg' : 'map'} /></button>
+                </div>
+                {renderMarkdownEditorSurface(true)}
+                {showMindmapCanvas && (
+                  <div className="map-canvas offscreen-for-export" aria-hidden="true" style={{ '--preview-background': previewBackgroundColor, '--preview-foreground': previewTextColor } as React.CSSProperties}>
+                    <svg id={MARKMAP_PREVIEW_ID} ref={svgRef} style={{ '--markmap-font': effectiveMarkmapFont, '--markmap-text-color': previewTextColor, '--markmap-circle-open-bg': previewCircleOpenBackground, '--markmap-code-bg': previewCodeBackground, '--markmap-code-color': previewCodeColor, '--markmap-a-color': previewLinkColor } as React.CSSProperties} />
+                  </div>
+                )}
+              </div>
+            ) : documentMode === 'mermaid'
               ? <div className={effectiveShowGrid ? 'standalone-mermaid-canvas' : 'standalone-mermaid-canvas no-grid'} onClickCapture={handlePreviewLinkClick} onAuxClickCapture={handlePreviewAuxClick} style={{ '--preview-background': previewBackgroundColor, '--preview-foreground': previewTextColor, '--mermaid-font-family': previewFonts[settings.previewFont].family, '--mermaid-font-size': String(settings.previewFontSize) + 'px', '--mermaid-font-weight': settings.previewWeight } as React.CSSProperties}>
                   <div className="preview-floating-tools">
                     <button type="button" className="mobile-pane-switch" onClick={() => setMobilePane('editor')} title={t('返回编辑器')}><Icon name="svg-editor" /><span>{t('编辑器')}</span></button>
+                    <button type="button" className="desktop-only-tool" onClick={() => changeWorkspaceMode('editor')} title={t('切换到纯编辑器模式')} aria-label={t('切换到纯编辑器模式')}><Icon name="svg-editor" /></button>
                     <button type="button" onClick={() => standaloneMermaidFit?.()} disabled={!standaloneMermaidFit} title={t('适应画布')} aria-label={t('适应画布')}><Icon name="focus" /></button>
                     <button type="button" onClick={() => openPreferencesPanel('preview')} title={t('预览设置')} aria-label={t('预览设置')}><Icon name="settings" /></button>
                   </div>
@@ -6036,6 +6130,7 @@ ${documentRenderConfig.style}
               : <div className={effectiveShowGrid ? 'map-canvas' : 'map-canvas no-grid'} onContextMenu={handlePreviewContextMenu} onPointerDown={handlePreviewBlankPointerDown} onClickCapture={handlePreviewClick} onDoubleClickCapture={openMarkmapMermaidImage} onAuxClickCapture={handlePreviewAuxClick} style={{ '--preview-background': previewBackgroundColor, '--preview-foreground': previewTextColor } as React.CSSProperties}>
                   <div className="preview-floating-tools">
                     <button type="button" className="mobile-pane-switch" onClick={() => setMobilePane('editor')} title={t('返回编辑器')}><Icon name="svg-editor" /><span>{t('编辑器')}</span></button>
+                    <button type="button" className="desktop-only-tool" onClick={() => changeWorkspaceMode('editor')} title={t('切换到纯编辑器模式')} aria-label={t('切换到纯编辑器模式')}><Icon name="svg-editor" /></button>
                     <button type="button" onClick={() => mmRef.current?.fit()} title={t('适应画布')} aria-label={t('适应画布')}><Icon name="focus" /></button>
                     <button type="button" onClick={() => openPreferencesPanel('preview')} title={t('预览设置')} aria-label={t('预览设置')}><Icon name="settings" /></button>
                   </div>
@@ -6081,7 +6176,7 @@ ${documentRenderConfig.style}
 
       {activePanel && <div className="panel-backdrop" onMouseDown={() => { if (repositorySaveMode) cancelRepositorySave(); setActivePanel(null) }}>
         <section ref={settingsPanelRef} tabIndex={-1} className={`settings-panel ${activePanel === 'preferences' ? 'preferences-panel' : ''} ${activePanel === 'help' ? 'help-panel' : ''} ${activePanel === 'about' ? 'about-panel' : ''} ${activePanel === 'github' ? 'github-panel' : ''} ${activePanel === 'links' ? 'note-links-settings-panel' : ''} ${activePanel === 'export' ? 'export-panel' : ''} ${activePanel === 'export' && exportTab === 'repository' && repositorySaveMode ? 'repository-save-panel' : ''}`} role="dialog" aria-label={activePanel === 'preferences' ? t('偏好设置') : activePanel === 'export' ? t('导出设置') : activePanel === 'github' ? 'GitHub 仓库' : activePanel === 'help' ? '使用说明' : activePanel === 'about' ? t('关于 markmap++') : activePanel === 'links' ? '笔记链接' : '显示设置'} onMouseDown={(event) => event.stopPropagation()}>
-          <header><div><strong>{activePanel === 'preferences' ? t('偏好设置') : activePanel === 'github' ? t('仓库设置') : activePanel === 'help' ? t('使用说明') : activePanel === 'about' ? t('关于 markmap++') : activePanel === 'links' ? t('笔记链接') : exportTab === 'repository' ? t('另存到 Git 仓库') : documentMode === 'mermaid' ? t('导出 Mermaid 文档') : t('导出思维导图')}</strong>{activePanel !== 'help' && <small>{activePanel === 'preferences' ? t('编辑器与预览的显示偏好') : activePanel === 'export' ? exportTab === 'repository' ? t(documentMode === 'mermaid' ? '选择仓库位置并暂存当前 Mermaid' : '选择仓库位置并暂存当前 Markdown') : documentMode === 'mermaid' ? t('Mermaid 图形与 .mmd 源文件') : t('选择格式与清晰度') : activePanel === 'github' ? t('在远程仓库与本地文件夹之间随时切换') : activePanel === 'about' ? t('版本、作者与上游项目鸣谢') : activePanel === 'links' ? t('反向链接、出站链接与失效目标') : t('更改会立即生效')}</small>}</div><div className="panel-header-actions"><button className="header-icon" onClick={() => { if (repositorySaveMode) cancelRepositorySave(); setActivePanel(null) }} aria-label={t('关闭')}><Icon name="x" /></button></div></header>
+          <header><div><strong>{activePanel === 'preferences' ? t('偏好设置') : activePanel === 'github' ? t('仓库设置') : activePanel === 'help' ? t('使用说明') : activePanel === 'about' ? t('关于 markmap++') : activePanel === 'links' ? t('笔记链接') : exportTab === 'repository' ? t('另存到 Git 仓库') : exportTab === 'document' ? t('导出文档') : documentMode === 'mermaid' ? t('导出 Mermaid 文档') : t('导出思维导图')}</strong>{activePanel !== 'help' && <small>{activePanel === 'preferences' ? t('编辑器与预览的显示偏好') : activePanel === 'export' ? exportTab === 'repository' ? t(documentMode === 'mermaid' ? '选择仓库位置并暂存当前 Mermaid' : '选择仓库位置并暂存当前 Markdown') : exportTab === 'document' ? t('按社区主题排版输出 PDF、HTML 或 Markdown') : documentMode === 'mermaid' ? t('Mermaid 图形与 .mmd 源文件') : t('选择格式与清晰度') : activePanel === 'github' ? t('在远程仓库与本地文件夹之间随时切换') : activePanel === 'about' ? t('版本、作者与上游项目鸣谢') : activePanel === 'links' ? t('反向链接、出站链接与失效目标') : t('更改会立即生效')}</small>}</div><div className="panel-header-actions"><button className="header-icon" onClick={() => { if (repositorySaveMode) cancelRepositorySave(); setActivePanel(null) }} aria-label={t('关闭')}><Icon name="x" /></button></div></header>
           {activePanel === 'github' && <div className="github-body">
             <div className="repository-settings-tabs" role="tablist"><button role="tab" aria-selected={repositorySettingsTab === 'remote'} className={repositorySettingsTab === 'remote' ? 'active' : ''} onClick={() => { setRepositorySettingsTab('remote'); if (githubConfig) setRepositorySource('remote') }}>{githubConfig ? <ProviderIcon provider={githubConfig.provider || 'github'} size={16} /> : <Icon name="github" />}<span>{t('远程仓库')}</span><b>{githubProfiles.length}</b></button><button role="tab" aria-selected={repositorySettingsTab === 'local'} className={repositorySettingsTab === 'local' ? 'active' : ''} onClick={() => { setRepositorySettingsTab('local'); if (localGitState.activeId) setRepositorySource('local') }}><ProviderIcon provider="local-git" size={16} /><span>{t('本地文件夹')}</span><b>{localGitState.repositories.length}</b></button></div>
             <div key={repositorySettingsTab} className="github-panel-stage">{repositorySettingsTab === 'remote' ? !githubConfig || addingRemoteRepository ? <RepositoryWizard
@@ -6225,6 +6320,16 @@ ${documentRenderConfig.style}
                     <button type="button" className={documentEditorMode === 'visual' ? 'active' : ''} role="tab" aria-selected={documentEditorMode === 'visual'} onClick={() => changeDocumentEditorMode('visual')} disabled={documentMode !== 'markdown'}><Icon name="map" /><span>{t('视觉')}</span></button>
                   </div>
                 </section>
+                {!compactWorkspace && <section className="editor-mode-setting" aria-labelledby="workspace-mode-setting-title">
+                  <div className="editor-mode-setting-copy">
+                    <div className="editor-mode-setting-title"><strong id="workspace-mode-setting-title">{t('工作区模式')}</strong></div>
+                    <small>{t('纯编辑器模式隐藏思维导图，在右侧专注写作，左侧仅保留仓库与 Agent。')}</small>
+                  </div>
+                  <div className="editor-mode-setting-tabs" role="tablist" aria-label={t('工作区模式')}>
+                    <button type="button" className={settings.workspaceMode === 'mindmap' ? 'active' : ''} role="tab" aria-selected={settings.workspaceMode === 'mindmap'} onClick={() => changeWorkspaceMode('mindmap')}><Icon name="map" /><span>{t('思维导图双栏')}</span></button>
+                    <button type="button" className={settings.workspaceMode === 'editor' ? 'active' : ''} role="tab" aria-selected={settings.workspaceMode === 'editor'} onClick={() => changeWorkspaceMode('editor')}><Icon name="svg-editor" /><span>{t('纯编辑器')}</span></button>
+                  </div>
+                </section>}
                 <div className="preferences-section-heading"><strong>{t('编辑器字体')}</strong><small>{t('编辑器和 Agent 对话共用这组字体设置。')}</small></div>
                 <div className="font-samples"><small>{t('编辑器与 AI 聊天预览')}</small><span style={{ fontFamily: previewFonts[settings.editorFont].family, fontSize: `${settings.editorFontSize}px`, fontWeight: settings.editorWeight }}>Markdown AI Chat 0123</span></div>
                 <div className="field"><span>{t('字体')}</span><GlassSelect ariaLabel={t('字体')} value={settings.editorFont} options={Object.entries(previewFonts).map(([value, font]) => ({ value, label: font.label }))} onChange={(value) => updateSettings('editorFont', value as PreviewFont)} /></div>
@@ -6348,11 +6453,34 @@ ${documentRenderConfig.style}
             </div>
           </div>}
           {activePanel === 'export' && <div className="settings-body export-panel-body">
-            <div className="export-tabs" role="tablist" aria-label={t('导出方式')}>
-              <button role="tab" aria-selected={exportTab === 'file'} className={exportTab === 'file' ? 'active' : ''} onClick={() => { setExportError(''); cancelRepositorySave(); setExportTab('file') }}><Icon name="download" /><span>{t('导出文件')}</span></button>
+            <div className={`export-tabs${documentMode === 'markdown' ? ' three-tabs' : ''}`} role="tablist" aria-label={t('导出方式')}>
+              {documentMode === 'markdown' && <button role="tab" aria-selected={exportTab === 'document'} className={exportTab === 'document' ? 'active' : ''} onClick={() => { setExportError(''); cancelRepositorySave(); setExportTab('document') }}><Icon name="file-plus" /><span>{t('导出文件')}</span></button>}
+              <button role="tab" aria-selected={exportTab === 'image'} className={exportTab === 'image' ? 'active' : ''} onClick={() => { setExportError(''); cancelRepositorySave(); if (documentMode === 'markdown' && exportFormat === 'md') setExportFormat('png'); setExportTab('image') }}><Icon name="map" /><span>{t('导出图片')}</span></button>
               <button role="tab" aria-selected={exportTab === 'repository'} className={exportTab === 'repository' ? 'active' : ''} onClick={() => { setExportError(''); cancelRepositorySave(); setExportTab('repository') }}><Icon name="github" /><span>{t('另存到仓库')}</span></button>
             </div>
-            {exportTab === 'file' ? documentMode === 'mermaid' ? <>
+            {exportTab === 'document' && documentMode === 'markdown' ? <>
+              <div className="format-grid document-format-grid">
+                <button type="button" className={documentExportFormat === 'pdf' ? 'active' : ''} onClick={() => { setExportError(''); setDocumentExportFormat('pdf') }}><strong>PDF</strong><small>{t('A4 排版文档')}</small></button>
+                <button type="button" className={documentExportFormat === 'html' ? 'active' : ''} onClick={() => { setExportError(''); setDocumentExportFormat('html') }}><strong>HTML</strong><small>{t('独立主题网页')}</small></button>
+                <button type="button" className={documentExportFormat === 'md' ? 'active' : ''} onClick={() => { setExportError(''); setDocumentExportFormat('md') }}><strong>MD</strong><small>{t('Markdown 源文件')}</small></button>
+              </div>
+              <div className="export-appearance-options">
+                <div className="export-section-heading"><strong>{t('文档主题')}</strong><small>{documentExportFormat === 'md' ? t('Markdown 源文件不包含样式信息') : t('同步社区主题配色、KaTeX 公式、代码高亮与 Mermaid 图表')}</small></div>
+                <div className={`field${documentExportFormat === 'md' ? ' code-controlled' : ''}`}>
+                  <span>{t('主题预设')}</span>
+                  <GlassSelect
+                    ariaLabel={t('文档主题')}
+                    value={documentExportTheme}
+                    disabled={documentExportFormat === 'md'}
+                    options={[{ value: 'follow', label: `${t('跟随当前主题')}（${activeThemeLabel}）` }, ...allThemeOptions.map(([value, preset]) => ({ value, label: preset.label }))]}
+                    onChange={(value) => setDocumentExportTheme(value as 'follow' | MarkdownThemeKey)}
+                  />
+                </div>
+                <div className="settings-note"><Icon name="check" /><span>{documentExportFormat === 'pdf' ? t('A4 分页排版 PDF；网页端会打开打印对话框，桌面端直接保存。') : documentExportFormat === 'html' ? locale === 'en-US' ? `Single-file HTML styled with ${allThemeOptions.find(([key]) => key === effectiveDocumentTheme)?.[1].label || effectiveDocumentTheme}.` : `输出单文件 HTML，使用「${allThemeOptions.find(([key]) => key === effectiveDocumentTheme)?.[1].label || effectiveDocumentTheme}」主题配色。` : t('保留原始 Markdown 与 YAML 元数据。')}</span></div>
+              </div>
+              {exportError && <div className="export-error"><Icon name="warning" />{exportError}</div>}
+              <button className="export-submit" disabled={exporting} onClick={() => void exportPureDocument()}><Icon name="download" busy={exporting} />{exporting ? t('正在生成…') : `${t('导出')} ${documentExportFormat.toUpperCase()}`}</button>
+            </> : exportTab === 'image' ? documentMode === 'mermaid' ? <>
               <div className="settings-note"><Icon name="check" /><span>{t('独立 Mermaid 文档导出不会经过 Markmap，支持图像文件和 Mermaid 源文件。')}</span></div>
               <div className="format-grid mermaid-format-grid">{(['png', 'jpeg', 'svg', 'pdf', 'md'] as ExportFormat[]).map((format) => <button key={format} className={exportFormat === format ? 'active' : ''} onClick={() => { setExportError(''); setExportFormat(format) }}><strong>{format === 'md' ? 'MMD' : format.toUpperCase()}</strong><small>{format === 'png' ? t('无损位图') : format === 'jpeg' ? t('JPEG 图片') : format === 'svg' ? t('矢量图像') : format === 'pdf' ? t('矢量文档') : t('Mermaid 源文件')}</small></button>)}</div>
               <label className="field"><span>{t('渲染倍率')} <b>{exportScale}×</b></span><input type="range" min="1" max="4" step="1" value={exportScale} onChange={(event) => setExportScale(Number(event.target.value))} disabled={exportFormat === 'md' || exportFormat === 'pdf'} /><small>{exportFormat === 'svg' ? t('倍率设置 SVG 画布尺寸，图形内容始终清晰') : exportFormat === 'pdf' ? t('PDF 使用当前 Mermaid 图形尺寸') : exportFormat === 'md' ? t('MMD 源文件无需倍率') : locale === 'en-US' ? `Estimated output size: ${exportScale}× the current diagram` : `预计输出尺寸为当前图形的 ${exportScale} 倍`}</small></label>
@@ -6368,8 +6496,8 @@ ${documentRenderConfig.style}
               {exportError && <div className="export-error"><Icon name="warning" />{exportError}</div>}
               <button className="export-submit" disabled={exporting} onClick={() => void exportDocument()}><Icon name="download" busy={exporting} />{exporting ? t('正在生成…') : `${t('导出')} ${exportFormat === 'md' ? 'MMD' : exportFormat.toUpperCase()}`}</button>
             </> : <>
-              <div className="format-grid markdown-format-grid">{(['png', 'jpeg', 'svg', 'pdf', 'html', 'md'] as ExportFormat[]).map((format) => <button key={format} className={exportFormat === format ? 'active' : ''} onClick={() => { setExportError(''); setExportFormat(format) }}><strong>{format === 'md' ? 'MD' : format.toUpperCase()}</strong><small>{format === 'png' ? t('无损位图') : format === 'jpeg' ? t('体积更小') : format === 'svg' ? t('矢量图像') : format === 'pdf' ? t('矢量文档') : format === 'html' ? t('网页文件') : t('源文件')}</small></button>)}</div>
-              <label className="field"><span>{t('渲染倍率')} <b>{exportScale}×</b></span><input type="range" min="1" max="4" step="1" value={exportScale} onChange={(event) => setExportScale(Number(event.target.value))} disabled={exportFormat === 'md' || exportFormat === 'pdf'} /><small>{exportFormat === 'svg' ? t('倍率设置 SVG 的画布尺寸，矢量内容始终清晰') : exportFormat === 'pdf' ? t('PDF 使用自定义页面尺寸，矢量内容无需倍率') : exportFormat === 'html' ? t('HTML 将保留可缩放矢量图') : exportFormat === 'md' ? t('Markdown 源文件无需倍率') : locale === 'en-US' ? `Expected output: ${exportScale}× the current content size` : `预计输出为当前内容尺寸的 ${exportScale} 倍`}</small></label>
+              <div className="format-grid image-format-grid">{(['png', 'jpeg', 'svg', 'pdf', 'html'] as ExportFormat[]).map((format) => <button key={format} className={effectiveImageExportFormat === format ? 'active' : ''} onClick={() => { setExportError(''); setExportFormat(format) }}><strong>{format.toUpperCase()}</strong><small>{format === 'png' ? t('无损位图') : format === 'jpeg' ? t('体积更小') : format === 'svg' ? t('矢量图像') : format === 'pdf' ? t('矢量导图') : t('交互网页')}</small></button>)}</div>
+              <label className="field"><span>{t('渲染倍率')} <b>{exportScale}×</b></span><input type="range" min="1" max="4" step="1" value={exportScale} onChange={(event) => setExportScale(Number(event.target.value))} disabled={effectiveImageExportFormat === 'pdf'} /><small>{effectiveImageExportFormat === 'svg' ? t('倍率设置 SVG 的画布尺寸，矢量内容始终清晰') : effectiveImageExportFormat === 'pdf' ? t('PDF 使用自定义页面尺寸，矢量内容无需倍率') : effectiveImageExportFormat === 'html' ? t('HTML 将保留可缩放矢量图') : locale === 'en-US' ? `Expected output: ${exportScale}× the current content size` : `预计输出为当前内容尺寸的 ${exportScale} 倍`}</small></label>
               <div className="export-appearance-options">
                 <div className="export-section-heading"><strong>{t('背景与文字')}</strong><small>{exportFormat === 'md' ? t('Markdown 源文件不包含画布样式') : t('导出文件会使用以下画布与文字主题')}</small></div>
                 <label className="export-color-field"><span>{t('背景颜色')}</span><span className="export-color-control"><input type="color" value={exportBackgroundColor} disabled={exportFormat === 'md'} onChange={(event) => updateExportBackground(event.target.value)} /><code>{exportBackgroundColor.toUpperCase()}</code></span></label>
@@ -6380,7 +6508,7 @@ ${documentRenderConfig.style}
               </div>
               {exportFormat === 'pdf' && <div className="settings-note"><Icon name="check" /><span>{t('静态矢量 PDF；网页端会打开打印对话框')}</span></div>}
               {exportError && <div className="export-error"><Icon name="warning" />{exportError}</div>}
-              <button className="export-submit" disabled={exporting} onClick={() => void exportDocument()}><Icon name="download" busy={exporting} />{exporting ? t('正在生成…') : `${t('导出')} ${exportFormat.toUpperCase()}`}</button>
+              <button className="export-submit" disabled={exporting} onClick={() => void exportDocument()}><Icon name="download" busy={exporting} />{exporting ? t('正在生成…') : `${t('导出')} ${effectiveImageExportFormat.toUpperCase()}`}</button>
             </> : repositorySaveMode ? <div className="repository-save-dialog">
               <div className="repository-save-dialog-head">
                 <div className="repository-save-breadcrumbs"><button onClick={() => setRepositorySaveFolder('')} className={!repositorySaveFolder ? 'active' : ''}>{githubConfig ? <ProviderIcon provider={githubConfig.provider || 'github'} size={15} /> : <Icon name="github" />}<span>{githubConfig?.repo || '仓库'}</span></button>{repositorySaveFolder.split('/').filter(Boolean).map((part, index, parts) => { const path = parts.slice(0, index + 1).join('/'); return <span className="repository-save-breadcrumb" key={path}><Icon name="chevron-right" /><button onClick={() => setRepositorySaveFolder(path)} className={path === repositorySaveFolder ? 'active' : ''}>{part}</button></span> })}</div>

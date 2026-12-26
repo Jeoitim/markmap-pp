@@ -469,7 +469,9 @@ function registerIpc() {
           printBackground: true,
           displayHeaderFooter: false,
           margins: { top: 0, bottom: 0, left: 0, right: 0 },
-          pageSize: { width: width / 96, height: height / 96 },
+          pageSize: request.pageSize === 'A4'
+            ? 'A4'
+            : { width: width / 96, height: height / 96 },
           preferCSSPageSize: true,
         });
         const suggestedName =

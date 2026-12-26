@@ -24,6 +24,7 @@ export interface DesktopPdfRequest {
   html: string;
   width: number;
   height: number;
+  pageSize?: 'A4';
 }
 
 export interface DesktopSaveResult {
