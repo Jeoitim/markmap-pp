@@ -8,6 +8,15 @@ outline: deep
 
 This page records the main changes that have reached a released or stable baseline. For the current package and download links, see [Web and desktop apps](/en/app/).
 
+## 1.3.1
+
+Added desktop Pure Editor mode, refined glass UI dialogs and updated the documentation site with 16:9 screenshots:
+
+- Added desktop Pure Editor mode with an Obsidian-style max reading width, keeping Repository and Agent tabs on the left while letting you switch between mind-map and pure-editor modes via a floating top-right button. Reorganized Export into Document, Image and Save to Repository tabs, supporting themed HTML and A4 PDF document export matching the active community theme.
+- Refined Agent UI: upgraded the model selector to the frosted-glass `GlassCombobox` with live filtering, and moved Edit-mode Diff review from a narrow side drawer to a spacious centered frosted-glass modal.
+- Polished workspace layout: moved the Repository Wizard cancel action into the header as “Back” to avoid overlapping platform cards, aligned the left pane header height pixel-for-pixel with the document tabs bar with a slimmer default sidebar (preserving distinct bar backgrounds so active document tabs stand out), and renamed the split collapse toggle to “Collapse sidebar / Expand sidebar”.
+- Updated the documentation site with multi-provider Git sync guides, OAuth / Auth Worker deployment docs, and regenerated true 16:9 widescreen workspace screenshots plus custom light/dark enhanced Demo Markmap renders.
+
 ## 1.3.0
 
 A major update across multi-provider Git sync, the Agent workflow and the unified frosted-glass UI:
