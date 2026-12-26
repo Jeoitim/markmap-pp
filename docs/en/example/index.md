@@ -1,85 +1,91 @@
 ---
-title: GitHub repository sync
+title: Multi-provider Git sync
+description: Connect GitHub, Gitee, AtomGit and desktop local Git through the unified 5-step wizard with OAuth, Device Flow, PAT fallback and multi-repo switching.
 outline: deep
 ---
 
-# GitHub repository sync
+# Multi-provider Git sync
 
-A GitHub repository can store Markdown, synchronize devices and provide version history. markmap++ creates a commit only after you click **Sync**; typing never pushes automatically.
+markmap++ stores and syncs Markdown and Mermaid notes across **GitHub**, **Gitee**, **AtomGit** and desktop **local Git**. Changes stay staged locally until you click **Sync**; typing never pushes automatically.
 
-## Why sync with GitHub?
+## Provider capabilities
 
-GitHub can be more than a code host. It can also be a versioned home for personal Markdown notes:
+| Provider | Web auth | Desktop auth | Atomic batch commit | Notes |
+| --- | --- | --- | --- | --- |
+| **GitHub** | GitHub App OAuth / PAT | `markmap-pp://` OAuth / Device Flow / PAT | Yes | Recommended default; single-repo least-privilege scope and branch CAS check |
+| **Gitee** | OAuth / PAT | `markmap-pp://` OAuth / PAT | Yes | Official batch commit API; account-level OAuth scope |
+| **AtomGit** | OAuth / PAT (read-only) | `markmap-pp://` OAuth / PAT (read-only) | No | **Experimental · Read-only** on web; use desktop local Git for writes |
+| **Local Git** | N/A | System credential helper / SSH | Yes | Desktop only; invokes system `git` directly for any remote host |
 
-- **Continue on any device**: use the same repository from a computer, desktop app or mobile browser.
-- **Keep history**: every sync creates a Git commit, so you can inspect changes and restore an earlier version.
-- **Avoid accidental overwrites**: the app checks the remote branch before syncing and stops when another device has pushed first.
-- **Review before pushing**: changes stay staged locally until you confirm a sync instead of creating a commit for every keystroke.
-- **Keep ownership**: use your own private repository and choose your own backup policy.
+::: tip Works without a backend
+Even with no OAuth app or Auth Worker configured, you can connect remote repositories with a manual Personal Access Token (PAT). Desktop users can also use backend-free GitHub Device Flow or local Git.
+:::
 
-## Basic Git operations
+## Unified 5-step connection wizard
 
-If you already use Git, you can inspect and manage the same repository outside the app:
+Open the **Repository** tab (or click the bottom Git icon to open **Repository settings**) and follow the wizard:
 
-| Action | Common command | Purpose |
-| --- | --- | --- |
-| Get a repository | `git clone <repository-url>` | Download it to a computer for the first time |
-| Check status | `git status` | See added, modified and deleted files |
-| Pull updates | `git pull --ff-only` | Get commits pushed from another device |
-| Commit changes | `git add .`, `git commit -m "message"` | Record a group of changes as one version |
-| Push a version | `git push` | Upload local commits to GitHub |
-| View history | `git log --oneline` | Browse previous commits |
+1. **Choose a platform**: pick **GitHub**, **Gitee**, **AtomGit** or desktop **Local Git**.
+2. **Authorize**:
+   - **Recommended web sign-in**: complete official OAuth in your browser.
+   - **Desktop automatic return (zero port conflict)**: Electron opens the system browser and returns via the Auth Worker's fixed HTTPS relay and the `markmap-pp://oauth/callback` custom protocol—no fixed local port required.
+   - **GitHub Device Flow**: desktop can display a one-time code and QR code with zero backend.
+   - **Advanced: Personal Access Token (PAT)**: expand the subtle fallback link below web sign-in to paste a token. When OAuth is not configured, the PAT form expands automatically.
+3. **Select or create a repository**: filter the list, enter `owner/repo` or a full URL, or pick from recent chips (Gitee also supports creating a private repository directly).
+4. **Select a branch**: choose the target branch (such as `main`); default and protected branches are labeled clearly.
+5. **Confirm**: review the platform, account, repository, branch and auth method summary, then click files in the tree to pull them into the local cache.
 
-The Web app uses the GitHub API for the same pull and push workflow; the desktop app can also use a local Git workspace. If you edit the same file in the app and on the command line, pull and review the diff before pushing.
+::: warning Why AtomGit is read-only on the web
+AtomGit's REST API currently exposes only single-file writes without atomic batch commits. To avoid partial writes leaving your vault inconsistent, the web app keeps AtomGit explicitly read-only. Use **Local Git** on desktop to commit and push AtomGit repositories.
+:::
 
-## Create a GitHub token
+## Creating a Personal Access Token (PAT)
 
-markmap++ needs a fine-grained personal access token to read and update your note repository. Grant access only to that repository instead of using a broad classic token.
+### GitHub fine-grained PAT (recommended)
 
-1. Sign in to GitHub and open **Settings** from the avatar menu.
-2. Find **Developer settings**, or open [Developer Settings](https://github.com/settings/apps) directly.
-3. Open **Personal access tokens → Fine-grained tokens** and click **Generate new token** in the upper-right corner.
-4. Fill in **Token name**, **Description** and **Expiration**.
-   - Choose **No expiration** only when you need a long-lived token. GitHub does not recommend non-expiring tokens. Keeping the token private and restricting it to one note repository reduces exposure, while a shorter expiration and regular rotation is safer.
-5. Under **Repository access**, choose **Only select repositories** and select your note repository.
-6. Under **Repository permissions**, set **Contents** to **Read and write** and leave other permissions at their defaults.
-7. Click **Generate token** and copy it immediately. GitHub normally shows the full token only once.
-8. Return to the markmap++ **Repository** tab and enter the repository, branch and token.
+1. Sign in to GitHub and open **Settings → Developer settings** (or [Developer Settings](https://github.com/settings/apps)).
+2. Go to **Personal access tokens → Fine-grained tokens** and click **Generate new token**.
+3. Set a name, description and expiration. If you choose **No expiration**, restrict access to a single note repository and rotate it if exposed.
+4. Under **Repository access**, select **Only select repositories** and choose your notes repository.
+5. Under **Repository permissions**, set **Contents** to **Read and write** and leave everything else at defaults.
+6. Copy the token immediately (GitHub displays it once) and paste it into markmap++.
 
-Never put the token in Markdown, repository files, screenshots, chat messages or deployment environment variables. Revoke and regenerate it immediately if you suspect that it was exposed.
+### Gitee / AtomGit PAT
 
-## Connect a repository
+- **Gitee**: generate a private token under **Settings → Security → Private tokens** with `user_info` and `projects` scopes only.
+- **AtomGit**: generate a personal access token in your account settings (read-only browsing on the web).
 
-1. Open the **Repository** tab.
-2. Enter `owner/repository` or a full GitHub repository URL.
-3. Enter the target branch, such as `main`.
-4. Enter the GitHub token and connect.
-5. Click a Markdown file in the tree to download it to the current device.
+::: danger Keep tokens secret
+Never place a PAT in Markdown notes, repository files, screenshots, chats or frontend environment variables. Revoke and regenerate immediately if you suspect exposure.
+:::
 
-## Cache and states
+## Multiple repositories & switching auth methods
+
+- **Add more repositories**: open **Repository settings → Remote repositories** and launch the wizard again. Click **Back** in the step header at any time to return to your bound repository card.
+- **Quick switching**: bound repositories show their provider icon so you can switch active vaults in one click.
+- **Switch auth method**: use **Switch auth method** on a bound card to move between OAuth, Device Flow and PAT while keeping local caches and unsaved drafts for that repository.
+
+## Cache and status markers
 
 | Marker | State |
 | --- | --- |
-| Gray dot | Exists remotely but is not pulled to this device |
-| Green dot | Local cache matches the remote |
+| Gray dot | Exists remotely, not yet pulled to this device |
+| Green dot | Local cache matches remote |
 | `A` | Added file |
 | `M` | Modified file |
 | `R` | Renamed or moved file |
 | `D` | Deleted file |
 
-The title bar shows the active file state: green means synced, orange means staged but not pushed and yellow means syncing.
+The title bar dot reflects the active document: green means synced, orange means staged locally and yellow means syncing.
 
-## Manage files
+## File management and atomic sync
 
-- Collapse folders and use gray guides to understand nesting.
-- Drag files and folders to other directories.
-- Right-click to rename, copy, cut, create, paste or delete.
-- Press Enter to confirm an inline rename and Esc to cancel.
-- Empty folders stay local until they contain a file.
+- Collapse folders and use gray indent guides to follow nesting depth.
+- Drag and drop files or folders (long-press drag on touch devices).
+- Right-click to rename, copy, cut, create, paste or delete; press `Enter` to confirm inline rename and `Esc` to cancel.
+- Empty folders remain local until they contain a file.
 
-## Sync and commit
-
-Click the purple Sync button to combine pending files in one commit. Commit messages are generated from the actions:
+Clicking the purple **Sync** button combines all pending changes into **one commit**:
 
 ```text
 update: add notes/new.md
@@ -89,17 +95,19 @@ update: delete draft.md
 update: change multiple markdown files
 ```
 
-Before syncing, the app checks whether the remote branch still matches the version pulled locally. If another device pushed a new commit, syncing stops rather than overwriting remote content.
+Before syncing, the app checks that the remote branch HEAD matches the version pulled locally and stops if another device has pushed first.
 
 ## Refresh and discard
 
-- **Refresh** reads the remote tree and latest commit without pushing local drafts.
-- **Discard** clears local staged actions and restores cached files to the latest remote commit.
+- **Refresh** fetches the remote tree and latest commit without pushing local drafts.
+- **Discard** clears all local staged actions and resets cached files to the latest remote commit.
 
 ::: danger Discard cannot be undone
-Confirm that local drafts are no longer needed before using it. Commits already pushed to GitHub are unaffected and remain recoverable through Git history.
+Verify that local drafts are no longer needed before discarding. Pushed commits remain safe in Git history.
 :::
 
-## Security
+## Security boundaries
 
-The Web app stores repository bindings and file contents in the current browser's IndexedDB; the desktop app prefers the operating system's secure cache. Tokens are not included in GitHub Pages builds, but they can access the target repository, so avoid long-term bindings on shared devices.
+- **Web**: bindings and file caches stay in IndexedDB inside the current browser and are never bundled into static builds.
+- **Desktop**: sensitive credentials use OS secure storage (Windows DPAPI, macOS Keychain or Linux keyring). On Linux without a keyring service, plaintext persistence is refused.
+- Avoid long-term bindings on shared or public devices.

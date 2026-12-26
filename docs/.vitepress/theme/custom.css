@@ -16,13 +16,13 @@
   align-items: center;
   justify-content: center;
   width: 100%;
-  max-width: 640px;
+  max-width: 680px;
 }
 
 .VPHomeHero .image-container {
-  width: min(100%, 620px);
+  width: min(100%, 660px);
   height: auto;
-  aspect-ratio: 960 / 570;
+  aspect-ratio: auto;
 }
 
 @media (min-width: 960px) {
@@ -33,17 +33,17 @@
 
 .VPHomeHero .image-src {
   width: 100% !important;
-  height: 100% !important;
+  height: auto !important;
   max-width: none !important;
   max-height: none !important;
-  object-fit: contain;
-  border: 0;
-  border-radius: 0;
-  box-shadow: none;
+  object-fit: cover;
+  border: 1px solid var(--vp-c-divider);
+  border-radius: 16px;
+  box-shadow: 0 22px 54px rgba(24, 20, 56, 0.16), 0 4px 14px rgba(24, 20, 56, 0.08);
 }
 
 .dark .VPHomeHero .image-src {
-  filter: brightness(.72) saturate(.9) contrast(1.05);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.48), 0 4px 14px rgba(0, 0, 0, 0.3);
 }
 
 .VPHomeHero .image-bg {
