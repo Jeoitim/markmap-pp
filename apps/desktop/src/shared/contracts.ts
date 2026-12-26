@@ -84,6 +84,15 @@ export interface DesktopLocalGitState {
   repositories: DesktopLocalGitRepository[];
 }
 
+export interface DesktopDeviceCodeResponse {
+  deviceCode: string;
+  userCode: string;
+  verificationUri: string;
+  verificationUriComplete?: string;
+  expiresIn: number;
+  interval: number;
+}
+
 export type DesktopUpdateStatus =
   | 'disabled'
   | 'idle'
@@ -144,6 +153,9 @@ export const desktopChannels = {
   secureCacheGet: 'desktop:secure-cache-get',
   secureCacheSet: 'desktop:secure-cache-set',
   secureCacheRemove: 'desktop:secure-cache-remove',
+  gitAuthDeviceStart: 'desktop:git-auth-device-start',
+  gitAuthDevicePoll: 'desktop:git-auth-device-poll',
+  gitAuthDeviceRefresh: 'desktop:git-auth-device-refresh',
   updateGetState: 'desktop:update-get-state',
   updateCheck: 'desktop:update-check',
   updateInstall: 'desktop:update-install',

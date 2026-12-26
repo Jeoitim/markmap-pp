@@ -34,6 +34,7 @@ The application runs entirely in the browser. No application server or database 
 - Optional dotted preview background.
 - Markdown, Mermaid, SVG, static vector PDF, PNG, JPEG, and standalone HTML export; the web PDF flow uses the print dialog and the desktop app saves directly.
 - GitHub repository browsing, persistent local drafts, file operations, status indicators, and conflict-safe manual pushes.
+- Multi-provider Git connection wizard supporting **GitHub (App OAuth+PKCE / Device Flow / PAT)**, **Gitee (OAuth / PAT / batch commits)**, **AtomGit (experimental read-only on Web)**, and desktop **Local Git**; see the [Multi-provider Git maintainer guide](docs/git-providers-maintainer.md).
 - Chat and Edit Agent modes with note retrieval, model knowledge, reviewable diffs, operation memory, and explicit Git commit approval.
 
 ## Mermaid documents and previews

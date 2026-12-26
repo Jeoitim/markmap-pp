@@ -56,6 +56,11 @@ import {
   watchLocalGitRepository,
 } from './local-git.js';
 import {
+  pollGitHubDeviceToken,
+  refreshGitHubDeviceToken,
+  startGitHubDeviceFlow,
+} from './oauth-device.js';
+import {
   getSecureValue,
   removeSecureValue,
   setSecureValue,
@@ -664,6 +669,27 @@ function registerIpc() {
       assertTrusted(event);
       if (typeof key !== 'string') throw new Error('安全缓存键无效');
       await removeSecureValue(key);
+    },
+  );
+  ipcMain.handle(
+    desktopChannels.gitAuthDeviceStart,
+    async (event, clientId: unknown) => {
+      assertTrusted(event);
+      return startGitHubDeviceFlow(clientId);
+    },
+  );
+  ipcMain.handle(
+    desktopChannels.gitAuthDevicePoll,
+    async (event, clientId: unknown, deviceCode: unknown) => {
+      assertTrusted(event);
+      return pollGitHubDeviceToken(clientId, deviceCode);
+    },
+  );
+  ipcMain.handle(
+    desktopChannels.gitAuthDeviceRefresh,
+    async (event, clientId: unknown, refreshToken: unknown) => {
+      assertTrusted(event);
+      return refreshGitHubDeviceToken(clientId, refreshToken);
     },
   );
   ipcMain.handle(desktopChannels.updateGetState, (event) => {

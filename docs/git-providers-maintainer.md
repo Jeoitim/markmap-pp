@@ -126,7 +126,7 @@ http://localhost:5173/
 
 AtomGit 当前登记前 3 个线上地址，第 4 个本地地址为 `http://127.0.0.1:5173/`：AtomGit 校验不接受 `http://localhost:5173/`（提示“请输入正确的URL地址”）。
 
-> 若需要在本地用 AtomGit 登录，除了 AtomGit 应用中的回调地址外，还要确认 Worker 的 `ALLOWED_ORIGINS` 包含 `http://127.0.0.1:5173`、`ALLOWED_REDIRECT_URIS` 包含 `http://127.0.0.1:5173/`；现有白名单在未确认前不要改动。
+> Worker 的 `ALLOWED_ORIGINS` 与 `ALLOWED_REDIRECT_URIS` 已包含 `http://127.0.0.1:5173` 与 `http://127.0.0.1:5173/`，支持本地 AtomGit OAuth 登录调试。
 
 ### 6.2 OAuth 应用公开标识
 

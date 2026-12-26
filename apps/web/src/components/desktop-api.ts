@@ -116,6 +116,18 @@ export interface MarkmapDesktopApi {
     set(key: string, value: string): Promise<void>
     remove(key: string): Promise<void>
   }
+  gitAuth?: {
+    startGitHubDeviceFlow(clientId: string): Promise<{
+      deviceCode: string
+      userCode: string
+      verificationUri: string
+      verificationUriComplete?: string
+      expiresIn: number
+      interval: number
+    }>
+    pollGitHubDeviceToken(clientId: string, deviceCode: string): Promise<Record<string, unknown>>
+    refreshGitHubDeviceToken(clientId: string, refreshToken: string): Promise<Record<string, unknown>>
+  }
   updates: {
     getState(): Promise<{
       status: string

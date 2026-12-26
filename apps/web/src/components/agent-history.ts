@@ -21,7 +21,7 @@ export interface AgentWorkspaceSelectionResult {
 
 export function normalizeWorkspaceLocator(kind: AgentWorkspaceKind, locator: string) {
   const value = locator.trim()
-  if (kind === 'remote') return value.replace(/^https?:\/\/github\.com\//i, '').replace(/\.git$/i, '').replace(/^\/+|\/+$/g, '').toLowerCase()
+  if (kind === 'remote') return value.replace(/^https?:\/\/(?:www\.)?(?:github\.com|gitee\.com|atomgit\.com)\//i, '').replace(/\.git$/i, '').replace(/^\/+|\/+$/g, '').toLowerCase()
   if (kind === 'local') {
     const normalized = value.replace(/\\/g, '/').replace(/\/+/g, '/').replace(/\/$/, '')
     return normalized.length === 2 && normalized[1] === ':' ? `${normalized}/` : normalized

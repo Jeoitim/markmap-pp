@@ -47,6 +47,11 @@ jobs:
         env:
           VITE_BASE_PATH: '/${{ github.event.repository.name }}/'
           VITEPRESS_BASE_PATH: '/${{ github.event.repository.name }}/doc/'
+          VITE_GIT_AUTH_WORKER_URL: ${{ vars.VITE_GIT_AUTH_WORKER_URL }}
+          VITE_GITHUB_APP_CLIENT_ID: ${{ vars.VITE_GITHUB_APP_CLIENT_ID }}
+          VITE_GITHUB_APP_SLUG: ${{ vars.VITE_GITHUB_APP_SLUG }}
+          VITE_GITEE_OAUTH_CLIENT_ID: ${{ vars.VITE_GITEE_OAUTH_CLIENT_ID }}
+          VITE_ATOMGIT_OAUTH_CLIENT_ID: ${{ vars.VITE_ATOMGIT_OAUTH_CLIENT_ID }}
 
       - name: Upload GitHub Pages artifact
         uses: actions/upload-pages-artifact@v4

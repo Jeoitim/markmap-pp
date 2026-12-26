@@ -31,6 +31,7 @@ markmap++ 基于 [Tem-man/markmap-plus](https://github.com/Tem-man/markmap-plus)
 - 桌面端可拖动分割线调整编辑器宽度，也可收起编辑器专注预览。
 - 移动端在 Markdown 编辑与思维导图预览之间切换；手机文本选择继续使用系统选中栏，保留全选、查词等系统能力。
 - 支持浏览器全屏以及全局浅色、深色主题。
+- 多 Git 托管平台支持：统一仓库连接向导支持 **GitHub（App 网页授权 / 设备授权 / PAT）**、**Gitee（OAuth / PAT / 官方批量提交）**、**AtomGit（实验性只读浏览）** 与桌面端 **本地 Git**，详见 [多 Git 平台接入与维护指南](docs/git-providers-maintainer.md)。
 
 ### Mermaid 文档与预览
 

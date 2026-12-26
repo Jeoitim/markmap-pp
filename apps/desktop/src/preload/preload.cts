@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron'
-import type { DesktopAppInfo, DesktopLocalGitCommit, DesktopLocalGitGraph, DesktopLocalGitRepository, DesktopLocalGitState, DesktopOpenedFile, DesktopPdfRequest, DesktopSaveRequest, DesktopSaveResult, DesktopUpdateState } from '../shared/contracts.js'
+import type { DesktopAppInfo, DesktopDeviceCodeResponse, DesktopLocalGitCommit, DesktopLocalGitGraph, DesktopLocalGitRepository, DesktopLocalGitState, DesktopOpenedFile, DesktopPdfRequest, DesktopSaveRequest, DesktopSaveResult, DesktopUpdateState } from '../shared/contracts.js'
 
 const desktopChannels = {
   appInfo: 'desktop:app-info',
@@ -45,6 +45,9 @@ const desktopChannels = {
   secureCacheGet: 'desktop:secure-cache-get',
   secureCacheSet: 'desktop:secure-cache-set',
   secureCacheRemove: 'desktop:secure-cache-remove',
+  gitAuthDeviceStart: 'desktop:git-auth-device-start',
+  gitAuthDevicePoll: 'desktop:git-auth-device-poll',
+  gitAuthDeviceRefresh: 'desktop:git-auth-device-refresh',
   updateGetState: 'desktop:update-get-state',
   updateCheck: 'desktop:update-check',
   updateInstall: 'desktop:update-install',
@@ -120,6 +123,11 @@ const api = {
     get: (key: string) => ipcRenderer.invoke(desktopChannels.secureCacheGet, key) as Promise<string | null>,
     set: (key: string, value: string) => ipcRenderer.invoke(desktopChannels.secureCacheSet, key, value) as Promise<void>,
     remove: (key: string) => ipcRenderer.invoke(desktopChannels.secureCacheRemove, key) as Promise<void>,
+  },
+  gitAuth: {
+    startGitHubDeviceFlow: (clientId: string) => ipcRenderer.invoke(desktopChannels.gitAuthDeviceStart, clientId) as Promise<DesktopDeviceCodeResponse>,
+    pollGitHubDeviceToken: (clientId: string, deviceCode: string) => ipcRenderer.invoke(desktopChannels.gitAuthDevicePoll, clientId, deviceCode) as Promise<Record<string, unknown>>,
+    refreshGitHubDeviceToken: (clientId: string, refreshToken: string) => ipcRenderer.invoke(desktopChannels.gitAuthDeviceRefresh, clientId, refreshToken) as Promise<Record<string, unknown>>,
   },
   updates: {
     getState: () => ipcRenderer.invoke(desktopChannels.updateGetState) as Promise<DesktopUpdateState>,

@@ -35,6 +35,24 @@ import { inspectMarkdown } from './markdown-lint'
 import { MobileSelectionActionBar, NoteLinksPanel, RepositoryLinkPicker, SelectionActionMenu, type BacklinkEntry, type LinkTarget, type OutgoingLinkEntry } from './note-link-ui'
 import { externalDocumentUrl, indexRepositoryNote, repositoryLinkHref, repositoryMarkdownLink, resolveHeading, resolveRepositoryLink, rewriteRepositoryLinks } from './repository-links'
 import RepositoryCreateDialog, { type RepositoryEntryKind } from './repository-create-dialog'
+import RepositoryWizard, { type PendingWizardAuth } from './repository-wizard'
+import {
+  clearPendingOAuthSession,
+  exchangeOAuthCode,
+  getGitProvider,
+  getProviderCapabilities,
+  githubAppInstallUrl,
+  isAuthFailure,
+  loadPendingOAuthSession,
+  makeCredentialKey,
+  onTokenRotated,
+  parseOAuthCallbackParams,
+  saveTokenBundle,
+  sharesSameRepositoryCache,
+  validateOAuthCallback,
+  type RemoteRepositoryConfig,
+  type RemoteUser,
+} from './git'
 import {
   downloadMarkdown,
   downloadMarkdownAtCommit,
@@ -53,7 +71,6 @@ import {
   repositoryProfileId,
   saveGitHubConfig,
   saveStoredGitHubProfiles,
-  verifyRepository,
   type CachedMarkdownFile,
   type GitHubBranch,
   type GitHubFileCommit,
@@ -1528,11 +1545,10 @@ export default function MarkmapHooks() {
   const [githubConfig, setGithubConfig] = useState<GitHubConfig | null>(loadGitHubConfig)
   const [githubProfiles, setGithubProfiles] = useState<GitHubRepositoryProfile[]>([])
   const [addingRemoteRepository, setAddingRemoteRepository] = useState(false)
+  const [wizardMode, setWizardMode] = useState<'connect' | 'switch-auth'>('connect')
+  const [pendingWizardAuth, setPendingWizardAuth] = useState<PendingWizardAuth | null>(null)
   const [repositorySettingsTab, setRepositorySettingsTab] = useState<'remote' | 'local'>('remote')
   const [repositorySource, setRepositorySource] = useState<'remote' | 'local'>(() => shouldRestoreDesktopWorkspace ? desktopWorkspaceSessionRef.current?.repositorySource || 'remote' : 'remote')
-  const [repositoryInput, setRepositoryInput] = useState(() => { const config = loadGitHubConfig(); return config ? `${config.owner}/${config.repo}` : '' })
-  const [branchInput, setBranchInput] = useState(() => loadGitHubConfig()?.branch || 'main')
-  const [tokenInput, setTokenInput] = useState(() => loadGitHubConfig()?.token || '')
   const [remoteFiles, setRemoteFiles] = useState<RemoteMarkdownFile[]>([])
   const [cachedFiles, setCachedFiles] = useState<CachedMarkdownFile[]>([])
   // Agent 自动应用后可能在 React 下一次渲染前立即请求提交；ref 保证提交读取到刚写入的实时文件集合。
@@ -1674,6 +1690,124 @@ export default function MarkmapHooks() {
     if (standaloneAutosaveTimerRef.current !== null) window.clearTimeout(standaloneAutosaveTimerRef.current)
   }, [])
 
+  useEffect(() => {
+    const unsubscribe = onTokenRotated((rotatedConfig, bundle) => {
+      setGithubConfig((current) => {
+        if (!current) return current
+        if (repositoryProfileId(current) !== repositoryProfileId(rotatedConfig)) return current
+        const next: GitHubConfig = {
+          ...current,
+          token: bundle.accessToken,
+          authSession: {
+            tokenType: bundle.tokenType,
+            refreshToken: bundle.refreshToken,
+            expiresAt: bundle.expiresAt,
+            refreshTokenExpiresAt: bundle.refreshTokenExpiresAt,
+            scope: bundle.scope,
+            authMethod: bundle.authMethod,
+            account: bundle.account || current.authSession?.account,
+            createdAt: bundle.createdAt,
+            clientId: bundle.clientId,
+            installationId: bundle.installationId,
+          },
+        }
+        saveGitHubConfig(next)
+        return next
+      })
+      setGithubProfiles((current) => {
+        const next = current.map((profile) =>
+          profile.id === repositoryProfileId(rotatedConfig)
+            ? {
+                ...profile,
+                config: { ...profile.config, token: bundle.accessToken },
+                updatedAt: Date.now(),
+                lastAuthError: undefined,
+              }
+            : profile,
+        )
+        void saveStoredGitHubProfiles(next)
+        return next
+      })
+    })
+    return unsubscribe
+  }, [])
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return
+    const callback = parseOAuthCallbackParams(window.location.search)
+    if (!callback.code && !callback.error) return
+    const pending = loadPendingOAuthSession()
+    clearPendingOAuthSession()
+    // Strip authorization code and state from URL immediately so credentials never linger in history/logs.
+    const cleanUrl = new URL(window.location.href)
+    cleanUrl.searchParams.delete('code')
+    cleanUrl.searchParams.delete('state')
+    cleanUrl.searchParams.delete('error')
+    cleanUrl.searchParams.delete('error_description')
+    cleanUrl.searchParams.delete('installation_id')
+    cleanUrl.searchParams.delete('setup_action')
+    window.history.replaceState({}, document.title, cleanUrl.toString())
+
+    const validation = validateOAuthCallback(callback, pending, window.location.origin)
+    if (!validation.ok) {
+      setGithubError(validation.error)
+      setActivePanel('github')
+      setRepositorySettingsTab('remote')
+      setAddingRemoteRepository(true)
+      return
+    }
+    const { session, code } = validation
+    let disposed = false
+    setGithubBusyAction('bind')
+    setGithubError('')
+    void (async () => {
+      try {
+        const tokens = await exchangeOAuthCode(session.provider, {
+          code,
+          codeVerifier: session.codeVerifier,
+          redirectUri: session.redirectUri,
+          installationId: callback.installationId,
+        })
+        const git = getGitProvider(session.provider)
+        const user = await git.getCurrentUser({
+          provider: session.provider,
+          owner: 'placeholder',
+          repo: 'placeholder',
+          branch: 'main',
+          token: tokens.accessToken,
+          authMethod: 'oauth_pkce',
+        })
+        const key = makeCredentialKey(session.provider, user.id || user.login)
+        const storedBundle = { ...tokens, account: user }
+        await saveTokenBundle(key, storedBundle)
+        if (disposed) return
+        setPendingWizardAuth({
+          provider: session.provider,
+          authMethod: 'oauth_pkce',
+          tokenBundle: storedBundle,
+          account: user,
+          credentialKey: key,
+          intent: session.intent,
+          targetRepo: session.targetRepo,
+        })
+        setWizardMode(session.intent === 'switch-auth' ? 'switch-auth' : 'connect')
+        setRepositorySettingsTab('remote')
+        setAddingRemoteRepository(true)
+        setActivePanel('github')
+      } catch (err) {
+        if (!disposed) {
+          setGithubError(err instanceof Error ? err.message : '授权完成但获取令牌失败')
+          setActivePanel('github')
+          setRepositorySettingsTab('remote')
+          setAddingRemoteRepository(true)
+        }
+      } finally {
+        if (!disposed) setGithubBusyAction(null)
+      }
+    })()
+    return () => { disposed = true }
+  }, [])
+
   useEffect(() => { cachedFilesRef.current = cachedFiles }, [cachedFiles])
 
   useEffect(() => {
@@ -1684,9 +1818,6 @@ export default function MarkmapHooks() {
       if (!config) return
       setGithubConfig(config)
       setGithubProfiles(profiles.length ? profiles : [{ id: repositoryProfileId(config), config, updatedAt: Date.now() }])
-      setRepositoryInput(`${config.owner}/${config.repo}`)
-      setBranchInput(config.branch)
-      setTokenInput(config.token)
     }).catch(() => { if (!disposed) setGithubError('无法读取本地 GitHub 配置') })
     return () => { disposed = true }
   }, [])
@@ -2549,33 +2680,6 @@ export default function MarkmapHooks() {
     }
   }, [githubConfig])
 
-  const bindRepository = async () => {
-    const [owner, repo, extra] = repositoryInput.trim().replace(/^https:\/\/github\.com\//, '').replace(/\.git$/, '').split('/').filter(Boolean)
-    if (!owner || !repo || extra) { setGithubError('仓库请填写为 owner/repo 或完整 GitHub 仓库地址'); return }
-    if (!tokenInput.trim()) { setGithubError('请输入具有 Contents 读写权限的 GitHub 令牌'); return }
-    setGithubBusyAction('bind'); setGithubError(''); setGithubNotice('')
-    try {
-      const candidate = { owner, repo, branch: branchInput.trim(), token: tokenInput.trim() }
-      const verified = await verifyRepository(candidate)
-      const config = { ...candidate, branch: verified.branch }
-      saveGitHubConfig(config)
-      const profile = { id: repositoryProfileId(config), config, updatedAt: Date.now() }
-      const nextProfiles = [profile, ...githubProfiles.filter((item) => item.id !== profile.id)]
-      setGithubProfiles(nextProfiles)
-      await saveStoredGitHubProfiles(nextProfiles)
-      setGithubConfig(config)
-      setAddingRemoteRepository(false)
-      setRepositorySource('remote')
-      setBranchInput(config.branch)
-      await refreshRepository(config)
-      setGithubNotice(`已绑定 ${verified.fullName} · ${config.branch}`)
-      setEditorView('repository')
-      setActivePanel(null)
-    } catch (error) {
-      setGithubError(error instanceof Error ? error.message : '绑定仓库失败')
-    } finally { setGithubBusyAction(null) }
-  }
-
   const switchRemoteRepository = async (profileId: string, targetView: EditorView = 'repository') => {
     const profile = githubProfiles.find((item) => item.id === profileId)
     if (!profile || repositoryProfileId(githubConfig || profile.config) === profileId) return
@@ -2583,9 +2687,6 @@ export default function MarkmapHooks() {
     try {
       saveGitHubConfig(profile.config)
       setGithubConfig(profile.config)
-      setRepositoryInput(`${profile.config.owner}/${profile.config.repo}`)
-      setBranchInput(profile.config.branch)
-      setTokenInput(profile.config.token)
       setActiveRepoPath(null)
       setRepositoryCommitRef(null)
       await refreshRepository(profile.config)
@@ -2598,8 +2699,56 @@ export default function MarkmapHooks() {
     } finally { setGithubBusyAction(null) }
   }
 
+  const completeWizardConnection = async (config: RemoteRepositoryConfig, account?: RemoteUser) => {
+    setGithubBusyAction('bind'); setGithubError(''); setGithubNotice('')
+    try {
+      const sameRepoCache = githubConfig ? sharesSameRepositoryCache({
+        provider: githubConfig.provider || 'github',
+        owner: githubConfig.owner,
+        repo: githubConfig.repo,
+        branch: githubConfig.branch,
+        token: githubConfig.token,
+        authMethod: githubConfig.authMethod || 'pat',
+      }, config) : false
+      const normalized: GitHubConfig = { ...config }
+      saveGitHubConfig(normalized)
+      const profileId = repositoryProfileId(normalized)
+      const profile: GitHubRepositoryProfile = {
+        id: profileId,
+        config: normalized,
+        updatedAt: Date.now(),
+        account,
+      }
+      const nextProfiles = [profile, ...githubProfiles.filter((item) => item.id !== profileId)]
+      setGithubProfiles(nextProfiles)
+      await saveStoredGitHubProfiles(nextProfiles)
+      setGithubConfig(normalized)
+      setAddingRemoteRepository(false)
+      setWizardMode('connect')
+      setRepositorySource('remote')
+      if (!sameRepoCache) {
+        setActiveRepoPath(null)
+        setRepositoryCommitRef(null)
+        await refreshRepository(normalized)
+      }
+      const caps = getProviderCapabilities(normalized.provider || 'github')
+      setGithubNotice(sameRepoCache
+        ? `已切换授权方式，本地缓存与草稿已保留（${caps.label} · ${normalized.owner}/${normalized.repo}）`
+        : `已连接 ${caps.label} · ${normalized.owner}/${normalized.repo} · ${normalized.branch}`)
+      setEditorView('repository')
+      setActivePanel(null)
+    } catch (error) {
+      setGithubError(error instanceof Error ? error.message : '连接仓库失败')
+      throw error
+    } finally { setGithubBusyAction(null) }
+  }
+
   const removeRemoteRepository = async () => {
     if (!githubConfig) return
+    const dirtyCount = cachedFilesRef.current.filter((file) => file.status !== 'clean').length
+    if (dirtyCount > 0 && !window.confirm(`当前仓库还有 ${dirtyCount} 个未提交的本地修改。移除绑定不会删除本地缓存，但建议先同步或确认继续？`)) {
+      return
+    }
     const currentId = repositoryProfileId(githubConfig)
     const nextProfiles = githubProfiles.filter((item) => item.id !== currentId)
     setGithubProfiles(nextProfiles)
@@ -4037,7 +4186,13 @@ export default function MarkmapHooks() {
   }
 
   const pushRepositoryChanges = async (selection?: AgentCommitSelection[], branch?: string): Promise<AgentCommitResult> => {
-    if (!githubConfig) return { ok: false, error: '请先绑定 GitHub 仓库' }
+    if (!githubConfig) return { ok: false, error: '请先绑定 Git 仓库' }
+    const activeProviderCaps = getProviderCapabilities(githubConfig.provider || 'github')
+    if (activeProviderCaps.readOnly) {
+      const msg = activeProviderCaps.limitationNote || '当前平台处于只读模式，已禁用多文件推送以保护数据一致性。'
+      setGithubError(msg)
+      return { ok: false, error: msg }
+    }
     if (selection && (branch !== githubConfig.branch || repositoryCommitRef)) return { ok: false, error: '目标分支已切换或正在查看历史版本。' }
     setGithubBusyAction('sync'); setGithubError(''); setGithubNotice('')
     try {
@@ -4086,7 +4241,7 @@ export default function MarkmapHooks() {
       return { ok: true, commitSha: result.commitSha, message: result.message }
     } catch (error) {
       const message = error instanceof Error ? error.message : '推送失败'
-      setGithubError(message)
+      setGithubError(isAuthFailure(error) ? `${message}（可在仓库设置中点击“切换授权方式”重新授权，所有本地草稿已保留）` : message)
       return { ok: false, error: message }
     } finally { setGithubBusyAction(null) }
   }
@@ -4287,7 +4442,6 @@ export default function MarkmapHooks() {
       const nextProfiles = githubProfiles.map((profile) => profile.id === repositoryProfileId(nextConfig) ? { ...profile, config: nextConfig, updatedAt: Date.now() } : profile)
       setGithubProfiles(nextProfiles)
       void saveStoredGitHubProfiles(nextProfiles)
-      setBranchInput(branch.name)
       setRepositoryGraph((current) => current ? { ...current, commits, loading: false, error: '' } : current)
       setGithubNotice(`已切换到分支 ${branch.name}`)
       setRemoteHead(refreshed.head)
@@ -5810,21 +5964,68 @@ ${documentRenderConfig.style}
           <header><div><strong>{activePanel === 'preferences' ? t('偏好设置') : activePanel === 'github' ? t('仓库设置') : activePanel === 'help' ? t('使用说明') : activePanel === 'about' ? t('关于 markmap++') : activePanel === 'links' ? t('笔记链接') : exportTab === 'repository' ? t('另存到 Git 仓库') : documentMode === 'mermaid' ? t('导出 Mermaid 文档') : t('导出思维导图')}</strong>{activePanel !== 'help' && <small>{activePanel === 'preferences' ? t('编辑器与预览的显示偏好') : activePanel === 'export' ? exportTab === 'repository' ? t(documentMode === 'mermaid' ? '选择仓库位置并暂存当前 Mermaid' : '选择仓库位置并暂存当前 Markdown') : documentMode === 'mermaid' ? t('Mermaid 图形与 .mmd 源文件') : t('选择格式与清晰度') : activePanel === 'github' ? t('在远程仓库与本地文件夹之间随时切换') : activePanel === 'about' ? t('版本、作者与上游项目鸣谢') : activePanel === 'links' ? t('反向链接、出站链接与失效目标') : t('更改会立即生效')}</small>}</div><div className="panel-header-actions"><button className="header-icon" onClick={() => { if (repositorySaveMode) cancelRepositorySave(); setActivePanel(null) }} aria-label={t('关闭')}><Icon name="x" /></button></div></header>
           {activePanel === 'github' && <div className="github-body">
             <div className="repository-settings-tabs" role="tablist"><button role="tab" aria-selected={repositorySettingsTab === 'remote'} className={repositorySettingsTab === 'remote' ? 'active' : ''} onClick={() => { setRepositorySettingsTab('remote'); if (githubConfig) setRepositorySource('remote') }}><Icon name="github" /><span>{t('远程仓库')}</span><b>{githubProfiles.length}</b></button><button role="tab" aria-selected={repositorySettingsTab === 'local'} className={repositorySettingsTab === 'local' ? 'active' : ''} onClick={() => { setRepositorySettingsTab('local'); if (localGitState.activeId) setRepositorySource('local') }}><Icon name="folder" /><span>{t('本地文件夹')}</span><b>{localGitState.repositories.length}</b></button></div>
-            {repositorySettingsTab === 'remote' ? !githubConfig || addingRemoteRepository ? <div className="github-bind-form repository-bind-panel">
-              <label className="field"><span>仓库</span><input type="text" value={repositoryInput} onChange={(event) => setRepositoryInput(event.target.value)} placeholder="owner/repository" /></label>
-              <label className="field"><span>分支</span><input type="text" value={branchInput} onChange={(event) => setBranchInput(event.target.value)} placeholder="main" /></label>
-              <label className="field"><span>GitHub 令牌</span><input type="password" value={tokenInput} onChange={(event) => setTokenInput(event.target.value)} placeholder="Fine-grained personal access token" /></label>
-              <div className="settings-note"><Icon name="github" /><span>{desktopApi() ? t('令牌由操作系统加密后保存在本机。') : t('令牌保存在当前浏览器的站点存储中。')} {t('请选择该仓库，并授予 Contents 读写权限。')}</span></div>
-              {githubError && <div className="export-error"><Icon name="warning" />{githubError}</div>}
-              <div className="repository-bind-actions"><button className="export-submit" disabled={githubBusy} onClick={() => void bindRepository()}><Icon name="github" busy={githubBusyAction === 'bind'} />{githubBusy ? '正在连接…' : githubConfig ? '添加仓库' : '绑定仓库'}</button>{githubConfig && <button type="button" onClick={() => setAddingRemoteRepository(false)}>取消</button>}</div>
-            </div> : <div className="github-bound-settings">
-              {githubProfiles.length > 1 && <label className="field repository-profile-select"><span>当前远程仓库</span><select value={repositoryProfileId(githubConfig)} onChange={(event) => void switchRemoteRepository(event.target.value)}>{githubProfiles.map((profile) => <option key={profile.id} value={profile.id}>{profile.config.owner}/{profile.config.repo} · {profile.config.branch}</option>)}</select></label>}
-              <div className="github-repo-card"><Icon name="github" /><span><strong>{githubConfig.owner}/{githubConfig.repo}</strong><small>{githubConfig.branch} · {remoteHead ? remoteHead.slice(0, 7) : '尚未刷新'}</small></span></div>
-              <div className="settings-note"><Icon name="check" /><span>{t('编辑只写入浏览器本地缓存。只有点击仓库页的“同步”按钮时，才会自动创建一个 commit 并推送。')}</span></div>
-              {githubError && <div className="export-error"><Icon name="warning" />{githubError}</div>}
-              {githubNotice && <div className="github-notice"><Icon name="check" />{githubNotice}</div>}
-              <div className="repository-profile-actions"><button type="button" onClick={() => { setRepositoryInput(''); setBranchInput('main'); setTokenInput(''); setAddingRemoteRepository(true) }}><Icon name="plus" />{t('绑定其他仓库')}</button><button className="github-unbind" type="button" onClick={() => void removeRemoteRepository()}>{t('移除当前绑定')}</button></div>
-            </div> : <div className="local-repositories-panel">
+            {repositorySettingsTab === 'remote' ? !githubConfig || addingRemoteRepository ? <RepositoryWizard
+              currentConfig={githubConfig ? {
+                provider: githubConfig.provider || 'github',
+                owner: githubConfig.owner,
+                repo: githubConfig.repo,
+                branch: githubConfig.branch,
+                token: githubConfig.token,
+                authMethod: githubConfig.authMethod || 'pat',
+                accountId: githubConfig.accountId,
+                fullName: githubConfig.fullName,
+                private: githubConfig.private,
+                authSession: githubConfig.authSession,
+                credentialKey: githubConfig.credentialKey,
+              } : null}
+              profiles={githubProfiles.map((profile) => ({
+                ...profile,
+                config: {
+                  provider: profile.config.provider || 'github',
+                  owner: profile.config.owner,
+                  repo: profile.config.repo,
+                  branch: profile.config.branch,
+                  token: profile.config.token,
+                  authMethod: profile.config.authMethod || 'pat',
+                  accountId: profile.config.accountId,
+                  fullName: profile.config.fullName,
+                  private: profile.config.private,
+                  authSession: profile.config.authSession,
+                  credentialKey: profile.config.credentialKey,
+                },
+              }))}
+              initialPendingAuth={pendingWizardAuth}
+              onConsumePendingAuth={() => setPendingWizardAuth(null)}
+              onSelectLocalGit={() => setRepositorySettingsTab('local')}
+              onComplete={completeWizardConnection}
+              onCancel={githubConfig ? () => { setAddingRemoteRepository(false); setWizardMode('connect') } : undefined}
+              hasUnsavedChanges={cachedFiles.some((file) => file.status !== 'clean')}
+              mode={wizardMode}
+            /> : (() => {
+              const activeProviderCaps = getProviderCapabilities(githubConfig.provider || 'github')
+              const method = githubConfig.authMethod || 'pat'
+              const methodText = method === 'device_flow' ? '设备授权' : method === 'oauth_pkce' ? '网页授权' : '访问令牌（PAT）'
+              const openExternal = (url: string) => {
+                const desktop = desktopApi()
+                if (desktop) void desktop.openExternal(url)
+                else window.open(url, '_blank', 'noopener,noreferrer')
+              }
+              return <div className="github-bound-settings">
+                {githubProfiles.length > 1 && <label className="field repository-profile-select"><span>{t('当前远程仓库')}</span><select value={repositoryProfileId(githubConfig)} onChange={(event) => void switchRemoteRepository(event.target.value)}>{githubProfiles.map((profile) => <option key={profile.id} value={profile.id}>{getProviderCapabilities(profile.config.provider || 'github').label} · {profile.config.owner}/{profile.config.repo} · {profile.config.branch}</option>)}</select></label>}
+                <div className="github-repo-card"><Icon name="github" /><span><strong>{githubConfig.owner}/{githubConfig.repo}</strong><small>{activeProviderCaps.label} · {githubConfig.branch} · {remoteHead ? remoteHead.slice(0, 7) : t('尚未刷新')} · {t(methodText)}{activeProviderCaps.readOnly ? ` · ${t('只读')}` : ''}</small></span></div>
+                {activeProviderCaps.broadOAuthScope && method !== 'pat' && <div className="repo-wizard-banner warn">{t(activeProviderCaps.oauthScopeWarning || '')}</div>}
+                {activeProviderCaps.readOnly && <div className="repo-wizard-banner warn">{t(activeProviderCaps.limitationNote || '')}</div>}
+                {!activeProviderCaps.readOnly && <div className="settings-note"><Icon name="check" /><span>{t('编辑只写入浏览器本地缓存。只有点击仓库页的“同步”按钮时，才会自动创建一个 commit 并推送。')}</span></div>}
+                {githubError && <div className="export-error"><Icon name="warning" />{githubError}</div>}
+                {githubNotice && <div className="github-notice"><Icon name="check" />{githubNotice}</div>}
+                <div className="repository-profile-actions">
+                  <button type="button" onClick={() => { setWizardMode('switch-auth'); setAddingRemoteRepository(true) }}>{t('切换授权方式')}</button>
+                  {(githubConfig.provider || 'github') === 'github' && method !== 'pat' && <button type="button" onClick={() => openExternal(githubAppInstallUrl())}>{t('管理仓库授权范围')}</button>}
+                  <button type="button" onClick={() => { setWizardMode('connect'); setAddingRemoteRepository(true) }}><Icon name="plus" />{t('连接其他仓库')}</button>
+                  <button className="github-unbind" type="button" onClick={() => void removeRemoteRepository()}>{t('移除当前绑定')}</button>
+                </div>
+              </div>
+            })() : <div className="local-repositories-panel">
               {!desktopApi() && <div className="local-repositories-intro"><Icon name="folder" /><span><strong>{t('本地文件夹')}</strong><small>{t('浏览器无法直接访问本地文件夹，请在 markmap++ 桌面版中打开。')}</small></span></div>}
               <button className="local-repository-open" type="button" disabled={localGitBusy || !desktopApi()} onClick={() => void openLocalGitFolder()}><Icon name="folder" busy={localGitActivity === 'open-folder'} />{localGitActivity === 'open-folder' ? t('正在打开…') : t('打开本地文件夹')}</button>
               {localGitError && <div className="export-error"><Icon name="warning" />{localGitError}</div>}

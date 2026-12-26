@@ -1,0 +1,17 @@
+name = "markmap-pp-auth-worker"
+main = "src/index.ts"
+compatibility_date = "2026-01-01"
+
+[vars]
+# Comma-separated browser origins allowed to call this Worker.
+ALLOWED_ORIGINS = "https://jeoitim.github.io,https://mark.jeoitim.cc.cd,https://markmap-pp.pages.dev,http://localhost:5173,http://127.0.0.1:5173"
+# Comma-separated OAuth redirect URIs allowed for Authorization Code exchange.
+ALLOWED_REDIRECT_URIS = "https://jeoitim.github.io/markmap-pp/,https://mark.jeoitim.cc.cd/,https://markmap-pp.pages.dev/,http://localhost:5173/,http://127.0.0.1:5173/"
+
+# Configure secrets via `wrangler secret put` or Cloudflare Dashboard — NEVER commit secrets to git:
+#   wrangler secret put GITHUB_CLIENT_ID
+#   wrangler secret put GITHUB_CLIENT_SECRET
+#   wrangler secret put GITEE_CLIENT_ID
+#   wrangler secret put GITEE_CLIENT_SECRET
+#   wrangler secret put ATOMGIT_CLIENT_ID
+#   wrangler secret put ATOMGIT_CLIENT_SECRET
