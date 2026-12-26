@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useI18n } from '../i18n-hook'
+import { GlassSelect } from './glass-select'
 import type { RepositoryHeading, RepositoryNoteIndex } from './repository-links'
 
 export interface LinkTarget {
@@ -211,9 +212,7 @@ export function SelectionActionMenu(props: SelectionActionMenuProps) {
       {colorOpen && <div className="selection-color-popover" role="menu" aria-label={t('文字颜色')}>
         <div className="selection-color-palette-row">
           <span>{t('色系')}</span>
-          <select className="selection-color-palette-select" value={colorState.palette} aria-label={t('色系')} onPointerDown={(event) => event.stopPropagation()} onChange={(event) => selectPalette(event.target.value as SelectionColorPalette)}>
-            {selectionColorPaletteOrder.map((palette) => <option key={palette} value={palette}>{t(palette === 'classic' ? '经典' : palette === 'macaron' ? '马卡龙' : '莫兰迪')}</option>)}
-          </select>
+          <GlassSelect className="selection-color-palette-select" size="sm" minMenuWidth={108} preserveSelection ariaLabel={t('色系')} value={colorState.palette} options={selectionColorPaletteOrder.map((palette) => ({ value: palette, label: t(palette === 'classic' ? '经典' : palette === 'macaron' ? '马卡龙' : '莫兰迪') }))} onChange={(value) => selectPalette(value as SelectionColorPalette)} />
           <button type="button" role="menuitem" className="selection-color-reset" aria-label={t('还原当前色系')} title={t('还原当前色系')} onPointerDown={preventSelectionLoss} onClick={restorePalette}>↶</button>
         </div>
         <div className="selection-color-options-row">
@@ -316,9 +315,7 @@ export function MobileSelectionActionBar(props: MobileSelectionActionBarProps) {
       <button type="button" className={formatting.isInlineStyleActive('highlight:#fff09c') ? 'active' : ''} aria-label={t('荧光')} onPointerDown={runAction(() => applyInlineStyle(formatting.isInlineStyleActive('highlight:#fff09c') ? null : 'highlight:#fff09c'))}><SelectionHighlighterIcon /></button>
       {formatting.setInlineMath && <button type="button" className={formatting.isInlineMathActive?.() ? 'active' : ''} aria-label={t('数学公式')} onPointerDown={runAction(() => { formatting.setInlineMath?.(); setFormattingRevision((revision) => revision + 1) })}>∑</button>}
        <button type="button" className={colorOpen ? 'active' : ''} aria-label={t('文字颜色')} onPointerDown={runAction(() => setColorOpen((open) => !open))}><span className="selection-color-glyph">A</span></button>
-       {colorOpen && <select className="selection-mobile-palette" value={colorState.palette} aria-label={t('色系')} onPointerDown={(event) => event.stopPropagation()} onChange={(event) => selectPalette(event.target.value as SelectionColorPalette)}>
-         {selectionColorPaletteOrder.map((palette) => <option key={palette} value={palette}>{t(palette === 'classic' ? '经典' : palette === 'macaron' ? '马卡龙' : '莫兰迪')}</option>)}
-       </select>}
+       {colorOpen && <GlassSelect className="selection-mobile-palette" size="sm" minMenuWidth={108} preserveSelection ariaLabel={t('色系')} value={colorState.palette} options={selectionColorPaletteOrder.map((palette) => ({ value: palette, label: t(palette === 'classic' ? '经典' : palette === 'macaron' ? '马卡龙' : '莫兰迪') }))} onChange={(value) => selectPalette(value as SelectionColorPalette)} />}
        {colorOpen && <button type="button" className="selection-mobile-reset-color" aria-label={t('还原当前色系')} title={t('还原当前色系')} onPointerDown={runAction(restorePalette)}>↶</button>}
        {colorOpen && colorOptions.map((color, index) => <button type="button" key={`${index}:${color}`} className={`selection-mobile-color ${formatting.isInlineStyleActive(`color:${color}`) ? 'active' : ''}`} aria-label={color} onPointerDown={runAction(() => selectColor(index))}><span style={{ background: color }} /></button>)}
       {colorOpen && <label className="selection-mobile-custom-color" title={t('自定义颜色')} aria-label={t('自定义颜色')}><SelectionEyeDropperIcon /><input type="color" value={customColor} aria-label={t('自定义颜色')} onPointerDown={(event) => event.stopPropagation()} onMouseDown={(event) => event.stopPropagation()} onChange={(event) => updateSelectedColor(event.target.value)} /></label>}

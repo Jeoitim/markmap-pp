@@ -28,6 +28,7 @@ import {
   type RemoteUser,
 } from './git'
 import { useI18n } from '../i18n-hook'
+import { GlassSelect } from './glass-select'
 import './repository-wizard.css'
 
 type WizardStep = 'platform' | 'auth' | 'repo' | 'branch' | 'done'
@@ -1080,23 +1081,23 @@ export default function RepositoryWizard({
               {selectedRepo.private && <span className="repo-wizard-badge">{t('私有')}</span>}
             </div>
           )}
-          <label className="field">
+          <div className="field">
             <span>{t('目标分支')}</span>
-            <select
+            <GlassSelect
+              ariaLabel={t('目标分支')}
               value={selectedBranch}
-              onChange={(event) => setSelectedBranch(event.target.value)}
               disabled={busy}
-            >
-              {branches.length === 0 && selectedBranch && (
-                <option value={selectedBranch}>{selectedBranch}</option>
-              )}
-              {branches.map((branch) => (
-                <option key={branch.name} value={branch.name}>
-                  {branch.name}{branch.name === selectedRepo?.defaultBranch ? ` (${t('默认')})` : ''}{branch.protected ? ` · ${t('受保护')}` : ''}
-                </option>
-              ))}
-            </select>
-          </label>
+              options={
+                branches.length === 0 && selectedBranch
+                  ? [{ value: selectedBranch, label: selectedBranch }]
+                  : branches.map((branch) => ({
+                    value: branch.name,
+                    label: `${branch.name}${branch.name === selectedRepo?.defaultBranch ? ` (${t('默认')})` : ''}${branch.protected ? ` · ${t('受保护')}` : ''}`,
+                  }))
+              }
+              onChange={(value) => setSelectedBranch(value)}
+            />
+          </div>
           {capabilities.readOnly && (
             <div className="repo-wizard-banner warn">{t(capabilities.limitationNote || '')}</div>
           )}

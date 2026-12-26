@@ -1,4 +1,5 @@
-import { Children, isValidElement, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ComponentPropsWithoutRef, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject, type WheelEvent as ReactWheelEvent } from 'react'
+import { Children, isValidElement, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ComponentPropsWithoutRef, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject, type WheelEvent as ReactWheelEvent } from 'react'
+import { GlassSelect } from './glass-select'
 import { createPortal } from 'react-dom'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
@@ -33,125 +34,6 @@ const apiProtocolKeys: Record<AgentApiProtocol, string> = {
 
 const thinkingLabels: Record<AgentThinking, string> = {
   default: '默认', off: '关闭', minimal: '最低', low: '低', medium: '中', high: '高', xhigh: '极高', max: '最高',
-}
-
-interface AgentSelectOption {
-  value: string
-  label: string
-}
-
-function AgentSelect({ value, options, onChange, ariaLabel }: { value: string; options: AgentSelectOption[]; onChange: (value: string) => void; ariaLabel: string }) {
-  const [open, setOpen] = useState(false)
-  const rootRef = useRef<HTMLDivElement | null>(null)
-  const triggerRef = useRef<HTMLButtonElement | null>(null)
-  const listRef = useRef<HTMLDivElement | null>(null)
-  const selected = options.find((option) => option.value === value)
-
-  useEffect(() => {
-    if (!open) return
-    const handlePointerDown = (event: PointerEvent) => {
-      if (!rootRef.current?.contains(event.target as Node)) setOpen(false)
-    }
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return
-      event.preventDefault()
-      event.stopPropagation()
-      setOpen(false)
-      triggerRef.current?.focus()
-    }
-    document.addEventListener('pointerdown', handlePointerDown)
-    window.addEventListener('keydown', handleKeyDown, true)
-    listRef.current?.scrollIntoView({ block: 'nearest' })
-    return () => {
-      document.removeEventListener('pointerdown', handlePointerDown)
-      window.removeEventListener('keydown', handleKeyDown, true)
-    }
-  }, [open])
-
-  const moveSelection = (nextIndex: number) => {
-    if (!options.length) return
-    const clamped = Math.max(0, Math.min(options.length - 1, nextIndex))
-    const nextOption = options[clamped]
-    if (nextOption && nextOption.value !== value) onChange(nextOption.value)
-    const buttons = listRef.current?.querySelectorAll<HTMLButtonElement>('button[role="option"]')
-    buttons?.[clamped]?.focus()
-  }
-
-  const handleTriggerKeyDown = (event: ReactKeyboardEvent<HTMLButtonElement>) => {
-    const currentIndex = Math.max(0, options.findIndex((option) => option.value === value))
-    if (event.key === 'ArrowDown') {
-      event.preventDefault()
-      if (!open) setOpen(true)
-      else moveSelection(currentIndex + 1)
-    } else if (event.key === 'ArrowUp') {
-      event.preventDefault()
-      if (!open) setOpen(true)
-      else moveSelection(currentIndex - 1)
-    } else if (event.key === 'Home') {
-      event.preventDefault()
-      if (open) moveSelection(0)
-    } else if (event.key === 'End') {
-      event.preventDefault()
-      if (open) moveSelection(options.length - 1)
-    } else if (event.key === 'Enter' || event.key === ' ') {
-      event.preventDefault()
-      setOpen((prev) => !prev)
-    }
-  }
-
-  const handleMenuKeyDown = (event: ReactKeyboardEvent<HTMLButtonElement>, index: number) => {
-    if (event.key === 'ArrowDown') {
-      event.preventDefault()
-      moveSelection(index + 1)
-    } else if (event.key === 'ArrowUp') {
-      event.preventDefault()
-      moveSelection(index - 1)
-    } else if (event.key === 'Home') {
-      event.preventDefault()
-      moveSelection(0)
-    } else if (event.key === 'End') {
-      event.preventDefault()
-      moveSelection(options.length - 1)
-    }
-  }
-
-  return <div className={`agent-select-control${open ? ' open' : ''}`} ref={rootRef}>
-    <button
-      ref={triggerRef}
-      type="button"
-      className="agent-select-trigger"
-      role="combobox"
-      aria-label={ariaLabel}
-      aria-haspopup="listbox"
-      aria-expanded={open}
-      onClick={() => setOpen((prev) => !prev)}
-      onKeyDown={handleTriggerKeyDown}
-    >
-      <span>{selected?.label ?? value}</span>
-      <AgentGlyph name="chevron" />
-    </button>
-    {open && <div className="agent-select-menu" role="listbox" aria-label={ariaLabel} ref={listRef}>
-      {options.map((option, index) => {
-        const active = option.value === value
-        return <button
-          key={option.value}
-          type="button"
-          role="option"
-          aria-selected={active}
-          className={active ? 'selected' : ''}
-          onClick={() => {
-            onChange(option.value)
-            setOpen(false)
-            triggerRef.current?.focus()
-          }}
-          onKeyDown={(event) => handleMenuKeyDown(event, index)}
-        >
-          <span>{option.label}</span>
-          {active && <AgentGlyph name="check" />}
-        </button>
-      })}
-    </div>}
-  </div>
 }
 
 function AgentThinkingSettings({ config, onUpdate }: { config: AgentProviderConfig; onUpdate: (levels: AgentThinkingLevels | undefined) => void }) {
@@ -1168,12 +1050,12 @@ export default function AgentPanel({ workspaceKey, workspaceLabel, workspaceKind
     {settingsOpen && <><button type="button" className="agent-drawer-backdrop" onClick={() => setSettingsOpen(false)} aria-label="关闭 AI 配置" tabIndex={-1} /><section className="agent-drawer agent-settings" ref={settingsRef} role="dialog" aria-modal="true" aria-labelledby="agent-settings-title" tabIndex={-1}>
       <header><div><strong id="agent-settings-title">{t('AI 服务配置')}</strong><small>{t('连接模型、调整回答策略与 Agent 权限')}</small></div><button type="button" className="agent-drawer-close" onClick={() => setSettingsOpen(false)} data-autofocus aria-label={t('关闭配置')}><AgentGlyph name="close" /></button></header>
       <div className="agent-settings-body"><div className="agent-transfer-bar sensitive"><div><button type="button" onClick={() => configImportRef.current?.click()}><AgentGlyph name="upload" />{t('导入配置')}</button><button type="button" onClick={exportAgentConfig}><AgentGlyph name="download" />{t('导出配置')}</button></div><small><AgentGlyph name="shield" />{t('备份包含 API 密钥，请勿发送给他人')}</small><input ref={configImportRef} className="visually-hidden" type="file" accept=".json,application/json" aria-label={t('选择 Agent 配置 JSON 文件')} onChange={(event) => { const file = event.target.files?.[0]; if (file) void importAgentConfig(file); event.target.value = '' }} /></div>
-      <div className="agent-field agent-provider-field"><span>{t('AI 服务商')}</span><AgentSelect ariaLabel={t('AI 服务商')} value={config.provider} options={[...providerDefinitions, ...[...new Set([config.provider, ...Object.keys(config.providerProfiles)])].filter((id) => id.startsWith('custom:')).map(providerDefinition)].map((provider) => ({ value: provider.id, label: t(provider.label) }))} onChange={(val) => chooseProvider(val as AgentProviderId)} /></div>
+      <div className="agent-field agent-provider-field"><span>{t('AI 服务商')}</span><GlassSelect className="agent-select-control" ariaLabel={t('AI 服务商')} value={config.provider} options={[...providerDefinitions, ...[...new Set([config.provider, ...Object.keys(config.providerProfiles)])].filter((id) => id.startsWith('custom:')).map(providerDefinition)].map((provider) => ({ value: provider.id, label: t(provider.label) }))} onChange={(val) => chooseProvider(val as AgentProviderId)} /></div>
       <div className="agent-field-grid"><label className="agent-field"><span>{t('API 密钥')}</span><input type="password" autoComplete="off" value={config.apiKey} onChange={(event) => setConfig((current) => ({ ...current, apiKey: event.target.value }))} placeholder={config.provider === 'ollama' ? t('本地 Ollama 通常不需要密钥') : t('输入 API Key')} /></label><label className="agent-field"><span>Base URL</span><input value={config.baseUrl} onChange={(event) => { const baseUrl = event.target.value; setConfig((current) => ({ ...current, baseUrl, apiKey: '' })); setConnectionStatus('unconfigured') }} placeholder="https://api.example.com/v1" /></label></div>
       <label className="agent-field"><span>{t('模型名称')}</span><input value={config.model} list="agent-pi-models" onChange={(event) => { const model = event.target.value; setConfig((current) => ({ ...current, model })) }} placeholder={t('选择或输入模型 ID')} /><datalist id="agent-pi-models">{providerModels(config.provider).map((model) => <option key={model.id} value={model.id}>{model.name}</option>)}</datalist></label>
       <div className="agent-settings-actions"><button type="button" className="agent-test-button" onClick={() => void testConnection()} disabled={busy !== null}><AgentGlyph name={busy === 'test' ? 'refresh' : 'check'} />{busy === 'test' ? t('测试中…') : connectionStatus === 'connected' ? t('连接成功') : t('测试连接')}</button><button type="button" className="agent-save-button" onClick={() => void saveConfig()} disabled={busy !== null}><AgentGlyph name="download" />{busy === 'save' ? t('保存中…') : t('保存配置')}</button></div>
       {(notice || error) && <div className={`agent-settings-result ${error ? 'error' : 'success'}`} role={error ? 'alert' : 'status'}><AgentGlyph name={error ? 'alert' : 'check'} /><span>{error || notice}</span></div>}
-      <div className="agent-advanced"><button type="button" onClick={() => setAdvancedOpen((value) => !value)} aria-expanded={advancedOpen}><strong>{t('高级设置')}</strong><span className={advancedOpen ? 'open' : ''}><small>{advancedOpen ? t('收起') : t('展开')}</small><AgentGlyph name="chevron" /></span></button>{advancedOpen && <div className="agent-field-grid"><div className="agent-field agent-api-protocol-field"><span>{t('上游 API 格式')}</span><AgentSelect ariaLabel={t('上游 API 格式')} value={config.apiProtocol || ''} options={[{ value: '', label: `${t('默认')}（${t(apiProtocolKeys[defaultApiProtocol])}）` }, ...Object.entries(apiProtocolKeys).map(([value, label]) => ({ value, label: t(label) }))]} onChange={(val) => setConfig((current) => ({ ...current, apiProtocol: isAgentApiProtocol(val) ? val : undefined }))} /><small>{t('通常使用默认格式；仅在服务商文档明确支持其他格式时调整。')}</small></div><label className="agent-field"><span>{t('最大 Token 数')}</span><input type="number" min="128" max="32000" value={config.maxTokens} onChange={(event) => setConfig((current) => ({ ...current, maxTokens: Number(event.target.value) || 128 }))} /></label><label className="agent-field"><span>{t('Temperature（随机性）')}</span><input type="number" min="0" max="2" step="0.1" value={config.temperature} onChange={(event) => setConfig((current) => ({ ...current, temperature: Number(event.target.value) || 0 }))} /></label><AgentThinkingSettings config={config} onUpdate={(levels) => setConfig((current) => {
+      <div className="agent-advanced"><button type="button" onClick={() => setAdvancedOpen((value) => !value)} aria-expanded={advancedOpen}><strong>{t('高级设置')}</strong><span className={advancedOpen ? 'open' : ''}><small>{advancedOpen ? t('收起') : t('展开')}</small><AgentGlyph name="chevron" /></span></button>{advancedOpen && <div className="agent-field-grid"><div className="agent-field agent-api-protocol-field"><span>{t('上游 API 格式')}</span><GlassSelect className="agent-select-control" ariaLabel={t('上游 API 格式')} value={config.apiProtocol || ''} options={[{ value: '', label: `${t('默认')}（${t(apiProtocolKeys[defaultApiProtocol])}）` }, ...Object.entries(apiProtocolKeys).map(([value, label]) => ({ value, label: t(label) }))]} onChange={(val) => setConfig((current) => ({ ...current, apiProtocol: isAgentApiProtocol(val) ? val : undefined }))} /><small>{t('通常使用默认格式；仅在服务商文档明确支持其他格式时调整。')}</small></div><label className="agent-field"><span>{t('最大 Token 数')}</span><input type="number" min="128" max="32000" value={config.maxTokens} onChange={(event) => setConfig((current) => ({ ...current, maxTokens: Number(event.target.value) || 128 }))} /></label><label className="agent-field"><span>{t('Temperature（随机性）')}</span><input type="number" min="0" max="2" step="0.1" value={config.temperature} onChange={(event) => setConfig((current) => ({ ...current, temperature: Number(event.target.value) || 0 }))} /></label><AgentThinkingSettings config={config} onUpdate={(levels) => setConfig((current) => {
         const key = thinkingKey(current)
         const thinkingOverrides = { ...current.thinkingOverrides }
         if (levels) thinkingOverrides[key] = levels
