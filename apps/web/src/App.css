@@ -1010,7 +1010,7 @@ svg { flex: 0 0 auto; }
 .help-body { min-height: 0; flex: 1 1 auto; max-height: none; display: flex; flex-direction: column; overflow: hidden; font-size: 13px; }
 .github-panel { width: min(560px, 100%); height: min(600px, calc(100dvh - var(--panel-top) - var(--panel-inset))); }
 .github-panel .github-body { flex: 1 1 auto; max-height: none; display: flex; flex-direction: column; overflow: hidden; }
-.github-panel-stage { min-height: 0; flex: 1 1 auto; overflow-x: hidden; overflow-y: auto; scrollbar-gutter: stable; padding-bottom: 4px; animation: view-fade-in 170ms var(--ease-out-expo); }
+.github-panel-stage { min-height: 0; flex: 1 1 auto; display: flex; flex-direction: column; overflow-x: hidden; overflow-y: auto; scrollbar-gutter: stable; margin: -4px -4px 0; padding: 4px 4px 8px; animation: view-fade-in 170ms var(--ease-out-expo); }
 .export-panel { width: min(520px, 100%); height: min(620px, calc(100dvh - var(--panel-top) - var(--panel-inset))); }
 .export-panel .settings-body { flex: 1 1 auto; max-height: none; align-content: start; }
 .about-panel { width: min(460px, 100%); }
@@ -1430,12 +1430,13 @@ svg[data-spinning] { transform-box: view-box; transform-origin: center; }
   .panel-backdrop, .settings-panel, .desktop-app-menu, .action-overflow-menu, .diagnostics-popover,
   .selection-action-menu, .repository-context-menu, .repository-history-popover, .repository-graph-popover,
   .agent-option-popover, .link-notice, .mobile-tabs-sheet, .preferences-content > .settings-body,
-  .github-panel-stage, .help-tip-card, .repo-wizard-body, .agent-thinking-body { animation: none !important; }
+  .github-panel-stage, .help-tip-card, .repo-wizard-body, .agent-thinking-body, .agent-select-menu { animation: none !important; }
   .workspace, .editor-pane, .split-toggle, .split-toggle svg, .grab-zone span,
   .preferences-nav button, .repository-settings-tabs button, .editor-mode-setting-tabs button,
   .switch-field input[type='checkbox'], .switch-field input[type='checkbox']::after,
   .document-tab-close, .document-tab-new, .document-tab-scroll-button, .preview-floating-tools > button,
-  .agent-thinking-switch, .agent-thinking-switch::after, .agent-thinking-row, .agent-thinking-row > input { transition: none !important; }
+  .agent-thinking-switch, .agent-thinking-switch::after, .agent-thinking-row, .agent-thinking-row > input,
+  .agent-select-trigger, .agent-select-trigger > svg, .agent-select-menu > button { transition: none !important; }
 }
 
 @media (max-width: 57.5rem) {
@@ -1826,9 +1827,23 @@ svg[data-spinning] { transform-box: view-box; transform-origin: center; }
 
 /* Agent settings: consistent control height and quieter disclosure affordances. */
 .agent-select-control { position: relative; min-width: 0; width: 100%; display: flex; align-items: center; }
-.agent-select-control select { width: 100%; min-width: 0; padding-right: 38px !important; appearance: none; -webkit-appearance: none; }
+.agent-select-control select { width: 100%; min-width: 0; padding-right: 38px !important; appearance: none !important; -webkit-appearance: none !important; -moz-appearance: none !important; background-image: none !important; }
+.agent-select-control select::picker-icon { display: none !important; }
 .agent-select-control > svg { position: absolute; right: 13px; width: 15px; height: 15px; pointer-events: none; color: var(--muted); transition: color .15s, transform .15s; }
 .agent-select-control:focus-within > svg { color: var(--accent); transform: translateY(1px); }
+.agent-select-trigger { width: 100%; height: 42px; min-width: 0; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 12px; border: 1px solid var(--border); border-radius: 10px; outline: 0; color: var(--text); background: var(--panel); font-size: 13px; text-align: left; cursor: pointer; box-shadow: 0 3px 10px color-mix(in srgb, var(--accent) 4%, transparent); transition: border-color var(--dur-fast) ease, box-shadow var(--dur-fast) ease, background-color var(--dur-fast) ease; }
+.agent-select-trigger > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.agent-select-trigger > svg { flex: 0 0 15px; width: 15px; height: 15px; color: var(--muted); transition: color var(--dur-fast) ease, transform var(--dur-mid) var(--ease-out-expo); }
+.agent-select-trigger:hover { border-color: color-mix(in srgb, var(--accent) 34%, var(--border)); }
+.agent-select-trigger:focus-visible, .agent-select-control.open .agent-select-trigger { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-ring); }
+.agent-select-control.open .agent-select-trigger > svg { color: var(--accent); transform: rotate(180deg); }
+:root[data-theme='dark'] .agent-select-trigger { border-color: var(--border); background: var(--panel); box-shadow: none; }
+.agent-select-menu { position: absolute; z-index: 30; top: calc(100% + 6px); left: 0; right: 0; max-height: 236px; overflow-y: auto; display: grid; gap: 2px; padding: 5px; border: 1px solid var(--glass-border); border-radius: 12px; background: var(--glass-surface-strong); -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate)); backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate)); box-shadow: var(--glass-shadow-sm), inset 0 1px 0 var(--glass-highlight); animation: popover-in var(--dur-fast) var(--ease-out-expo); transform-origin: top center; scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--muted) 55%, transparent) transparent; }
+.agent-select-menu > button { width: 100%; min-height: 34px; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 10px; border: 0; border-radius: 8px; color: var(--text); background: transparent; font-size: 13px; text-align: left; cursor: pointer; transition: background-color var(--dur-fast) ease, color var(--dur-fast) ease; }
+.agent-select-menu > button > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.agent-select-menu > button > svg { flex: 0 0 14px; width: 14px; height: 14px; color: var(--accent); }
+.agent-select-menu > button:hover { background: color-mix(in srgb, var(--accent) 9%, transparent); }
+.agent-select-menu > button.selected { color: var(--accent); font-weight: 600; background: color-mix(in srgb, var(--accent) 11%, transparent); }
 .agent-settings .agent-model-input .agent-select-control { flex: 0 0 42px; height: 42px; }
 .agent-settings .agent-model-input .agent-select-control select { height: 42px; flex: 1 1 auto; }
 .agent-settings .agent-advanced > button > span { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); }
@@ -1978,6 +1993,7 @@ svg[data-spinning] { transform-box: view-box; transform-origin: center; }
   .agent-confirm-dialog,
   .preview-floating-tools > button,
   .link-notice,
+  .agent-select-menu,
   .split-toggle {
     background: var(--panel);
   }

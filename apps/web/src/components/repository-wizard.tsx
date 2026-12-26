@@ -644,7 +644,7 @@ export default function RepositoryWizard({
       )}
 
       {step === 'platform' && (
-        <div className="repo-wizard-body">
+        <div className="repo-wizard-body repo-wizard-body-platform">
           <h3>{t('选择 Git 托管平台')}</h3>
           <div className="repo-wizard-grid">
             {(['github', 'gitee', 'atomgit'] as RemoteGitProviderId[]).map((id) => {
@@ -664,15 +664,13 @@ export default function RepositoryWizard({
                     setStep('auth')
                   }}
                 >
-                  <div className="repo-wizard-card-head">
-                    <span className="repo-wizard-card-title">
-                      <ProviderIcon provider={id} size={18} className="repo-wizard-provider-icon" />
-                      <strong>{cap.label}</strong>
-                    </span>
-                    <span className={`repo-wizard-badge ${cap.stability === 'stable' ? 'ok' : 'exp'}`}>
-                      {cap.stability === 'stable' ? t('稳定') : t('实验性 · 只读')}
-                    </span>
-                  </div>
+                  <span className={`repo-wizard-badge ${cap.stability === 'stable' ? 'ok' : 'exp'}`}>
+                    {cap.stability === 'stable' ? t('稳定') : t('实验性 · 只读')}
+                  </span>
+                  <span className="repo-wizard-card-emblem" aria-hidden="true">
+                    <ProviderIcon provider={id} size={32} className="repo-wizard-provider-icon" />
+                  </span>
+                  <strong className="repo-wizard-card-name">{cap.label}</strong>
                   <small>
                     {id === 'github'
                       ? t('支持 GitHub App 授权、设备授权与 PAT，一次同步对应一次原子提交。')
@@ -689,13 +687,11 @@ export default function RepositoryWizard({
               disabled={!isDesktop}
               onClick={onSelectLocalGit}
             >
-              <div className="repo-wizard-card-head">
-                <span className="repo-wizard-card-title">
-                  <ProviderIcon provider="local-git" size={18} className="repo-wizard-provider-icon" />
-                  <strong>{t('本地 Git')}</strong>
-                </span>
-                <span className="repo-wizard-badge">{isDesktop ? t('桌面端') : t('仅桌面端')}</span>
-              </div>
+              <span className="repo-wizard-badge">{isDesktop ? t('桌面端') : t('仅桌面端')}</span>
+              <span className="repo-wizard-card-emblem" aria-hidden="true">
+                <ProviderIcon provider="local-git" size={32} className="repo-wizard-provider-icon" />
+              </span>
+              <strong className="repo-wizard-card-name">{t('本地 Git')}</strong>
               <small>
                 {isDesktop
                   ? t('直接使用系统 Git 命令管理 GitHub、Gitee、AtomGit 等任意仓库。')

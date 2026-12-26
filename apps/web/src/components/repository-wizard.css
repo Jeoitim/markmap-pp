@@ -1,5 +1,8 @@
 .repo-wizard {
-  display: grid;
+  flex: 1 1 auto;
+  min-height: 100%;
+  display: flex;
+  flex-direction: column;
   gap: 14px;
 }
 
@@ -14,6 +17,7 @@
 }
 
 .repo-wizard-steps {
+  flex: 0 0 auto;
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 6px;
@@ -60,7 +64,20 @@
 .repo-wizard-body {
   display: grid;
   gap: 12px;
+  align-content: start;
   animation: view-fade-in 180ms var(--ease-out-expo, cubic-bezier(0.16, 1, 0.3, 1));
+}
+
+.repo-wizard-body-platform {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.repo-wizard-body-platform > h3 {
+  flex: 0 0 auto;
 }
 
 .repo-wizard-body h3 {
@@ -99,18 +116,25 @@
 }
 
 .repo-wizard-grid {
+  flex: 1 1 auto;
+  min-height: 0;
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
+  grid-template-rows: repeat(2, minmax(150px, 1fr));
+  gap: 12px;
 }
 
 .repo-wizard-card {
-  display: grid;
-  gap: 6px;
-  padding: 12px;
-  text-align: left;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 24px 16px 16px;
+  text-align: center;
   border: 1px solid var(--glass-border, var(--border));
-  border-radius: 10px;
+  border-radius: 14px;
   background: var(--glass-surface-subtle, var(--panel-soft, var(--panel)));
   color: var(--text);
   cursor: pointer;
@@ -130,7 +154,14 @@
 
 .repo-wizard-card.selected {
   border-color: var(--accent);
-  box-shadow: 0 0 0 1px var(--accent);
+  background: color-mix(in srgb, var(--accent) 6%, var(--glass-surface-strong, var(--panel)));
+  box-shadow: inset 0 0 0 1px var(--accent), 0 4px 16px color-mix(in srgb, var(--accent) 12%, transparent);
+}
+
+.repo-wizard-card:focus-visible {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent), 0 0 0 3px var(--accent-ring);
 }
 
 .repo-wizard-card.disabled,
@@ -139,24 +170,57 @@
   cursor: not-allowed;
 }
 
-.repo-wizard-card-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
+.repo-wizard-card .repo-wizard-badge {
+  position: absolute;
+  top: 10px;
+  right: 10px;
 }
 
-.repo-wizard-card-title {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  min-width: 0;
+.repo-wizard-card-emblem {
+  width: 56px;
+  height: 56px;
+  border-radius: 16px;
+  display: grid;
+  place-items: center;
+  border: 1px solid color-mix(in srgb, var(--accent) 18%, var(--glass-border, var(--border)));
+  background: color-mix(in srgb, var(--accent) 9%, var(--glass-surface-strong, var(--panel)));
+  color: var(--accent);
+  box-shadow: inset 0 1px 0 var(--glass-highlight, rgba(255, 255, 255, 0.4));
+  transition: transform var(--dur-fast, 140ms) var(--ease-spring, cubic-bezier(0.22, 1, 0.36, 1)), background-color var(--dur-fast, 140ms) ease, border-color var(--dur-fast, 140ms) ease;
+}
+
+.repo-wizard-card:hover:not(:disabled) .repo-wizard-card-emblem,
+.repo-wizard-card.selected .repo-wizard-card-emblem {
+  transform: scale(1.05);
+  border-color: color-mix(in srgb, var(--accent) 36%, var(--glass-border, var(--border)));
+  background: color-mix(in srgb, var(--accent) 15%, var(--glass-surface-strong, var(--panel)));
+}
+
+.repo-wizard-card.disabled .repo-wizard-card-emblem,
+.repo-wizard-card:disabled .repo-wizard-card-emblem {
+  color: var(--muted);
+  border-color: var(--border);
+  background: var(--panel-soft, var(--panel));
+  box-shadow: none;
+}
+
+.repo-wizard-card.disabled .repo-wizard-provider-icon,
+.repo-wizard-card:disabled .repo-wizard-provider-icon {
+  color: var(--muted);
+}
+
+.repo-wizard-card-name {
+  font-size: 14.5px;
+  font-weight: 650;
+  line-height: 1.25;
+  color: var(--text);
 }
 
 .repo-wizard-card small {
+  max-width: 210px;
   color: var(--muted);
   font-size: 11px;
-  line-height: 1.45;
+  line-height: 1.48;
 }
 
 .repo-wizard-badge {
@@ -635,6 +699,19 @@
 @media (max-width: 600px) {
   .repo-wizard-grid {
     grid-template-columns: 1fr;
+    grid-template-rows: auto;
+  }
+  .repo-wizard-card {
+    padding: 16px 14px;
+  }
+  .repo-wizard-card-emblem {
+    width: 44px;
+    height: 44px;
+    border-radius: 12px;
+  }
+  .repo-wizard-card-emblem .git-provider-icon {
+    width: 24px;
+    height: 24px;
   }
   .repo-wizard-device {
     grid-template-columns: 1fr;
