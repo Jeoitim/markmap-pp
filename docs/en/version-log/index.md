@@ -8,6 +8,17 @@ outline: deep
 
 This page records the main changes that have reached a released or stable baseline. For the current package and download links, see [Web and desktop apps](/en/app/).
 
+## 1.3.0
+
+A major update across multi-provider Git sync, the Agent workflow and the unified frosted-glass UI:
+
+- Added multi-provider Git hosting with a unified connection wizard supporting GitHub App and Device Flow, Gitee OAuth, read-only AtomGit on the web and local Git on desktop. Added dedicated monochrome provider icons, centered large-emblem platform cards, a subtle expandable PAT fallback entry, and local cache/draft preservation when switching auth methods.
+- Added a zero-port-conflict desktop OAuth relay (HTTPS relay to `markmap-pp://oauth/callback`) supporting the single-instance lock, Windows/Linux `second-instance` and macOS `open-url`, while keeping GitHub Device Flow available without a backend. Added an optional stateless Cloudflare Auth Worker.
+- Upgraded the note Agent to Pi providers and streaming responses, improved local workspace paths, document counts and actions, and added a custom “Thinking intensity” level card under Advanced Settings.
+- Added HTML layout and source syntax highlighting support to the visual Markdown editor, and continued refining Mermaid previews and visual code-block editing.
+- Unified frosted-glass surfaces and smooth micro-interactions across the app: fixed modal heights for Preferences, Repository and Export dialogs, merged browser-style tabs into the preview canvas plane, refined the 1px split divider with a floating collapse capsule, introduced clearer Markdown document and Mermaid flowchart icons, and switched the Fit and Preview Settings controls to vertically stacked circular floating buttons shared with exported HTML.
+- Introduced a shared frosted-glass `GlassSelect` component replacing every native `<select>` across Preferences, Agent settings, repository branch selection and the text-color palette toolbars, with viewport-aware flip positioning, active-item auto-scroll, keyboard navigation and scoped `Escape` dismissal.
+
 ## 1.2.4
 
 Markdown editing, document modes and the multi-tab workflow received another round of refinement:
