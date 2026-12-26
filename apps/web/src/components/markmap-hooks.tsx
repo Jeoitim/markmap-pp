@@ -1518,7 +1518,7 @@ export default function MarkmapHooks() {
   const [shortcutNotice, setShortcutNotice] = useState('')
   const [shortcutConflictId, setShortcutConflictId] = useState<ShortcutId | null>(null)
   const [helpTipIndex, setHelpTipIndex] = useState(0)
-  const [editorWidth, setEditorWidth] = useState(38)
+  const [editorWidth, setEditorWidth] = useState(33)
   const [editorCollapsed, setEditorCollapsed] = useState(false)
   const lastLeftSidebarTabRef = useRef<'repository' | 'agent'>(editorView === 'agent' ? 'agent' : 'repository')
   useEffect(() => {
