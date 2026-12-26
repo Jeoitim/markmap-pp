@@ -1443,7 +1443,7 @@ svg[data-spinning] { transform-box: view-box; transform-origin: center; }
   .switch-field input[type='checkbox'], .switch-field input[type='checkbox']::after,
   .document-tab-close, .document-tab-new, .document-tab-scroll-button, .preview-floating-tools > button,
   .agent-thinking-switch, .agent-thinking-switch::after, .agent-thinking-row, .agent-thinking-row > input,
-  .glass-select-trigger, .glass-select-trigger > svg, .glass-select-menu > button { transition: none !important; }
+  .glass-select-trigger, .glass-select-trigger > svg, .glass-select-menu > button, .glass-combobox-toggle > svg { transition: none !important; }
 }
 
 @media (max-width: 57.5rem) {
@@ -1859,6 +1859,21 @@ svg[data-spinning] { transform-box: view-box; transform-origin: center; }
 .glass-select-menu > button > svg { flex: 0 0 14px; width: 14px; height: 14px; color: var(--accent); }
 .glass-select-menu > button:hover { background: color-mix(in srgb, var(--accent) 9%, transparent); }
 .glass-select-menu > button.selected { color: var(--accent); font-weight: 600; background: color-mix(in srgb, var(--accent) 11%, transparent); }
+.glass-combobox-control { position: relative; }
+.glass-combobox-input { width: 100%; height: 40px; min-width: 0; padding: 0 38px 0 12px !important; border: 1px solid var(--border); border-radius: 10px; outline: 0; color: var(--text); background: var(--panel); font-size: 13px; box-shadow: 0 3px 10px color-mix(in srgb, var(--accent) 4%, transparent); transition: border-color var(--dur-fast) ease, box-shadow var(--dur-fast) ease, background-color var(--dur-fast) ease; }
+.agent-settings .glass-combobox-input { height: 42px; }
+.glass-combobox-input:hover:not(:disabled) { border-color: color-mix(in srgb, var(--accent) 34%, var(--border)); }
+.glass-combobox-input:focus, .glass-combobox-control.open .glass-combobox-input { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-ring); }
+:root[data-theme='dark'] .glass-combobox-input { border-color: var(--border); background: var(--panel); box-shadow: none; }
+.glass-combobox-toggle { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); width: 32px; height: 32px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 7px; color: var(--muted); background: transparent; cursor: pointer; transition: color var(--dur-fast) ease, background-color var(--dur-fast) ease; }
+.glass-combobox-toggle:hover:not(:disabled) { color: var(--accent); background: color-mix(in srgb, var(--accent) 8%, transparent); }
+.glass-combobox-toggle > svg { width: 15px; height: 15px; transition: color var(--dur-fast) ease, transform var(--dur-mid) var(--ease-out-expo); }
+.glass-combobox-control.open .glass-combobox-toggle > svg { color: var(--accent); transform: rotate(180deg); }
+.glass-combobox-menu > button.highlighted:not(.selected) { background: color-mix(in srgb, var(--accent) 8%, transparent); }
+.glass-combobox-option-copy { min-width: 0; flex: 1 1 auto; display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+.glass-combobox-option-copy > strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; font-weight: 560; }
+.glass-combobox-option.selected .glass-combobox-option-copy > strong { font-weight: 650; }
+.glass-combobox-meta { flex: 0 1 auto; max-width: 48%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 11px; }
 .agent-settings .agent-model-input .agent-select-control { flex: 0 0 42px; height: 42px; }
 .agent-settings .agent-model-input .agent-select-control select { height: 42px; flex: 1 1 auto; }
 .agent-settings .agent-advanced > button > span { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); }
