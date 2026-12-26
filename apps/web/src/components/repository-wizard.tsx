@@ -646,7 +646,22 @@ export default function RepositoryWizard({
 
       {step === 'platform' && (
         <div className="repo-wizard-body repo-wizard-body-platform">
-          <h3>{t('选择 Git 托管平台')}</h3>
+          <div className="repo-wizard-subhead">
+            <h3>{t('选择 Git 托管平台')}</h3>
+            {onCancel && (
+              <button
+                type="button"
+                className="repo-wizard-link"
+                onClick={() => {
+                  stopDeviceFlow()
+                  stopDesktopOAuth()
+                  onCancel()
+                }}
+              >
+                {t('返回')}
+              </button>
+            )}
+          </div>
           <div className="repo-wizard-grid">
             {(['github', 'gitee', 'atomgit'] as RemoteGitProviderId[]).map((id) => {
               const cap = ALL_PROVIDER_CAPABILITIES[id]
@@ -1135,7 +1150,7 @@ export default function RepositoryWizard({
         </div>
       )}
 
-      {onCancel && step !== 'done' && step !== 'branch' && (
+      {onCancel && step !== 'done' && step !== 'branch' && step !== 'platform' && (
         <div className="repo-wizard-footer">
           <button
             type="button"
