@@ -54,6 +54,14 @@
     "extraResources": [
       "resources/update.json"
     ],
+    "protocols": [
+      {
+        "name": "Markmap++ OAuth",
+        "schemes": [
+          "markmap-pp"
+        ]
+      }
+    ],
     "mac": {
       "target": [
         "dmg"

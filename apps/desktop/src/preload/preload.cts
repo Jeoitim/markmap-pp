@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron'
-import type { DesktopAppInfo, DesktopDeviceCodeResponse, DesktopLocalGitCommit, DesktopLocalGitGraph, DesktopLocalGitRepository, DesktopLocalGitState, DesktopOpenedFile, DesktopPdfRequest, DesktopSaveRequest, DesktopSaveResult, DesktopUpdateState } from '../shared/contracts.js'
+import type { DesktopAppInfo, DesktopDeviceCodeResponse, DesktopLocalGitCommit, DesktopLocalGitGraph, DesktopLocalGitRepository, DesktopLocalGitState, DesktopOAuthCallbackPayload, DesktopOpenedFile, DesktopPdfRequest, DesktopSaveRequest, DesktopSaveResult, DesktopStartOAuthRequest, DesktopUpdateState } from '../shared/contracts.js'
 
 const desktopChannels = {
   appInfo: 'desktop:app-info',
@@ -48,6 +48,9 @@ const desktopChannels = {
   gitAuthDeviceStart: 'desktop:git-auth-device-start',
   gitAuthDevicePoll: 'desktop:git-auth-device-poll',
   gitAuthDeviceRefresh: 'desktop:git-auth-device-refresh',
+  gitAuthOAuthStart: 'desktop:git-auth-oauth-start',
+  gitAuthOAuthCancel: 'desktop:git-auth-oauth-cancel',
+  gitAuthOAuthCallback: 'desktop:git-auth-oauth-callback',
   updateGetState: 'desktop:update-get-state',
   updateCheck: 'desktop:update-check',
   updateInstall: 'desktop:update-install',
@@ -128,6 +131,13 @@ const api = {
     startGitHubDeviceFlow: (clientId: string) => ipcRenderer.invoke(desktopChannels.gitAuthDeviceStart, clientId) as Promise<DesktopDeviceCodeResponse>,
     pollGitHubDeviceToken: (clientId: string, deviceCode: string) => ipcRenderer.invoke(desktopChannels.gitAuthDevicePoll, clientId, deviceCode) as Promise<Record<string, unknown>>,
     refreshGitHubDeviceToken: (clientId: string, refreshToken: string) => ipcRenderer.invoke(desktopChannels.gitAuthDeviceRefresh, clientId, refreshToken) as Promise<Record<string, unknown>>,
+    startOAuthFlow: (request: DesktopStartOAuthRequest) => ipcRenderer.invoke(desktopChannels.gitAuthOAuthStart, request) as Promise<boolean>,
+    cancelOAuthFlow: (state?: string) => ipcRenderer.invoke(desktopChannels.gitAuthOAuthCancel, state) as Promise<boolean>,
+    onOAuthCallback: (listener: (payload: DesktopOAuthCallbackPayload) => void) => {
+      const handler = (_event: Electron.IpcRendererEvent, payload: DesktopOAuthCallbackPayload) => listener(payload)
+      ipcRenderer.on(desktopChannels.gitAuthOAuthCallback, handler)
+      return () => ipcRenderer.removeListener(desktopChannels.gitAuthOAuthCallback, handler)
+    },
   },
   updates: {
     getState: () => ipcRenderer.invoke(desktopChannels.updateGetState) as Promise<DesktopUpdateState>,

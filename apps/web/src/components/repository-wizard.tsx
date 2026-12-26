@@ -3,6 +3,7 @@ import QRCode from 'qrcode'
 import { desktopApi } from './desktop-api'
 import {
   ALL_PROVIDER_CAPABILITIES,
+  clearPendingOAuthSession,
   createOAuthAuthorizeUrl,
   getGitProvider,
   getProviderCapabilities,
@@ -12,6 +13,7 @@ import {
   makeCredentialKey,
   parseRepositoryInput,
   pollGitHubDeviceFlow,
+  ProviderIcon,
   runDeviceFlowPolling,
   saveTokenBundle,
   startGitHubDeviceFlow,
@@ -69,6 +71,22 @@ function authMethodLabel(method: GitAuthMethod): string {
   return '访问令牌（PAT）'
 }
 
+function patCreateLinkLabel(provider: RemoteGitProviderId): string {
+  if (provider === 'github') return '创建 GitHub Fine-grained PAT ↗'
+  if (provider === 'gitee') return '前往创建 Gitee 私人令牌 ↗'
+  return '前往创建 AtomGit 访问令牌 ↗'
+}
+
+function patGuidanceText(provider: RemoteGitProviderId): string {
+  if (provider === 'github') {
+    return '推荐选择 Fine-grained Token 并授予目标仓库 Contents（Read and write）权限，应用不设人为有效期。'
+  }
+  if (provider === 'gitee') {
+    return '创建 Gitee 私人令牌并勾选 projects 权限即可长期稳定连接，应用不设人为有效期。'
+  }
+  return '网页端为只读浏览模式，创建具有仓库只读权限的个人访问令牌即可连接。'
+}
+
 export default function RepositoryWizard({
   currentConfig,
   profiles,
@@ -82,7 +100,9 @@ export default function RepositoryWizard({
   mode = 'connect',
 }: RepositoryWizardProps) {
   const { t } = useI18n()
-  const isDesktop = Boolean(desktopApi())
+  const desktop = desktopApi()
+  const isDesktop = Boolean(desktop)
+  const desktopOAuthAvailable = Boolean(desktop?.gitAuth?.startOAuthFlow)
 
   const [step, setStep] = useState<WizardStep>(() => {
     if (initialPendingAuth) return initialPendingAuth.targetRepo ? 'branch' : 'repo'
@@ -96,6 +116,7 @@ export default function RepositoryWizard({
     initialPendingAuth?.authMethod || 'pat',
   )
   const [tokenInput, setTokenInput] = useState('')
+  const [manualPatExpanded, setManualPatExpanded] = useState(false)
   const [tokenBundle, setTokenBundle] = useState<AuthTokenBundle | null>(
     initialPendingAuth?.tokenBundle || null,
   )
@@ -103,6 +124,10 @@ export default function RepositoryWizard({
     initialPendingAuth?.credentialKey,
   )
   const [account, setAccount] = useState<RemoteUser | null>(initialPendingAuth?.account || null)
+
+  // Desktop system-browser OAuth relay state
+  const [desktopOAuthPending, setDesktopOAuthPending] = useState<{ url: string; state: string } | null>(null)
+  const desktopOAuthStateRef = useRef<string | null>(null)
 
   // Device flow state
   const [device, setDevice] = useState<DeviceCodeResponse | null>(null)
@@ -152,6 +177,8 @@ export default function RepositoryWizard({
     () => provider === 'github' && isGitHubDeviceFlowAvailable(),
     [provider],
   )
+  const hasRecommendedAuth = oauthAvailable || deviceAvailable
+  const showPatForm = !hasRecommendedAuth || manualPatExpanded
 
   const buildTempConfig = useCallback(
     (overrides?: Partial<RemoteRepositoryConfig>): RemoteRepositoryConfig => ({
@@ -193,7 +220,20 @@ export default function RepositoryWizard({
     setDeviceStatus('')
   }, [])
 
-  useEffect(() => () => stopDeviceFlow(), [stopDeviceFlow])
+  const stopDesktopOAuth = useCallback(() => {
+    const activeState = desktopOAuthStateRef.current
+    desktopOAuthStateRef.current = null
+    if (activeState) {
+      clearPendingOAuthSession()
+      void desktopApi()?.gitAuth?.cancelOAuthFlow?.(activeState)
+    }
+    setDesktopOAuthPending(null)
+  }, [])
+
+  useEffect(() => () => {
+    stopDeviceFlow()
+    stopDesktopOAuth()
+  }, [stopDeviceFlow, stopDesktopOAuth])
 
   useEffect(() => {
     if (!device) return
@@ -261,6 +301,7 @@ export default function RepositoryWizard({
     if (!initialPendingAuth) return
     const pending = initialPendingAuth
     onConsumePendingAuth?.()
+    desktopOAuthStateRef.current = null
     const tempCfg: RemoteRepositoryConfig = {
       provider: pending.provider,
       owner: pending.targetRepo?.owner || currentConfig?.owner || 'placeholder',
@@ -274,6 +315,13 @@ export default function RepositoryWizard({
     let cancelled = false
     queueMicrotask(() => {
       if (cancelled) return
+      setDesktopOAuthPending(null)
+      setProvider(pending.provider)
+      setAuthMethod(pending.authMethod)
+      setTokenBundle(pending.tokenBundle)
+      setCredentialKey(pending.credentialKey)
+      setAccount(pending.account)
+      setError('')
       if (pending.targetRepo) {
         const repoSummary: RemoteRepositorySummary = {
           id: `${pending.targetRepo.owner}/${pending.targetRepo.repo}`,
@@ -284,8 +332,11 @@ export default function RepositoryWizard({
           private: false,
         }
         setSelectedRepo(repoSummary)
+        setSelectedBranch(pending.targetRepo.branch)
+        setStep('branch')
         void loadBranchesForRepo(repoSummary, tempCfg)
       } else {
+        setStep('repo')
         void loadRepositories(1, '', tempCfg)
       }
     })
@@ -293,8 +344,8 @@ export default function RepositoryWizard({
   }, [initialPendingAuth, onConsumePendingAuth, currentConfig, loadBranchesForRepo, loadRepositories])
 
   const openExternal = (url: string) => {
-    const desktop = desktopApi()
-    if (desktop) void desktop.openExternal(url)
+    const api = desktopApi()
+    if (api) void api.openExternal(url)
     else window.open(url, '_blank', 'noopener,noreferrer')
   }
 
@@ -377,23 +428,41 @@ export default function RepositoryWizard({
   }
 
   const handleStartOAuth = async () => {
+    stopDeviceFlow()
+    stopDesktopOAuth()
     setBusy(true)
     setError('')
     try {
+      const api = desktopApi()
+      const useDesktopRelay = Boolean(api?.gitAuth?.startOAuthFlow)
       const result = await createOAuthAuthorizeUrl(provider, {
+        flow: useDesktopRelay ? 'desktop' : 'web',
         intent: mode === 'switch-auth' ? 'switch-auth' : 'connect',
         targetRepo: mode === 'switch-auth' && currentConfig
           ? { owner: currentConfig.owner, repo: currentConfig.repo, branch: currentConfig.branch }
           : undefined,
       })
+      if (useDesktopRelay && api?.gitAuth?.startOAuthFlow) {
+        await api.gitAuth.startOAuthFlow({
+          provider,
+          authorizeUrl: result.url,
+          state: result.state,
+        })
+        desktopOAuthStateRef.current = result.state
+        setDesktopOAuthPending({ url: result.url, state: result.state })
+        setBusy(false)
+        return
+      }
       window.location.assign(result.url)
     } catch (err) {
+      clearPendingOAuthSession()
       setError(err instanceof Error ? err.message : '无法发起网页授权')
       setBusy(false)
     }
   }
 
   const handleStartDeviceFlow = async () => {
+    stopDesktopOAuth()
     stopDeviceFlow()
     setBusy(true)
     setError('')
@@ -437,6 +506,7 @@ export default function RepositoryWizard({
       setError('请输入有效的个人访问令牌（PAT）')
       return
     }
+    stopDesktopOAuth()
     const bundle: AuthTokenBundle = {
       accessToken: token,
       authMethod: 'pat',
@@ -585,13 +655,20 @@ export default function RepositoryWizard({
                   type="button"
                   className={`repo-wizard-card ${provider === id ? 'selected' : ''}`}
                   onClick={() => {
+                    stopDeviceFlow()
+                    stopDesktopOAuth()
                     setProvider(id)
+                    setManualPatExpanded(false)
+                    setTokenInput('')
                     setError('')
                     setStep('auth')
                   }}
                 >
                   <div className="repo-wizard-card-head">
-                    <strong>{cap.label}</strong>
+                    <span className="repo-wizard-card-title">
+                      <ProviderIcon provider={id} size={18} className="repo-wizard-provider-icon" />
+                      <strong>{cap.label}</strong>
+                    </span>
                     <span className={`repo-wizard-badge ${cap.stability === 'stable' ? 'ok' : 'exp'}`}>
                       {cap.stability === 'stable' ? t('稳定') : t('实验性 · 只读')}
                     </span>
@@ -613,7 +690,10 @@ export default function RepositoryWizard({
               onClick={onSelectLocalGit}
             >
               <div className="repo-wizard-card-head">
-                <strong>{t('本地 Git')}</strong>
+                <span className="repo-wizard-card-title">
+                  <ProviderIcon provider="local-git" size={18} className="repo-wizard-provider-icon" />
+                  <strong>{t('本地 Git')}</strong>
+                </span>
                 <span className="repo-wizard-badge">{isDesktop ? t('桌面端') : t('仅桌面端')}</span>
               </div>
               <small>
@@ -629,9 +709,25 @@ export default function RepositoryWizard({
       {step === 'auth' && (
         <div className="repo-wizard-body">
           <div className="repo-wizard-subhead">
-            <h3>{mode === 'switch-auth' ? t('切换授权方式') : `${t('连接')} ${capabilities.label}`}</h3>
+            <h3 className="repo-wizard-title-with-icon">
+              <ProviderIcon provider={provider} size={18} className="repo-wizard-provider-icon" />
+              <span>
+                {mode === 'switch-auth'
+                  ? `${t('切换授权方式')} · ${capabilities.label}`
+                  : `${t('连接')} ${capabilities.label}`}
+              </span>
+            </h3>
             {mode !== 'switch-auth' && (
-              <button type="button" className="repo-wizard-link" onClick={() => { stopDeviceFlow(); setStep('platform') }}>
+              <button
+                type="button"
+                className="repo-wizard-link"
+                onClick={() => {
+                  stopDeviceFlow()
+                  stopDesktopOAuth()
+                  setManualPatExpanded(false)
+                  setStep('platform')
+                }}
+              >
                 {t('更换平台')}
               </button>
             )}
@@ -644,71 +740,146 @@ export default function RepositoryWizard({
             <div className="repo-wizard-banner info">{t(capabilities.limitationNote)}</div>
           )}
 
-          {!device ? (
+          {desktopOAuthPending ? (
+            <div className="repo-wizard-desktop-wait" role="status">
+              <div className="repo-wizard-desktop-wait-head">
+                <ProviderIcon provider={provider} size={20} className="repo-wizard-provider-icon" />
+                <div>
+                  <strong>{t('等待浏览器完成授权…')}</strong>
+                  <small>
+                    {t('已在系统浏览器打开官方授权页，确认授权后将通过 markmap-pp:// 协议自动返回应用。')}
+                  </small>
+                </div>
+              </div>
+              <div className="repo-wizard-actions">
+                <button
+                  type="button"
+                  className="repo-wizard-primary"
+                  onClick={() => openExternal(desktopOAuthPending.url)}
+                >
+                  {t('重新打开授权页面')}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    stopDesktopOAuth()
+                    setError('')
+                  }}
+                >
+                  {t('取消等待')}
+                </button>
+              </div>
+              <small className="repo-wizard-desktop-wait-tip">
+                {t('如果浏览器未自动拉起应用，可点击回调页上的“打开 markmap++”按钮；也可取消后改用设备授权或个人访问令牌（PAT）。')}
+              </small>
+            </div>
+          ) : !device ? (
             <div className="repo-wizard-auth-options">
               {oauthAvailable && (
                 <button
                   type="button"
-                  className="repo-wizard-primary"
+                  className="repo-wizard-primary repo-wizard-btn-with-icon"
                   disabled={busy}
                   onClick={() => void handleStartOAuth()}
                 >
-                  {busy ? t('正在跳转授权…') : `${t('使用网页登录连接')} ${capabilities.label}`}
+                  <ProviderIcon provider={provider} size={16} />
+                  <span>
+                    {busy
+                      ? t('正在跳转授权…')
+                      : desktopOAuthAvailable
+                        ? `${t('在浏览器中登录连接')} ${capabilities.label}`
+                        : `${t('使用网页登录连接')} ${capabilities.label}`}
+                  </span>
                 </button>
               )}
 
               {deviceAvailable && (
                 <button
                   type="button"
-                  className={oauthAvailable ? 'repo-wizard-secondary' : 'repo-wizard-primary'}
+                  className={`${oauthAvailable ? 'repo-wizard-secondary' : 'repo-wizard-primary'} repo-wizard-btn-with-icon`}
                   disabled={busy}
                   onClick={() => void handleStartDeviceFlow()}
                 >
-                  {t('设备授权（扫码 / 验证码）')}
+                  {!oauthAvailable && <ProviderIcon provider={provider} size={16} />}
+                  <span>{t('设备授权（扫码 / 验证码）')}</span>
                 </button>
               )}
 
-              {!oauthAvailable && !deviceAvailable && (
+              {!hasRecommendedAuth && (
                 <div className="repo-wizard-banner info">
                   {t('当前部署未配置官方 OAuth 授权服务。你仍可直接使用下方的个人访问令牌（PAT）长期稳定连接，或在桌面端使用本地 Git。')}
                 </div>
               )}
 
-              <details className="repo-wizard-pat-box" open={!oauthAvailable && !deviceAvailable}>
-                <summary>{t('使用手动访问令牌（PAT · 高级选项）')}</summary>
-                <div className="repo-wizard-pat-content">
-                  <label className="field">
-                    <span>{`${capabilities.label} ${t('个人访问令牌')}`}</span>
-                    <input
-                      type="password"
-                      value={tokenInput}
-                      onChange={(event) => setTokenInput(event.target.value)}
-                      placeholder={provider === 'github' ? 'github_pat_...' : t('粘贴你的访问令牌')}
-                      autoComplete="off"
-                    />
-                  </label>
-                  <div className="repo-wizard-hint">
-                    <span>{isDesktop ? t('令牌经操作系统安全加密后仅保存于本机。') : t('令牌仅保存在当前浏览器站点存储中。')}</span>
-                    {capabilities.tokenSettingsUrl && (
-                      <button
-                        type="button"
-                        className="repo-wizard-link"
-                        onClick={() => openExternal(capabilities.tokenSettingsUrl!)}
-                      >
-                        {t('前往创建令牌 →')}
-                      </button>
-                    )}
-                  </div>
+              {hasRecommendedAuth && (
+                <div className="repo-wizard-pat-toggle-row">
                   <button
                     type="button"
-                    className="repo-wizard-primary"
-                    disabled={busy || !tokenInput.trim()}
-                    onClick={() => void handleVerifyPat()}
+                    className="repo-wizard-pat-toggle"
+                    aria-expanded={showPatForm}
+                    aria-controls="repo-wizard-pat-panel"
+                    onClick={() => setManualPatExpanded((v) => !v)}
                   >
-                    {busy ? t('正在验证…') : t('验证并继续')}
+                    <span>
+                      {showPatForm
+                        ? t('收起个人访问令牌（PAT）选项')
+                        : t('高级选项：使用个人访问令牌（PAT）连接')}
+                    </span>
+                    <span className={`repo-wizard-pat-chevron ${showPatForm ? 'open' : ''}`} aria-hidden="true">▾</span>
                   </button>
                 </div>
-              </details>
+              )}
+
+              <div
+                id="repo-wizard-pat-panel"
+                className={`repo-wizard-pat-collapse ${showPatForm ? 'open' : ''}`}
+                aria-hidden={!showPatForm}
+              >
+                <div className="repo-wizard-pat-collapse-inner">
+                  <div className="repo-wizard-pat-card">
+                    <div className="repo-wizard-pat-head">
+                      <span className="repo-wizard-pat-label">{`${capabilities.label} ${t('个人访问令牌（PAT）')}`}</span>
+                      {capabilities.tokenSettingsUrl && (
+                        <button
+                          type="button"
+                          className="repo-wizard-link"
+                          tabIndex={showPatForm ? 0 : -1}
+                          onClick={() => openExternal(capabilities.tokenSettingsUrl!)}
+                        >
+                          {t(patCreateLinkLabel(provider))}
+                        </button>
+                      )}
+                    </div>
+                    <p className="repo-wizard-pat-desc">{t(patGuidanceText(provider))}</p>
+                    <label className="field">
+                      <span className="sr-only">{`${capabilities.label} ${t('个人访问令牌')}`}</span>
+                      <input
+                        type="password"
+                        value={tokenInput}
+                        tabIndex={showPatForm ? 0 : -1}
+                        onChange={(event) => setTokenInput(event.target.value)}
+                        onKeyDown={(event) => {
+                          if (event.key === 'Enter' && tokenInput.trim() && !busy) void handleVerifyPat()
+                        }}
+                        placeholder={provider === 'github' ? 'github_pat_...' : t('粘贴你的访问令牌')}
+                        autoComplete="off"
+                      />
+                    </label>
+                    <div className="repo-wizard-hint">
+                      <span>{isDesktop ? t('令牌经操作系统安全加密后仅保存于本机。') : t('令牌仅保存在当前浏览器站点存储中。')}</span>
+                    </div>
+                    <button
+                      type="button"
+                      className="repo-wizard-primary"
+                      tabIndex={showPatForm ? 0 : -1}
+                      disabled={busy || !tokenInput.trim()}
+                      onClick={() => void handleVerifyPat()}
+                    >
+                      {busy ? t('正在验证…') : t('验证并继续')}
+                    </button>
+                  </div>
+                </div>
+              </div>
             </div>
           ) : (
             <div className="repo-wizard-device">
@@ -753,7 +924,10 @@ export default function RepositoryWizard({
       {step === 'repo' && (
         <div className="repo-wizard-body">
           <div className="repo-wizard-subhead">
-            <h3>{t('选择仓库')}</h3>
+            <h3 className="repo-wizard-title-with-icon">
+              <ProviderIcon provider={provider} size={17} className="repo-wizard-provider-icon" />
+              <span>{t('选择仓库')}</span>
+            </h3>
             <div className="repo-wizard-inline-actions">
               {capabilities.supportsCreateRepository ? (
                 <button type="button" className="repo-wizard-link" onClick={() => setShowCreateRepo((v) => !v)}>
@@ -774,7 +948,10 @@ export default function RepositoryWizard({
 
           {account && (
             <div className="repo-wizard-account">
-              <span>{t('当前账号')}：<strong>{account.name || account.login}</strong> ({authMethodLabel(authMethod)})</span>
+              <span className="repo-wizard-inline-meta">
+                <ProviderIcon provider={provider} size={14} className="repo-wizard-provider-icon" />
+                <span>{t('当前账号')}：<strong>{account.name || account.login}</strong> ({authMethodLabel(authMethod)})</span>
+              </span>
               {provider === 'github' && authMethod !== 'pat' && (
                 <button type="button" className="repo-wizard-link" onClick={() => openExternal(githubAppInstallUrl())}>
                   {t('管理仓库授权范围 ↗')}
@@ -816,6 +993,7 @@ export default function RepositoryWizard({
                   <button
                     key={profile.id}
                     type="button"
+                    className="repo-wizard-recent-chip"
                     onClick={() => void handleSelectRepo({
                       id: profile.id,
                       owner: profile.config.owner,
@@ -825,7 +1003,8 @@ export default function RepositoryWizard({
                       private: Boolean(profile.config.private),
                     })}
                   >
-                    {profile.config.owner}/{profile.config.repo}
+                    <ProviderIcon provider={profile.config.provider || 'github'} size={13} className="repo-wizard-provider-icon" />
+                    <span>{profile.config.owner}/{profile.config.repo}</span>
                   </button>
                 ))}
               </div>
@@ -841,6 +1020,7 @@ export default function RepositoryWizard({
                 onClick={() => void handleSelectRepo(repo)}
               >
                 <div>
+                  <ProviderIcon provider={provider} size={15} className="repo-wizard-provider-icon" />
                   <strong>{repo.fullName}</strong>
                   {repo.private && <span className="repo-wizard-badge">{t('私有')}</span>}
                 </div>
@@ -897,7 +1077,10 @@ export default function RepositoryWizard({
           </div>
           {selectedRepo && (
             <div className="repo-wizard-account">
-              <strong>{capabilities.label} · {selectedRepo.fullName}</strong>
+              <span className="repo-wizard-inline-meta">
+                <ProviderIcon provider={provider} size={16} className="repo-wizard-provider-icon" />
+                <strong>{capabilities.label} · {selectedRepo.fullName}</strong>
+              </span>
               {selectedRepo.private && <span className="repo-wizard-badge">{t('私有')}</span>}
             </div>
           )}
@@ -935,7 +1118,13 @@ export default function RepositoryWizard({
         <div className="repo-wizard-body repo-wizard-done">
           <h3>{t('连接已完成')}</h3>
           <dl className="repo-wizard-summary">
-            <div><dt>{t('平台')}</dt><dd>{capabilities.label}</dd></div>
+            <div>
+              <dt>{t('平台')}</dt>
+              <dd className="repo-wizard-inline-meta">
+                <ProviderIcon provider={provider} size={15} className="repo-wizard-provider-icon" />
+                <span>{capabilities.label}</span>
+              </dd>
+            </div>
             <div><dt>{t('账号')}</dt><dd>{account?.name || account?.login || '-'}</dd></div>
             <div><dt>{t('仓库')}</dt><dd>{selectedRepo?.fullName || '-'}</dd></div>
             <div><dt>{t('分支')}</dt><dd>{selectedBranch || '-'}</dd></div>
@@ -951,7 +1140,16 @@ export default function RepositoryWizard({
 
       {onCancel && step !== 'done' && step !== 'branch' && (
         <div className="repo-wizard-footer">
-          <button type="button" onClick={() => { stopDeviceFlow(); onCancel() }}>{t('取消')}</button>
+          <button
+            type="button"
+            onClick={() => {
+              stopDeviceFlow()
+              stopDesktopOAuth()
+              onCancel()
+            }}
+          >
+            {t('取消')}
+          </button>
         </div>
       )}
     </div>

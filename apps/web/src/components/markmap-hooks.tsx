@@ -44,12 +44,15 @@ import {
   githubAppInstallUrl,
   isAuthFailure,
   loadPendingOAuthSession,
+  loadPublicOAuthConfig,
   makeCredentialKey,
   onTokenRotated,
   parseOAuthCallbackParams,
+  ProviderIcon,
   saveTokenBundle,
   sharesSameRepositoryCache,
   validateOAuthCallback,
+  type ParsedOAuthCallback,
   type RemoteRepositoryConfig,
   type RemoteUser,
 } from './git'
@@ -1732,23 +1735,13 @@ export default function MarkmapHooks() {
     return unsubscribe
   }, [])
 
-  useEffect(() => {
-    if (typeof window === 'undefined') return
-    const callback = parseOAuthCallbackParams(window.location.search)
-    if (!callback.code && !callback.error) return
+  const processOAuthCallback = useCallback((callback: ParsedOAuthCallback, isDisposed: () => boolean) => {
     const pending = loadPendingOAuthSession()
     clearPendingOAuthSession()
-    // Strip authorization code and state from URL immediately so credentials never linger in history/logs.
-    const cleanUrl = new URL(window.location.href)
-    cleanUrl.searchParams.delete('code')
-    cleanUrl.searchParams.delete('state')
-    cleanUrl.searchParams.delete('error')
-    cleanUrl.searchParams.delete('error_description')
-    cleanUrl.searchParams.delete('installation_id')
-    cleanUrl.searchParams.delete('setup_action')
-    window.history.replaceState({}, document.title, cleanUrl.toString())
 
-    const validation = validateOAuthCallback(callback, pending, window.location.origin)
+    const validation = validateOAuthCallback(callback, pending, window.location.origin, {
+      authWorkerUrl: loadPublicOAuthConfig().authWorkerUrl,
+    })
     if (!validation.ok) {
       setGithubError(validation.error)
       setActivePanel('github')
@@ -1757,7 +1750,6 @@ export default function MarkmapHooks() {
       return
     }
     const { session, code } = validation
-    let disposed = false
     setGithubBusyAction('bind')
     setGithubError('')
     void (async () => {
@@ -1780,7 +1772,7 @@ export default function MarkmapHooks() {
         const key = makeCredentialKey(session.provider, user.id || user.login)
         const storedBundle = { ...tokens, account: user }
         await saveTokenBundle(key, storedBundle)
-        if (disposed) return
+        if (isDisposed()) return
         setPendingWizardAuth({
           provider: session.provider,
           authMethod: 'oauth_pkce',
@@ -1795,18 +1787,61 @@ export default function MarkmapHooks() {
         setAddingRemoteRepository(true)
         setActivePanel('github')
       } catch (err) {
-        if (!disposed) {
+        if (!isDisposed()) {
           setGithubError(err instanceof Error ? err.message : '授权完成但获取令牌失败')
           setActivePanel('github')
           setRepositorySettingsTab('remote')
           setAddingRemoteRepository(true)
         }
       } finally {
-        if (!disposed) setGithubBusyAction(null)
+        if (!isDisposed()) setGithubBusyAction(null)
       }
     })()
-    return () => { disposed = true }
   }, [])
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return
+    const callback = parseOAuthCallbackParams(window.location.search)
+    if (!callback.code && !callback.error) return
+    // Strip authorization code and state from URL immediately so credentials never linger in history/logs.
+    const cleanUrl = new URL(window.location.href)
+    cleanUrl.searchParams.delete('code')
+    cleanUrl.searchParams.delete('state')
+    cleanUrl.searchParams.delete('provider')
+    cleanUrl.searchParams.delete('error')
+    cleanUrl.searchParams.delete('error_description')
+    cleanUrl.searchParams.delete('installation_id')
+    cleanUrl.searchParams.delete('setup_action')
+    window.history.replaceState({}, document.title, cleanUrl.toString())
+
+    let disposed = false
+    processOAuthCallback(callback, () => disposed)
+    return () => { disposed = true }
+  }, [processOAuthCallback])
+
+  useEffect(() => {
+    const onOAuthCallback = desktopApi()?.gitAuth?.onOAuthCallback
+    if (!onOAuthCallback) return
+    let disposed = false
+    const unsubscribe = onOAuthCallback((payload) => {
+      if (disposed) return
+      processOAuthCallback(
+        {
+          code: payload.code,
+          state: payload.state,
+          provider: payload.provider,
+          error: payload.error,
+          errorDescription: payload.error_description,
+          installationId: payload.installation_id,
+        },
+        () => disposed,
+      )
+    })
+    return () => {
+      disposed = true
+      unsubscribe()
+    }
+  }, [processOAuthCallback])
 
   useEffect(() => { cachedFilesRef.current = cachedFiles }, [cachedFiles])
 
@@ -2710,7 +2745,31 @@ export default function MarkmapHooks() {
         token: githubConfig.token,
         authMethod: githubConfig.authMethod || 'pat',
       }, config) : false
+      const oldRepoKey = sameRepoCache && githubConfig ? repoKeyOf(githubConfig) : null
+      const oldProfileId = sameRepoCache && githubConfig ? repositoryProfileId(githubConfig) : null
       const normalized: GitHubConfig = { ...config }
+      const newRepoKey = repoKeyOf(normalized)
+      if (sameRepoCache && oldRepoKey && oldRepoKey !== newRepoKey) {
+        const existingCached = await listCachedFiles(oldRepoKey)
+        const migratedFiles: CachedMarkdownFile[] = []
+        for (const file of existingCached) {
+          const migrated: CachedMarkdownFile = {
+            ...file,
+            id: `${newRepoKey}:${file.path}`,
+            repoKey: newRepoKey,
+          }
+          await putCachedFile(migrated)
+          await removeCachedFile(file.id)
+          migratedFiles.push(migrated)
+        }
+        if (migratedFiles.length) setCachedFiles(migratedFiles)
+        const oldFolders = loadVirtualFolders(oldRepoKey)
+        if (oldFolders.length) {
+          saveVirtualFolders(newRepoKey, oldFolders)
+          saveVirtualFolders(oldRepoKey, [])
+          setVirtualFolders(oldFolders)
+        }
+      }
       saveGitHubConfig(normalized)
       const profileId = repositoryProfileId(normalized)
       const profile: GitHubRepositoryProfile = {
@@ -2719,7 +2778,10 @@ export default function MarkmapHooks() {
         updatedAt: Date.now(),
         account,
       }
-      const nextProfiles = [profile, ...githubProfiles.filter((item) => item.id !== profileId)]
+      const nextProfiles = [
+        profile,
+        ...githubProfiles.filter((item) => item.id !== profileId && (!oldProfileId || item.id !== oldProfileId)),
+      ]
       setGithubProfiles(nextProfiles)
       await saveStoredGitHubProfiles(nextProfiles)
       setGithubConfig(normalized)
@@ -5780,7 +5842,7 @@ ${documentRenderConfig.style}
         <section id="workspace-editor" className={`editor-pane ${editorHidden ? 'collapsed' : ''} ${editorView === 'repository' || editorView === 'agent' ? 'repository-view' : ''}`} aria-label="编辑器">
           {!editorHidden && <>
             <div className="pane-header">
-              <div className="editor-view-tabs"><button className={editorView === 'markdown' ? 'active' : ''} onClick={() => setEditorView('markdown')}><Icon name="svg-editor" />{t('编辑器')}</button><button className={editorView === 'repository' ? 'active' : ''} onClick={openGitHubPanel}><Icon name="github" />仓库{changedFiles.length > 0 && <b>{changedFiles.length}</b>}</button><button className={editorView === 'agent' ? 'active' : ''} onClick={() => setEditorView('agent')} title="Agent"><Icon name="bot" />Agent</button></div>
+              <div className="editor-view-tabs"><button className={editorView === 'markdown' ? 'active' : ''} onClick={() => setEditorView('markdown')}><Icon name="svg-editor" />{t('编辑器')}</button><button className={editorView === 'repository' ? 'active' : ''} onClick={openGitHubPanel}>{repositorySource === 'local' && activeLocalRepository ? <ProviderIcon provider="local-git" size={14} /> : repositorySource === 'remote' && githubConfig ? <ProviderIcon provider={githubConfig.provider || 'github'} size={14} /> : <Icon name="github" />}仓库{changedFiles.length > 0 && <b>{changedFiles.length}</b>}</button><button className={editorView === 'agent' ? 'active' : ''} onClick={() => setEditorView('agent')} title="Agent"><Icon name="bot" />Agent</button></div>
               <button type="button" className="mobile-pane-switch" onClick={() => setMobilePane('preview')} title={t(documentMode === 'mermaid' ? '切换到 Mermaid SVG 预览' : '切换到预览')}><Icon name={documentMode === 'mermaid' ? 'mermaid-svg' : 'map'} /><span>{t('预览')}</span></button>
             </div>
               {editorView === 'markdown' ? <>
@@ -5803,7 +5865,7 @@ ${documentRenderConfig.style}
               {showDiagnostics && <div className="diagnostics-popover"><header><strong>{t('语法检查')}</strong><button className="header-icon" onClick={() => setShowDiagnostics(false)} aria-label={t('关闭问题列表')}><Icon name="x" /></button></header>{diagnostics.length ? diagnostics.map((item, index) => { const line = markdown.slice(0, item.from).split('\n').length; const lineLabel = locale === 'en-US' ? `Line ${line}` : `第 ${line} 行`; const jumpLabel = locale === 'en-US' ? `Jump to line ${line}` : `跳转到第 ${line} 行`; return <button key={`${item.from}-${index}`} onClick={() => { if (documentEditorMode !== 'source') changeDocumentEditorMode('source'); window.setTimeout(() => markdownEditorRef.current?.revealLine(line), 0); setShowDiagnostics(false) }} title={jumpLabel}><Icon name="warning" /><span><strong>{lineLabel}</strong><small>{item.message}</small></span></button> }) : <div className="diagnostics-empty"><Icon name="check" /><span>{t('没有发现语法错误')}</span></div>}</div>}
             </> : editorView === 'agent' ? <Suspense fallback={<div className="agent-cold-loading" role="status" aria-label={t('正在加载 Agent…')}><span className="loading-spinner" aria-hidden="true" /></div>}><AgentPanel workspaceKey={agentWorkspaceKey} workspaceLabel={agentWorkspaceLabel} workspaceKind={agentWorkspaceKind} workspaceLocator={agentWorkspace.locator} onSelectWorkspace={selectAgentWorkspace} repositoryScopeEnabled={!agentUsesStandaloneFile} canCreateFiles={!agentUsesStandaloneFile} canCommit={!agentUsesStandaloneFile && (agentUsesLocalRepository ? Boolean(agentLocalRepository?.isGitRepository) && agentLocalRepository?.branch !== 'HEAD' : Boolean(githubConfig) && !repositoryCommitRef)} files={agentFiles} activePath={agentActivePath} onApplyChange={agentApplyChange} onCreateFile={agentCreateFile} onOpenFile={(path) => { if (agentUsesLocalRepository && agentLocalRepository) void openLocalRepositoryFile(agentLocalRepository.id, path); else if (!agentUsesStandaloneFile) { const file = cachedFilesRef.current.find((item) => item.path === path); if (file) activateCachedFile(file) } }} onCommit={agentCommit} getGitContext={agentGitContext} remoteFileCount={agentFileCount} remotePaths={agentPaths} repositoryBranch={agentUsesLocalRepository && agentLocalRepository?.isGitRepository ? agentLocalRepository.branch : agentUsesStandaloneFile ? undefined : githubConfig?.branch} onLoadAllFiles={loadAgentFiles} loadingFiles={agentUsesStandaloneFile ? false : agentUsesLocalRepository ? localGitBusy : githubBusyAction === 'load-repository'} fontSize={settings.editorFontSize} fontFamily={previewFonts[settings.editorFont].family} fontWeight={settings.editorWeight} /></Suspense> : <div className="repository-workspace" style={{ fontSize: settings.editorFontSize, fontFamily: previewFonts[settings.editorFont].family, fontWeight: settings.editorWeight }}>
               {repositorySource === 'local' ? !activeLocalRepository ? <div className="repository-unbound"><Icon name="folder" /><strong>{t('尚未打开本地文件夹')}</strong><span>{desktopApi() ? t('打开文件夹以浏览和编辑文档。') : t('网页端不能直接访问本地文件夹，请使用桌面应用。')}</span><button onClick={() => { setRepositorySettingsTab('local'); setActivePanel('github') }}>{t('管理本地文件夹')}</button></div> : <>
-                <div className="repository-toolbar local-repository-toolbar"><div><strong>{activeLocalRepository.name}</strong><small title={activeLocalRepository.root}>{activeLocalRepository.isGitRepository ? `${activeLocalRepository.branch} · ${activeLocalRepository.remoteLabel || '仅本地'} · ${activeLocalRepository.head || '暂无提交'}` : activeLocalRepository.root}</small></div>{activeLocalRepository.isGitRepository && <button className="discard-button" title="放弃所有未提交的 Markdown 修改" onClick={() => void discardLocalRepositoryChanges()} disabled={localGitBusy || !activeLocalRepository.markdownChangedCount}><Icon name="undo" busy={localGitActivity === 'discard'} /><span>放弃</span></button>}{renderRepositoryCreationActions(repositoryRoot, true, activeLocalRepository)}<button className="repository-icon-button" title="文件夹设置" aria-label="文件夹设置" onClick={() => { setRepositorySettingsTab('local'); setActivePanel('github') }}><i><Icon name="settings" /></i></button><button className="repository-icon-button" title={activeLocalRepository.isGitRepository ? '检查本地与远端状态' : '刷新文件树'} aria-label={activeLocalRepository.isGitRepository ? '检查本地与远端状态' : '刷新文件树'} onClick={() => void refreshLocalGitState()} disabled={localGitBusy}><i><Icon name="refresh" busy={localGitActivity === 'refresh'} /></i></button>{activeLocalRepository.isGitRepository && <button className={`repository-icon-button local-source-action ${localRepositoryAction}`} title={localRepositoryActionTitle} aria-label={localRepositoryActionTitle} onClick={() => { if (localRepositoryAction === 'sync') void syncLocalRepository(); else if (localRepositoryAction === 'push') void pushLocalRepository(); else if (localRepositoryAction === 'commit') void commitLocalRepository() }} disabled={localGitBusy || localRepositoryAction === 'clean' || (localRepositoryAction === 'sync' && activeTabUnsaved)}><i><Icon name={localRepositoryAction === 'sync' ? 'download' : localRepositoryAction === 'push' ? 'sync' : 'check'} busy={localGitActivity === localRepositoryAction} /></i>{localRepositoryAction === 'sync' && <b>{activeLocalRepository.behindCount}</b>}{localRepositoryAction === 'push' && activeLocalRepository.aheadCount > 0 && <b>{activeLocalRepository.aheadCount}</b>}</button>}</div>
+                <div className="repository-toolbar local-repository-toolbar"><div><span className="repository-toolbar-title">{activeLocalRepository.isGitRepository ? <ProviderIcon provider="local-git" size={15} className="repository-toolbar-provider" /> : <Icon name="folder" className="repository-toolbar-provider" />}<strong>{activeLocalRepository.name}</strong></span><small title={activeLocalRepository.root}>{activeLocalRepository.isGitRepository ? `${activeLocalRepository.branch} · ${activeLocalRepository.remoteLabel || '仅本地'} · ${activeLocalRepository.head || '暂无提交'}` : activeLocalRepository.root}</small></div>{activeLocalRepository.isGitRepository && <button className="discard-button" title="放弃所有未提交的 Markdown 修改" onClick={() => void discardLocalRepositoryChanges()} disabled={localGitBusy || !activeLocalRepository.markdownChangedCount}><Icon name="undo" busy={localGitActivity === 'discard'} /><span>放弃</span></button>}{renderRepositoryCreationActions(repositoryRoot, true, activeLocalRepository)}<button className="repository-icon-button" title="文件夹设置" aria-label="文件夹设置" onClick={() => { setRepositorySettingsTab('local'); setActivePanel('github') }}><i><Icon name="settings" /></i></button><button className="repository-icon-button" title={activeLocalRepository.isGitRepository ? '检查本地与远端状态' : '刷新文件树'} aria-label={activeLocalRepository.isGitRepository ? '检查本地与远端状态' : '刷新文件树'} onClick={() => void refreshLocalGitState()} disabled={localGitBusy}><i><Icon name="refresh" busy={localGitActivity === 'refresh'} /></i></button>{activeLocalRepository.isGitRepository && <button className={`repository-icon-button local-source-action ${localRepositoryAction}`} title={localRepositoryActionTitle} aria-label={localRepositoryActionTitle} onClick={() => { if (localRepositoryAction === 'sync') void syncLocalRepository(); else if (localRepositoryAction === 'push') void pushLocalRepository(); else if (localRepositoryAction === 'commit') void commitLocalRepository() }} disabled={localGitBusy || localRepositoryAction === 'clean' || (localRepositoryAction === 'sync' && activeTabUnsaved)}><i><Icon name={localRepositoryAction === 'sync' ? 'download' : localRepositoryAction === 'push' ? 'sync' : 'check'} busy={localGitActivity === localRepositoryAction} /></i>{localRepositoryAction === 'sync' && <b>{activeLocalRepository.behindCount}</b>}{localRepositoryAction === 'push' && activeLocalRepository.aheadCount > 0 && <b>{activeLocalRepository.aheadCount}</b>}</button>}</div>
                 {localGitError && <div className="repository-error"><Icon name="warning" />{localGitError}</div>}
                 {localGitNotice && <div className="repository-notice"><Icon name="check" />{localGitNotice}</div>}
                 <div className={`repository-tree ${localRepositoryDropFolder === '' ? 'drop-root' : ''}`} role="tree" aria-label="本地 Markdown 文件树" data-repository-type="root" data-repository-path="" onContextMenu={(event) => openLocalRepositoryMenu(event, repositoryRoot)} onDragOver={(event) => { event.preventDefault(); event.dataTransfer.dropEffect = 'move'; const target = draggedLocalRepositoryTarget; setLocalRepositoryDropFolder(target ? normalizeRepositoryDropFolder(target, '') : null) }} onDrop={(event) => { event.preventDefault(); void dropLocalRepositoryTarget('') }}>
@@ -5842,7 +5904,7 @@ ${documentRenderConfig.style}
                   {localRepositoryHistory.loading && !localRepositoryHistory.commits.length ? <div className="repository-history-state"><Icon name="spinner" /><span>正在读取提交历史…</span></div> : localRepositoryHistory.commits.length ? <div className="repository-history-list" role="list">{localRepositoryHistory.commits.map((commit) => <button className="repository-history-item" key={commit.sha} disabled={localRepositoryHistory.loading} onClick={() => void openLocalRepositoryHistoryVersion(commit)}><Icon name="clock" /><span><strong>{formatCommitDate(commit.date)}</strong><small><code title={commit.sha}>{commit.sha.slice(0, 7)}</code><em> · {activeLocalRepository.branch} · {commit.author}</em></small><b title={commit.message}>{commit.message.split('\n')[0]}</b></span><Icon name="chevron-right" /></button>)}</div> : <div className="repository-history-state"><Icon name="clock" /><span>没有找到该文件的提交记录</span></div>}
                 </div>}
               </> : !githubConfig ? <div className="repository-unbound"><Icon name="github" /><strong>尚未绑定 GitHub 仓库</strong><span>绑定后可浏览 Markdown 文件并在本地暂存修改。</span><button onClick={() => { setRepositorySettingsTab('remote'); setActivePanel('github') }}>绑定仓库</button></div> : <>
-                <div className="repository-toolbar"><div><strong>{githubConfig.owner}/{githubConfig.repo}</strong><small>{repositoryCommitRef ? `commit ${repositoryCommitRef.slice(0, 7)}` : githubConfig.branch}</small></div><button className="discard-button" title={repositoryCommitRef ? '查看 commit 阶段时不能放弃当前分支修改' : '放弃所有本地修改'} onClick={() => void discardRepositoryChanges()} disabled={githubBusy || Boolean(repositoryCommitRef) || !hasRepositoryDrafts}><Icon name="undo" busy={repositoryDiscardLoading} /><span>放弃</span></button>{renderRepositoryCreationActions(repositoryRoot, true)}<button className="repository-icon-button" title="仓库设置" aria-label="仓库设置" onClick={() => setActivePanel('github')}><i><Icon name="settings" /></i></button><button className="repository-icon-button" title="刷新当前分支" aria-label="刷新当前分支" onClick={() => void refreshRepositoryView()} disabled={githubBusy}><i><Icon name="refresh" busy={repositoryRefreshLoading} /></i></button><button className="repository-icon-button sync-button" title={repositoryCommitRef ? '查看 commit 阶段时不能同步' : changedFiles.length ? `同步 ${changedFiles.length} 个修改` : '没有待同步修改'} aria-label={repositoryCommitRef ? '查看 commit 阶段时不能同步' : changedFiles.length ? `同步 ${changedFiles.length} 个修改` : '没有待同步修改'} onClick={() => void pushRepositoryChanges()} disabled={githubBusy || Boolean(repositoryCommitRef) || !changedFiles.length}><i><Icon name="sync" busy={repositorySyncLoading} /></i></button></div>
+                <div className="repository-toolbar"><div><span className="repository-toolbar-title"><ProviderIcon provider={githubConfig.provider || 'github'} size={15} className="repository-toolbar-provider" /><strong>{githubConfig.owner}/{githubConfig.repo}</strong></span><small>{getProviderCapabilities(githubConfig.provider || 'github').label} · {repositoryCommitRef ? `commit ${repositoryCommitRef.slice(0, 7)}` : githubConfig.branch}</small></div><button className="discard-button" title={repositoryCommitRef ? '查看 commit 阶段时不能放弃当前分支修改' : '放弃所有本地修改'} onClick={() => void discardRepositoryChanges()} disabled={githubBusy || Boolean(repositoryCommitRef) || !hasRepositoryDrafts}><Icon name="undo" busy={repositoryDiscardLoading} /><span>放弃</span></button>{renderRepositoryCreationActions(repositoryRoot, true)}<button className="repository-icon-button" title="仓库设置" aria-label="仓库设置" onClick={() => setActivePanel('github')}><i><Icon name="settings" /></i></button><button className="repository-icon-button" title="刷新当前分支" aria-label="刷新当前分支" onClick={() => void refreshRepositoryView()} disabled={githubBusy}><i><Icon name="refresh" busy={repositoryRefreshLoading} /></i></button><button className="repository-icon-button sync-button" title={repositoryCommitRef ? '查看 commit 阶段时不能同步' : changedFiles.length ? `同步 ${changedFiles.length} 个修改` : '没有待同步修改'} aria-label={repositoryCommitRef ? '查看 commit 阶段时不能同步' : changedFiles.length ? `同步 ${changedFiles.length} 个修改` : '没有待同步修改'} onClick={() => void pushRepositoryChanges()} disabled={githubBusy || Boolean(repositoryCommitRef) || !changedFiles.length}><i><Icon name="sync" busy={repositorySyncLoading} /></i></button></div>
                 {githubError && <div className="repository-error"><Icon name="warning" />{githubError}</div>}
                 {githubNotice && <div className="repository-notice"><Icon name="check" />{githubNotice}</div>}
                 <div className={`repository-tree ${(repositoryTouchDrag ? repositoryTouchDrag.dropFolder : repositoryDropFolder) === '' ? 'drop-root' : ''} ${repositoryTouchDrag?.dragging ? 'touch-dragging' : ''}`} role="tree" aria-label="GitHub Markdown 文件树" data-repository-type="root" data-repository-path="" onContextMenu={(event) => openRepositoryMenu(event, repositoryRoot)} onTouchStart={(event) => startRepositoryTouch(event, { type: 'root', path: '', name: '仓库根目录' })} onTouchMove={moveRepositoryTouch} onTouchEnd={endRepositoryTouch} onTouchCancel={cancelRepositoryTouchGesture} onDragOver={(event) => { event.preventDefault(); event.dataTransfer.dropEffect = 'move'; const target = draggedRepositoryTarget; setRepositoryDropFolder(target ? normalizeRepositoryDropFolder(target, '') : null) }} onDrop={(event) => { event.preventDefault(); void dropRepositoryTarget('') }}>
@@ -5963,7 +6025,7 @@ ${documentRenderConfig.style}
         <section ref={settingsPanelRef} tabIndex={-1} className={`settings-panel ${activePanel === 'preferences' ? 'preferences-panel' : ''} ${activePanel === 'help' ? 'help-panel' : ''} ${activePanel === 'about' ? 'about-panel' : ''} ${activePanel === 'github' ? 'github-panel' : ''} ${activePanel === 'links' ? 'note-links-settings-panel' : ''} ${activePanel === 'export' && exportTab === 'repository' && repositorySaveMode ? 'repository-save-panel' : ''}`} role="dialog" aria-label={activePanel === 'preferences' ? t('偏好设置') : activePanel === 'export' ? t('导出设置') : activePanel === 'github' ? 'GitHub 仓库' : activePanel === 'help' ? '使用说明' : activePanel === 'about' ? t('关于 markmap++') : activePanel === 'links' ? '笔记链接' : '显示设置'} onMouseDown={(event) => event.stopPropagation()}>
           <header><div><strong>{activePanel === 'preferences' ? t('偏好设置') : activePanel === 'github' ? t('仓库设置') : activePanel === 'help' ? t('使用说明') : activePanel === 'about' ? t('关于 markmap++') : activePanel === 'links' ? t('笔记链接') : exportTab === 'repository' ? t('另存到 Git 仓库') : documentMode === 'mermaid' ? t('导出 Mermaid 文档') : t('导出思维导图')}</strong>{activePanel !== 'help' && <small>{activePanel === 'preferences' ? t('编辑器与预览的显示偏好') : activePanel === 'export' ? exportTab === 'repository' ? t(documentMode === 'mermaid' ? '选择仓库位置并暂存当前 Mermaid' : '选择仓库位置并暂存当前 Markdown') : documentMode === 'mermaid' ? t('Mermaid 图形与 .mmd 源文件') : t('选择格式与清晰度') : activePanel === 'github' ? t('在远程仓库与本地文件夹之间随时切换') : activePanel === 'about' ? t('版本、作者与上游项目鸣谢') : activePanel === 'links' ? t('反向链接、出站链接与失效目标') : t('更改会立即生效')}</small>}</div><div className="panel-header-actions"><button className="header-icon" onClick={() => { if (repositorySaveMode) cancelRepositorySave(); setActivePanel(null) }} aria-label={t('关闭')}><Icon name="x" /></button></div></header>
           {activePanel === 'github' && <div className="github-body">
-            <div className="repository-settings-tabs" role="tablist"><button role="tab" aria-selected={repositorySettingsTab === 'remote'} className={repositorySettingsTab === 'remote' ? 'active' : ''} onClick={() => { setRepositorySettingsTab('remote'); if (githubConfig) setRepositorySource('remote') }}><Icon name="github" /><span>{t('远程仓库')}</span><b>{githubProfiles.length}</b></button><button role="tab" aria-selected={repositorySettingsTab === 'local'} className={repositorySettingsTab === 'local' ? 'active' : ''} onClick={() => { setRepositorySettingsTab('local'); if (localGitState.activeId) setRepositorySource('local') }}><Icon name="folder" /><span>{t('本地文件夹')}</span><b>{localGitState.repositories.length}</b></button></div>
+            <div className="repository-settings-tabs" role="tablist"><button role="tab" aria-selected={repositorySettingsTab === 'remote'} className={repositorySettingsTab === 'remote' ? 'active' : ''} onClick={() => { setRepositorySettingsTab('remote'); if (githubConfig) setRepositorySource('remote') }}>{githubConfig ? <ProviderIcon provider={githubConfig.provider || 'github'} size={16} /> : <Icon name="github" />}<span>{t('远程仓库')}</span><b>{githubProfiles.length}</b></button><button role="tab" aria-selected={repositorySettingsTab === 'local'} className={repositorySettingsTab === 'local' ? 'active' : ''} onClick={() => { setRepositorySettingsTab('local'); if (localGitState.activeId) setRepositorySource('local') }}><ProviderIcon provider="local-git" size={16} /><span>{t('本地文件夹')}</span><b>{localGitState.repositories.length}</b></button></div>
             {repositorySettingsTab === 'remote' ? !githubConfig || addingRemoteRepository ? <RepositoryWizard
               currentConfig={githubConfig ? {
                 provider: githubConfig.provider || 'github',
@@ -6011,8 +6073,32 @@ ${documentRenderConfig.style}
                 else window.open(url, '_blank', 'noopener,noreferrer')
               }
               return <div className="github-bound-settings">
-                {githubProfiles.length > 1 && <label className="field repository-profile-select"><span>{t('当前远程仓库')}</span><select value={repositoryProfileId(githubConfig)} onChange={(event) => void switchRemoteRepository(event.target.value)}>{githubProfiles.map((profile) => <option key={profile.id} value={profile.id}>{getProviderCapabilities(profile.config.provider || 'github').label} · {profile.config.owner}/{profile.config.repo} · {profile.config.branch}</option>)}</select></label>}
-                <div className="github-repo-card"><Icon name="github" /><span><strong>{githubConfig.owner}/{githubConfig.repo}</strong><small>{activeProviderCaps.label} · {githubConfig.branch} · {remoteHead ? remoteHead.slice(0, 7) : t('尚未刷新')} · {t(methodText)}{activeProviderCaps.readOnly ? ` · ${t('只读')}` : ''}</small></span></div>
+                {githubProfiles.length > 1 && <div className="remote-repository-switcher">
+                  <span className="remote-repository-switcher-label">{t('切换远程仓库')}</span>
+                  <div className="remote-repository-list" role="listbox" aria-label={t('当前远程仓库')}>
+                    {githubProfiles.map((profile) => {
+                      const profileProvider = profile.config.provider || 'github'
+                      const profileCaps = getProviderCapabilities(profileProvider)
+                      const isActive = profile.id === repositoryProfileId(githubConfig)
+                      return <button
+                        key={profile.id}
+                        type="button"
+                        role="option"
+                        aria-selected={isActive}
+                        className={`remote-repository-item ${isActive ? 'active' : ''}`}
+                        onClick={() => void switchRemoteRepository(profile.id)}
+                      >
+                        <ProviderIcon provider={profileProvider} size={17} className="remote-repository-item-icon" />
+                        <span>
+                          <strong>{profile.config.owner}/{profile.config.repo}</strong>
+                          <small>{profileCaps.label} · {profile.config.branch}</small>
+                        </span>
+                        {isActive && <Icon name="check" className="remote-repository-item-check" />}
+                      </button>
+                    })}
+                  </div>
+                </div>}
+                <div className="github-repo-card"><ProviderIcon provider={githubConfig.provider || 'github'} size={24} /><span><strong>{githubConfig.owner}/{githubConfig.repo}</strong><small>{activeProviderCaps.label} · {githubConfig.branch} · {remoteHead ? remoteHead.slice(0, 7) : t('尚未刷新')} · {t(methodText)}{activeProviderCaps.readOnly ? ` · ${t('只读')}` : ''}</small></span></div>
                 {activeProviderCaps.broadOAuthScope && method !== 'pat' && <div className="repo-wizard-banner warn">{t(activeProviderCaps.oauthScopeWarning || '')}</div>}
                 {activeProviderCaps.readOnly && <div className="repo-wizard-banner warn">{t(activeProviderCaps.limitationNote || '')}</div>}
                 {!activeProviderCaps.readOnly && <div className="settings-note"><Icon name="check" /><span>{t('编辑只写入浏览器本地缓存。只有点击仓库页的“同步”按钮时，才会自动创建一个 commit 并推送。')}</span></div>}
@@ -6030,7 +6116,7 @@ ${documentRenderConfig.style}
               <button className="local-repository-open" type="button" disabled={localGitBusy || !desktopApi()} onClick={() => void openLocalGitFolder()}><Icon name="folder" busy={localGitActivity === 'open-folder'} />{localGitActivity === 'open-folder' ? t('正在打开…') : t('打开本地文件夹')}</button>
               {localGitError && <div className="export-error"><Icon name="warning" />{localGitError}</div>}
               {localGitNotice && <div className="github-notice"><Icon name="check" />{localGitNotice}</div>}
-              <div className="local-repository-cards">{localGitState.repositories.map((repository) => <article className={repository.id === localGitState.activeId ? 'active' : ''} key={repository.id}><button type="button" className="local-repository-select" onClick={() => void selectLocalRepository(repository.id)}><Icon name={repository.isGitRepository ? 'branch' : 'folder'} /><span><strong>{repository.name}</strong><small title={repository.root}>{repository.root}</small><em>{repository.isGitRepository && `${repository.branch} · ${repository.remoteLabel || t('仅本地')} · `}{t(`${repository.files.filter((file) => file.gitStatus !== 'D').length} 个文档`)}</em></span></button><button type="button" className="local-repository-forget" aria-label={`移除 ${repository.name} 的打开记录`} title="仅移除记录，不删除文件" onClick={() => void forgetLocalRepository(repository.id)}><Icon name="x" /></button></article>)}</div>
+              <div className="local-repository-cards">{localGitState.repositories.map((repository) => <article className={repository.id === localGitState.activeId ? 'active' : ''} key={repository.id}><button type="button" className="local-repository-select" onClick={() => void selectLocalRepository(repository.id)}>{repository.isGitRepository ? <ProviderIcon provider="local-git" size={17} /> : <Icon name="folder" />}<span><strong>{repository.name}</strong><small title={repository.root}>{repository.root}</small><em>{repository.isGitRepository && `${repository.branch} · ${repository.remoteLabel || t('仅本地')} · `}{t(`${repository.files.filter((file) => file.gitStatus !== 'D').length} 个文档`)}</em></span></button><button type="button" className="local-repository-forget" aria-label={`移除 ${repository.name} 的打开记录`} title="仅移除记录，不删除文件" onClick={() => void forgetLocalRepository(repository.id)}><Icon name="x" /></button></article>)}</div>
               {!localGitState.repositories.length && <div className="local-repositories-empty">{t('还没有打开过本地文件夹。')}</div>}
             </div>}
           </div>}
@@ -6239,14 +6325,14 @@ ${documentRenderConfig.style}
               <button className="export-submit" disabled={exporting} onClick={() => void exportDocument()}><Icon name="download" busy={exporting} />{exporting ? t('正在生成…') : `${t('导出')} ${exportFormat.toUpperCase()}`}</button>
             </> : repositorySaveMode ? <div className="repository-save-dialog">
               <div className="repository-save-dialog-head">
-                <div className="repository-save-breadcrumbs"><button onClick={() => setRepositorySaveFolder('')} className={!repositorySaveFolder ? 'active' : ''}><Icon name="github" /><span>{githubConfig?.repo || '仓库'}</span></button>{repositorySaveFolder.split('/').filter(Boolean).map((part, index, parts) => { const path = parts.slice(0, index + 1).join('/'); return <span className="repository-save-breadcrumb" key={path}><Icon name="chevron-right" /><button onClick={() => setRepositorySaveFolder(path)} className={path === repositorySaveFolder ? 'active' : ''}>{part}</button></span> })}</div>
+                <div className="repository-save-breadcrumbs"><button onClick={() => setRepositorySaveFolder('')} className={!repositorySaveFolder ? 'active' : ''}>{githubConfig ? <ProviderIcon provider={githubConfig.provider || 'github'} size={15} /> : <Icon name="github" />}<span>{githubConfig?.repo || '仓库'}</span></button>{repositorySaveFolder.split('/').filter(Boolean).map((part, index, parts) => { const path = parts.slice(0, index + 1).join('/'); return <span className="repository-save-breadcrumb" key={path}><Icon name="chevron-right" /><button onClick={() => setRepositorySaveFolder(path)} className={path === repositorySaveFolder ? 'active' : ''}>{part}</button></span> })}</div>
                 <button className="repository-new-folder-button" disabled={githubBusy} onClick={beginRepositoryFolderCreation}><Icon name="folder" /><span>{t('新建文件夹')}</span></button>
               </div>
               {repositoryNewFolderParent !== null && <div className="repository-new-folder-form"><Icon name="folder" /><input autoFocus value={repositoryNewFolderName} placeholder={t('文件夹名称')} aria-label={t('新建文件夹名称')} onChange={(event) => setRepositoryNewFolderName(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') finishRepositoryFolderCreation(); if (event.key === 'Escape') { setRepositoryNewFolderParent(null); setRepositoryNewFolderName('') } }} /><button className="confirm" onClick={finishRepositoryFolderCreation}>{t('创建')}</button><button onClick={() => { setRepositoryNewFolderParent(null); setRepositoryNewFolderName('') }}>{t('取消')}</button></div>}
               <div className="repository-save-tree-area">
                 {githubError && <div className="export-error"><Icon name="warning" />{githubError}</div>}
                 <div className="repository-save-tree" role="tree" aria-label={t('选择 GitHub 保存位置')}>
-                  <button className={`repository-save-tree-row root ${!repositorySaveFolder ? 'selected' : ''}`} onClick={() => setRepositorySaveFolder('')}><Icon name="github" /><span>{githubConfig?.repo || t('仓库根目录')}</span></button>
+                  <button className={`repository-save-tree-row root ${!repositorySaveFolder ? 'selected' : ''}`} onClick={() => setRepositorySaveFolder('')}>{githubConfig ? <ProviderIcon provider={githubConfig.provider || 'github'} size={15} /> : <Icon name="github" />}<span>{githubConfig?.repo || t('仓库根目录')}</span></button>
                   {repositorySaveRows.length ? repositorySaveRows.map((row) => row.type === 'folder' ? <button className={`repository-save-tree-row folder ${row.path === repositorySaveFolder ? 'selected' : ''}`} key={`save-folder:${row.path}`} style={{ paddingLeft: 12 + row.depth * 18 }} title={t('选择位置并展开或收起')} onClick={() => { setRepositorySaveFolder(row.path); setRepositorySaveCollapsedFolders((current) => { const next = new Set(current); if (next.has(row.path)) next.delete(row.path); else next.add(row.path); return next }) }}><Icon name={repositorySaveCollapsedFolders.has(row.path) ? 'chevron-right' : 'chevron-down'} /><Icon name="folder" /><span>{row.name}</span></button> : <button className={`repository-save-tree-row file ${parentPath(row.path) === repositorySaveFolder ? 'in-folder' : ''}`} key={`save-file:${row.path}`} style={{ paddingLeft: 31 + row.depth * 18 }} onClick={() => { setRepositorySaveFolder(parentPath(row.path)); setRepositorySaveName(row.name) }}><Icon name="map" /><span>{row.name}</span>{row.cached?.status === 'added' && <b>A</b>}{row.cached?.status === 'modified' && <b>M</b>}</button>) : <div className="repository-save-empty">{t('仓库中还没有 Markdown 文件，可以直接在当前目录保存。')}</div>}
                 </div>
               </div>
@@ -6260,7 +6346,7 @@ ${documentRenderConfig.style}
                 <div className="settings-note"><Icon name="github" /><span>{t(documentMode === 'mermaid' ? '先绑定一个 GitHub 仓库，之后可以浏览仓库文件树、创建文件夹，并将当前 Mermaid 源文件暂存到指定位置。' : '先绑定一个 GitHub 仓库，之后可以浏览仓库文件树、创建文件夹，并将当前 Markdown 暂存到指定位置。')}</span></div>
                 <button className="export-submit" onClick={() => setActivePanel('github')}><Icon name="github" />{t('绑定 GitHub 仓库')}</button>
               </> : <>
-                <div className="github-repo-card"><Icon name="github" /><span><strong>{githubConfig.owner}/{githubConfig.repo}</strong><small>{githubConfig.branch} · {remoteHead ? remoteHead.slice(0, 7) : '尚未刷新'}</small></span></div>
+                <div className="github-repo-card"><ProviderIcon provider={githubConfig.provider || 'github'} size={24} /><span><strong>{githubConfig.owner}/{githubConfig.repo}</strong><small>{getProviderCapabilities(githubConfig.provider || 'github').label} · {githubConfig.branch} · {remoteHead ? remoteHead.slice(0, 7) : '尚未刷新'}</small></span></div>
                 <div className="settings-note"><Icon name="folder" /><span>{t(documentMode === 'mermaid' ? '进入仓库文件树后，点击文件夹选择保存位置；也可以新建文件夹并编辑 .mmd 文件名。' : '进入仓库文件树后，点击文件夹选择保存位置；也可以新建文件夹并编辑文件名。')}</span></div>
                 {githubNotice && <div className="github-notice"><Icon name="check" />{githubNotice}</div>}
                 <button className="export-submit" disabled={githubBusy} onClick={startRepositorySave}><Icon name="folder" />{t('选择仓库位置')}</button>

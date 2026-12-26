@@ -8,6 +8,7 @@ import {
   GitHubProvider,
   interpretDevicePollPayload,
   isAuthFailure,
+  isSafeDesktopRedirectUri,
   isSafeSameOriginUrl,
   isTokenExpiringSoon,
   makeCredentialKey,
@@ -28,6 +29,13 @@ import {
   type CredentialStore,
   type RemoteRepositoryConfig,
 } from './index'
+
+import {
+  DesktopOAuthStateStore,
+  extractOAuthCallbackUrlFromArgv,
+  parseAndValidateDesktopOAuthCallback,
+  validateDesktopOAuthStartRequest,
+} from '../../../../desktop/src/main/oauth-callback'
 
 function makeMemoryStore(initial: Record<string, string> = {}): CredentialStore & { data: Map<string, string> } {
   const data = new Map<string, string>(Object.entries(initial))
@@ -195,6 +203,105 @@ describe('OAuth PKCE, callback validation, and Device Flow state machine', () =>
 
     const ok = validateOAuthCallback(parseOAuthCallbackParams('?code=abc&state=expected'), session, origin)
     expect(ok.ok).toBe(true)
+  })
+
+  it('validates desktop OAuth redirect URI and custom protocol markmap-pp:// callback security', () => {
+    const workerUrl = 'https://auth.jeoitim.cc.cd'
+    expect(isSafeDesktopRedirectUri('https://auth.jeoitim.cc.cd/oauth/desktop/callback', workerUrl)).toBe(true)
+    expect(isSafeDesktopRedirectUri('https://auth.jeoitim.cc.cd/oauth/desktop/callback?evil=1', workerUrl)).toBe(false)
+    expect(isSafeDesktopRedirectUri('https://evil.example/oauth/desktop/callback', workerUrl)).toBe(false)
+    expect(isSafeDesktopRedirectUri('markmap-pp://oauth/callback', workerUrl)).toBe(false)
+
+    const desktopSession = {
+      provider: 'gitee' as const,
+      state: 'desktopState1234567890',
+      codeVerifier: 'verifier-desktop',
+      redirectUri: 'https://auth.jeoitim.cc.cd/oauth/desktop/callback',
+      returnUrl: 'markmap://app/index.html',
+      createdAt: Date.now(),
+      flow: 'desktop' as const,
+    }
+    expect(
+      validateOAuthCallback(
+        { code: 'gitee-code', state: 'desktopState1234567890', provider: 'gitee' },
+        desktopSession,
+        'markmap://app',
+        { authWorkerUrl: workerUrl },
+      ).ok,
+    ).toBe(true)
+    expect(
+      validateOAuthCallback(
+        { code: 'gitee-code', state: 'desktopState1234567890', provider: 'github' },
+        desktopSession,
+        'markmap://app',
+        { authWorkerUrl: workerUrl },
+      ).ok,
+    ).toBe(false)
+
+    // Electron main-process protocol parser & anti-CSRF / anti-replay / anti-open-redirect checks
+    const state = 'validDesktopState_1234567890'
+    const startReq = validateDesktopOAuthStartRequest({
+      provider: 'github',
+      state,
+      authorizeUrl: `https://github.com/login/oauth/authorize?client_id=Iv1.test&redirect_uri=${encodeURIComponent('https://auth.jeoitim.cc.cd/oauth/desktop/callback')}&response_type=code&state=${state}`,
+    })
+    expect(startReq.provider).toBe('github')
+
+    expect(() =>
+      validateDesktopOAuthStartRequest({
+        provider: 'github',
+        state,
+        authorizeUrl: `https://evil.example/oauth/authorize?redirect_uri=https://auth.jeoitim.cc.cd/oauth/desktop/callback&state=${state}`,
+      }),
+    ).toThrow()
+    expect(() =>
+      validateDesktopOAuthStartRequest({
+        provider: 'github',
+        state,
+        authorizeUrl: `https://github.com/login/oauth/authorize?redirect_uri=https://evil.example/callback&state=${state}`,
+      }),
+    ).toThrow()
+
+    expect(
+      extractOAuthCallbackUrlFromArgv(['markmap-plus-plus.exe', '--flag', `markmap-pp://oauth/callback?code=abc&state=${state}`]),
+    ).toBe(`markmap-pp://oauth/callback?code=abc&state=${state}`)
+    expect(extractOAuthCallbackUrlFromArgv(['markmap-plus-plus.exe', 'https://example.com'])).toBeNull()
+
+    const store = new DesktopOAuthStateStore()
+    store.register(state, 'github', 1000)
+
+    // Reject wrong protocol/path/length/unknown state
+    expect(parseAndValidateDesktopOAuthCallback(`https://oauth/callback?code=abc&state=${state}`, store, 2000).ok).toBe(false)
+    expect(parseAndValidateDesktopOAuthCallback(`markmap-pp://evil/callback?code=abc&state=${state}`, store, 2000).ok).toBe(false)
+    expect(parseAndValidateDesktopOAuthCallback(`markmap-pp://oauth/other?code=abc&state=${state}`, store, 2000).ok).toBe(false)
+    expect(parseAndValidateDesktopOAuthCallback(`markmap-pp://oauth/callback?code=${'a'.repeat(2100)}&state=${state}`, store, 2000).ok).toBe(false)
+    expect(parseAndValidateDesktopOAuthCallback('markmap-pp://oauth/callback?code=abc&state=unknownState1234567890', store, 2000).ok).toBe(false)
+
+    // Valid callback succeeds once and returns strictly sanitized fields
+    const first = parseAndValidateDesktopOAuthCallback(
+      `markmap-pp://oauth/callback?code=gh_code&state=${state}&installation_id=99&evil=1`,
+      store,
+      2000,
+    )
+    expect(first).toEqual({
+      ok: true,
+      payload: {
+        code: 'gh_code',
+        state,
+        provider: 'github',
+        error: undefined,
+        error_description: undefined,
+        installation_id: '99',
+      },
+    })
+
+    // Replaying the exact same callback URL must be rejected
+    const replay = parseAndValidateDesktopOAuthCallback(
+      `markmap-pp://oauth/callback?code=gh_code&state=${state}`,
+      store,
+      2001,
+    )
+    expect(replay).toEqual({ ok: false, reason: 'state_mismatch_or_replayed' })
   })
 
   it('interprets Device Flow responses and honors slow_down interval', async () => {

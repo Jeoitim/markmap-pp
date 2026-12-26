@@ -15,6 +15,12 @@ module.exports = {
     executableName: 'markmap-plus-plus',
     appBundleId: 'io.github.jeoitim.markmap-plus-plus',
     appCategoryType: 'public.app-category.productivity',
+    protocols: [
+      {
+        name: 'Markmap++ OAuth',
+        schemes: ['markmap-pp'],
+      },
+    ],
     icon: applicationIcon,
     download:
       process.platform === 'win32' && process.arch === 'x64'

@@ -1037,12 +1037,24 @@ svg { flex: 0 0 auto; }
 .repository-bind-actions, .repository-profile-actions { display: flex; align-items: center; gap: 9px; }
 .repository-bind-actions .export-submit { min-width: 0; flex: 1; }
 .repository-bind-actions > button:not(.export-submit), .repository-profile-actions button { min-height: 38px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 0 12px; border: 1px solid var(--border); border-radius: 9px; color: var(--text); background: var(--panel); font-size: 11px; cursor: pointer; }
-.repository-profile-actions { justify-content: space-between; }
+.repository-profile-actions { justify-content: space-between; flex-wrap: wrap; }
 .repository-profile-actions button svg { width: 14px; height: 14px; }
 .repository-profile-actions .github-unbind { color: #d15454; border-color: #d1545440; }
 .repository-profile-select select { cursor: pointer; }
 .github-repo-card { display: grid; grid-template-columns: 38px 1fr; align-items: center; gap: 11px; padding: 14px; border: 1px solid var(--border); border-radius: 10px; background: var(--panel-soft); }
-.github-repo-card > svg { width: 24px; color: var(--accent); }
+.remote-repository-switcher { display: grid; gap: 7px; }
+.remote-repository-switcher-label { color: var(--muted); font-size: 11px; font-weight: 550; }
+.remote-repository-list { display: grid; gap: 6px; max-height: 184px; overflow-y: auto; }
+.remote-repository-item { min-width: 0; display: grid; grid-template-columns: 24px minmax(0,1fr) auto; align-items: center; gap: 8px; padding: 9px 10px; border: 1px solid var(--border); border-radius: 10px; color: var(--text); background: var(--panel-soft); text-align: left; cursor: pointer; transition: border-color .15s ease, background-color .15s ease; }
+.remote-repository-item:hover { border-color: var(--accent-border); background: var(--accent-soft); }
+.remote-repository-item.active { border-color: color-mix(in srgb,var(--accent) 45%,var(--border)); background: color-mix(in srgb,var(--accent) 7%,var(--panel)); }
+.remote-repository-item-icon { justify-self: center; color: var(--accent); }
+.remote-repository-item > span { min-width: 0; display: grid; gap: 2px; }
+.remote-repository-item strong, .remote-repository-item small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.remote-repository-item strong { font-size: 12px; font-weight: 600; }
+.remote-repository-item small { color: var(--muted); font: 10px "JetBrains Mono Variable",monospace; }
+.remote-repository-item-check { width: 15px; height: 15px; color: var(--accent); }
+.github-repo-card > svg { width: 24px; height: 24px; justify-self: center; color: var(--accent); }
 .github-repo-card > span { min-width: 0; display: grid; gap: 3px; }
 .github-repo-card strong { overflow: hidden; font-size: 13px; text-overflow: ellipsis; }
 .github-repo-card small { color: var(--muted); font: 10px "JetBrains Mono Variable",monospace; }
@@ -1075,6 +1087,8 @@ svg { flex: 0 0 auto; }
 .repository-workspace { container: repository / inline-size; position: relative; min-height: 0; height: 100%; display: flex; flex-direction: column; overflow: hidden; background: var(--editor-bg); }
 .repository-toolbar { --repository-control: 2rem; flex: 0 0 auto; min-height: 3.25rem; display: flex; flex-wrap: wrap; align-items: center; gap: .375rem; padding: .5rem .625rem; border-bottom: 1px solid var(--border); background: var(--panel-soft); font-family: "Inter Variable", system-ui, sans-serif; }
 .repository-toolbar > div:first-child { min-width: 0; display: grid; gap: .125rem; flex: 1 1 9rem; }
+.repository-toolbar-title { min-width: 0; display: flex; align-items: center; gap: .375rem; }
+.repository-toolbar-provider { width: 15px; height: 15px; flex: 0 0 auto; color: var(--accent); }
 .repository-toolbar strong, .repository-toolbar small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .repository-toolbar strong { color: var(--text); font-size: var(--ui-label); font-weight: 640; }
 .repository-toolbar small { color: var(--muted); font-size: var(--ui-caption); }

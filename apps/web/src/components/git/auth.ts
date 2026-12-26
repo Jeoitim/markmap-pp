@@ -21,6 +21,8 @@ export interface PendingOAuthSession {
   redirectUri: string
   returnUrl: string
   createdAt: number
+  /** Distinguishes standard browser redirect from Electron desktop custom-protocol relay. */
+  flow?: 'web' | 'desktop'
   /** Preserves UI intent (e.g. 'wizard' or 'reauth') when returning from OAuth redirect. */
   intent?: 'connect' | 'reauth' | 'switch-auth'
   /** Optional repo target when re-authenticating or switching auth mode. */
@@ -51,6 +53,8 @@ export async function generatePkcePair(): Promise<{ codeVerifier: string; codeCh
   return { codeVerifier, codeChallenge }
 }
 
+export const DESKTOP_OAUTH_CALLBACK_PATH = '/oauth/desktop/callback'
+
 /**
  * Validates that a callback/return URL is strictly same-origin to prevent open redirects.
  */
@@ -58,6 +62,30 @@ export function isSafeSameOriginUrl(url: string, currentOrigin: string): boolean
   try {
     const parsed = new URL(url, currentOrigin)
     return parsed.origin === currentOrigin && (parsed.protocol === 'https:' || parsed.protocol === 'http:')
+  } catch {
+    return false
+  }
+}
+
+/**
+ * Validates that a desktop OAuth redirect_uri matches the configured Auth Worker's
+ * fixed HTTPS desktop relay route (`/oauth/desktop/callback`) with no extra query/hash.
+ */
+export function isSafeDesktopRedirectUri(redirectUri: string, authWorkerUrl: string): boolean {
+  if (!redirectUri || !authWorkerUrl) return false
+  try {
+    const worker = new URL(authWorkerUrl)
+    const parsed = new URL(redirectUri)
+    const allowedScheme =
+      parsed.protocol === 'https:' ||
+      (parsed.protocol === 'http:' && (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1'))
+    return (
+      allowedScheme &&
+      parsed.origin === worker.origin &&
+      parsed.pathname === DESKTOP_OAUTH_CALLBACK_PATH &&
+      !parsed.search &&
+      !parsed.hash
+    )
   } catch {
     return false
   }
@@ -122,6 +150,7 @@ export function buildOAuthAuthorizeRequest(params: {
 export interface ParsedOAuthCallback {
   code?: string
   state?: string
+  provider?: RemoteGitProviderId
   error?: string
   errorDescription?: string
   installationId?: string
@@ -130,9 +159,15 @@ export interface ParsedOAuthCallback {
 
 export function parseOAuthCallbackParams(search: string): ParsedOAuthCallback {
   const params = new URLSearchParams(search)
+  const providerRaw = params.get('provider')
+  const provider: RemoteGitProviderId | undefined =
+    providerRaw === 'github' || providerRaw === 'gitee' || providerRaw === 'atomgit'
+      ? providerRaw
+      : undefined
   return {
     code: params.get('code') || undefined,
     state: params.get('state') || undefined,
+    provider,
     error: params.get('error') || undefined,
     errorDescription: params.get('error_description') || undefined,
     installationId: params.get('installation_id') || undefined,
@@ -144,6 +179,7 @@ export function validateOAuthCallback(
   callback: ParsedOAuthCallback,
   pending: PendingOAuthSession | null,
   currentOrigin: string,
+  options?: { authWorkerUrl?: string },
 ): { ok: true; session: PendingOAuthSession; code: string } | { ok: false; error: string } {
   if (callback.error) {
     return { ok: false, error: callback.errorDescription || callback.error }
@@ -156,6 +192,15 @@ export function validateOAuthCallback(
   }
   if (!callback.state || callback.state !== pending.state) {
     return { ok: false, error: '授权状态校验失败（可能存在 CSRF 或重放风险），请重试' }
+  }
+  if (callback.provider && callback.provider !== pending.provider) {
+    return { ok: false, error: '授权回调平台与发起会话不匹配，已阻止连接' }
+  }
+  if (pending.flow === 'desktop') {
+    if (!isSafeDesktopRedirectUri(pending.redirectUri, options?.authWorkerUrl || '')) {
+      return { ok: false, error: '桌面端回调中转地址校验失败，已阻止不安全的重定向' }
+    }
+    return { ok: true, session: pending, code: callback.code }
   }
   if (!isSafeSameOriginUrl(pending.redirectUri, currentOrigin) || !isSafeSameOriginUrl(pending.returnUrl, currentOrigin)) {
     return { ok: false, error: '回调地址校验失败，已阻止不安全的重定向' }

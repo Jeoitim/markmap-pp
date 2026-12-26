@@ -93,6 +93,23 @@ export interface DesktopDeviceCodeResponse {
   interval: number;
 }
 
+export type DesktopOAuthProvider = 'github' | 'gitee' | 'atomgit';
+
+export interface DesktopStartOAuthRequest {
+  provider: DesktopOAuthProvider;
+  authorizeUrl: string;
+  state: string;
+}
+
+export interface DesktopOAuthCallbackPayload {
+  code?: string;
+  state: string;
+  provider?: DesktopOAuthProvider;
+  error?: string;
+  error_description?: string;
+  installation_id?: string;
+}
+
 export type DesktopUpdateStatus =
   | 'disabled'
   | 'idle'
@@ -156,6 +173,9 @@ export const desktopChannels = {
   gitAuthDeviceStart: 'desktop:git-auth-device-start',
   gitAuthDevicePoll: 'desktop:git-auth-device-poll',
   gitAuthDeviceRefresh: 'desktop:git-auth-device-refresh',
+  gitAuthOAuthStart: 'desktop:git-auth-oauth-start',
+  gitAuthOAuthCancel: 'desktop:git-auth-oauth-cancel',
+  gitAuthOAuthCallback: 'desktop:git-auth-oauth-callback',
   updateGetState: 'desktop:update-get-state',
   updateCheck: 'desktop:update-check',
   updateInstall: 'desktop:update-install',

@@ -1,5 +1,6 @@
 import {
   buildOAuthAuthorizeRequest,
+  DESKTOP_OAUTH_CALLBACK_PATH,
   ensureFreshAccessToken,
   generatePkcePair,
   generateRandomUrlSafeString,
@@ -67,9 +68,15 @@ export interface CreateAuthProviderOptions {
   onTokenRotated?: (config: RemoteRepositoryConfig, bundle: AuthTokenBundle) => void | Promise<void>
 }
 
+export function getDesktopOAuthRedirectUri(publicConfig = loadPublicOAuthConfig()): string {
+  const workerUrl = getWorkerBaseUrl(publicConfig)
+  return `${workerUrl}${DESKTOP_OAUTH_CALLBACK_PATH}`
+}
+
 export function createOAuthAuthorizeUrl(
   provider: RemoteGitProviderId,
   options: {
+    flow?: 'web' | 'desktop'
     redirectUri?: string
     returnUrl?: string
     intent?: PendingOAuthSession['intent']
@@ -85,7 +92,14 @@ export function createOAuthAuthorizeUrl(
       provider,
     })
   }
-  const redirectUri = options.redirectUri || (typeof window !== 'undefined' ? `${window.location.origin}${window.location.pathname}` : '')
+  const flow = options.flow || 'web'
+  const redirectUri =
+    options.redirectUri ||
+    (flow === 'desktop'
+      ? getDesktopOAuthRedirectUri(config)
+      : typeof window !== 'undefined'
+        ? `${window.location.origin}${window.location.pathname}`
+        : '')
   const returnUrl = options.returnUrl || (typeof window !== 'undefined' ? window.location.href : redirectUri)
 
   return generatePkcePair().then(({ codeVerifier, codeChallenge }) => {
@@ -123,6 +137,7 @@ export function createOAuthAuthorizeUrl(
       redirectUri,
       returnUrl,
       createdAt: Date.now(),
+      flow,
       intent: options.intent || 'connect',
       targetRepo: options.targetRepo,
     })

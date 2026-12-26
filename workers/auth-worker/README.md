@@ -1,6 +1,6 @@
 # markmap++ Optional Stateless Auth Worker
 
-This optional Cloudflare Worker handles **only** OAuth 2.0 token exchange, refresh token rotation, and GitHub Device Flow CORS proxying.
+This optional Cloudflare Worker handles **only** OAuth 2.0 token exchange, refresh token rotation, GitHub Device Flow CORS proxying, and the fixed HTTPS desktop OAuth callback relay (`GET /oauth/desktop/callback` -> `markmap-pp://oauth/callback`).
 
 - Does **not** store or proxy user notes.
 - Does **not** proxy AI requests.

@@ -127,6 +127,20 @@ export interface MarkmapDesktopApi {
     }>
     pollGitHubDeviceToken(clientId: string, deviceCode: string): Promise<Record<string, unknown>>
     refreshGitHubDeviceToken(clientId: string, refreshToken: string): Promise<Record<string, unknown>>
+    startOAuthFlow?(request: {
+      provider: 'github' | 'gitee' | 'atomgit'
+      authorizeUrl: string
+      state: string
+    }): Promise<boolean>
+    cancelOAuthFlow?(state?: string): Promise<boolean>
+    onOAuthCallback?(listener: (payload: {
+      code?: string
+      state: string
+      provider?: 'github' | 'gitee' | 'atomgit'
+      error?: string
+      error_description?: string
+      installation_id?: string
+    }) => void): () => void
   }
   updates: {
     getState(): Promise<{

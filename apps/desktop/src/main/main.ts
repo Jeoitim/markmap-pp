@@ -21,6 +21,7 @@ import {
 } from 'electron';
 import {
   desktopChannels,
+  type DesktopOAuthCallbackPayload,
   type DesktopPdfRequest,
   type DesktopOpenedFile,
   type DesktopSaveRequest,
@@ -61,6 +62,13 @@ import {
   startGitHubDeviceFlow,
 } from './oauth-device.js';
 import {
+  DESKTOP_OAUTH_SCHEME,
+  DesktopOAuthStateStore,
+  extractOAuthCallbackUrlFromArgv,
+  parseAndValidateDesktopOAuthCallback,
+  validateDesktopOAuthStartRequest,
+} from './oauth-callback.js';
+import {
   getSecureValue,
   removeSecureValue,
   setSecureValue,
@@ -78,6 +86,8 @@ const openedMarkdownFiles = new Map<string, string>();
 const approvedWindowCloses = new WeakSet<BrowserWindow>();
 const nativeTitleBarMaterial = new WeakMap<BrowserWindow, boolean>();
 let stopLocalGitWatcher: (() => void) | null = null;
+const oauthStateStore = new DesktopOAuthStateStore();
+let pendingOAuthCallback: DesktopOAuthCallbackPayload | null = null;
 
 protocol.registerSchemesAsPrivileged([
   {
@@ -692,6 +702,32 @@ function registerIpc() {
       return refreshGitHubDeviceToken(clientId, refreshToken);
     },
   );
+  ipcMain.handle(
+    desktopChannels.gitAuthOAuthStart,
+    async (event, request: unknown) => {
+      assertTrusted(event);
+      const validated = validateDesktopOAuthStartRequest(request);
+      oauthStateStore.register(validated.state, validated.provider);
+      try {
+        await shell.openExternal(validated.authorizeUrl);
+      } catch (error) {
+        oauthStateStore.cancel(validated.state);
+        throw error;
+      }
+      return true;
+    },
+  );
+  ipcMain.handle(
+    desktopChannels.gitAuthOAuthCancel,
+    (event, state: unknown) => {
+      assertTrusted(event);
+      if (state !== undefined && typeof state !== 'string') {
+        throw new Error('取消授权参数无效');
+      }
+      oauthStateStore.cancel(state);
+      return true;
+    },
+  );
   ipcMain.handle(desktopChannels.updateGetState, (event) => {
     assertTrusted(event);
     return getUpdateState();
@@ -860,25 +896,73 @@ async function createWindow() {
   });
   window.on('maximize', () => window.webContents.send(desktopChannels.windowMaximizedChanged, true));
   window.on('unmaximize', () => window.webContents.send(desktopChannels.windowMaximizedChanged, false));
+  window.webContents.on('did-finish-load', () => {
+    if (pendingOAuthCallback && !window.isDestroyed()) {
+      const queued = pendingOAuthCallback;
+      pendingOAuthCallback = null;
+      window.webContents.send(desktopChannels.gitAuthOAuthCallback, queued);
+    }
+  });
   const developmentUrl = process.env.VITE_DEV_SERVER_URL;
   if (developmentUrl && !app.isPackaged) await window.loadURL(developmentUrl);
   else await window.loadURL(`${appScheme}://${appHost}/index.html`);
   return window;
 }
 
+function registerOAuthProtocolClient() {
+  try {
+    if (process.defaultApp && process.argv[1]) {
+      app.setAsDefaultProtocolClient(DESKTOP_OAUTH_SCHEME, process.execPath, [
+        path.resolve(process.argv[1]),
+      ]);
+    } else {
+      app.setAsDefaultProtocolClient(DESKTOP_OAUTH_SCHEME);
+    }
+  } catch {
+    // Restricted OS environments may block protocol registration; Device Flow and PAT remain available.
+  }
+}
+
+function focusMainWindow() {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  mainWindow.show();
+  mainWindow.focus();
+}
+
+function deliverOAuthCallback(payload: DesktopOAuthCallbackPayload) {
+  focusMainWindow();
+  if (mainWindow && !mainWindow.isDestroyed() && !mainWindow.webContents.isLoading()) {
+    mainWindow.webContents.send(desktopChannels.gitAuthOAuthCallback, payload);
+    return;
+  }
+  pendingOAuthCallback = payload;
+}
+
+function handleIncomingOAuthCallbackUrl(rawUrl: string | null) {
+  if (!rawUrl) return;
+  const result = parseAndValidateDesktopOAuthCallback(rawUrl, oauthStateStore);
+  if (!result.ok) return;
+  deliverOAuthCallback(result.payload);
+}
+
 if (!squirrelStartup) {
   const singleInstance = app.requestSingleInstanceLock();
   if (!singleInstance) app.quit();
   else {
-    app.on('second-instance', () => {
-      if (!mainWindow) return;
-      if (mainWindow.isMinimized()) mainWindow.restore();
-      mainWindow.focus();
+    app.on('second-instance', (_event, commandLine) => {
+      focusMainWindow();
+      handleIncomingOAuthCallbackUrl(extractOAuthCallbackUrlFromArgv(commandLine));
+    });
+    app.on('open-url', (event, url) => {
+      event.preventDefault();
+      handleIncomingOAuthCallbackUrl(url);
     });
     app
       .whenReady()
       .then(async () => {
         app.setAppUserModelId(appId);
+        registerOAuthProtocolClient();
         await registerAppProtocol();
         configureSession();
         registerIpc();

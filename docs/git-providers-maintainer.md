@@ -115,7 +115,9 @@ VITE_ATOMGIT_OAUTH_CLIENT_ID=xxxxxxxx
 
 ### 6.1 固定回调地址
 
-GitHub App 与 Gitee 应用登记了以下 4 个地址（含末尾 `/`）：
+**Web 端回调地址**（保留末尾 `/`）：
+
+GitHub App 与 Gitee 应用已登记以下 4 个 Web 回调地址：
 
 ```text
 https://jeoitim.github.io/markmap-pp/
@@ -126,7 +128,22 @@ http://localhost:5173/
 
 AtomGit 当前登记前 3 个线上地址，第 4 个本地地址为 `http://127.0.0.1:5173/`：AtomGit 校验不接受 `http://localhost:5173/`（提示“请输入正确的URL地址”）。
 
-> Worker 的 `ALLOWED_ORIGINS` 与 `ALLOWED_REDIRECT_URIS` 已包含 `http://127.0.0.1:5173` 与 `http://127.0.0.1:5173/`，支持本地 AtomGit OAuth 登录调试。
+**桌面端 OAuth 中转回调地址（零端口冲突）**：
+
+为支持 Electron 桌面端通过系统浏览器登录授权后自动经 `markmap-pp://oauth/callback` 弹回应用（避免绑定固定本地端口如 `5173`，`5173` 仅保留给 Web 本地 Vite 开发），Auth Worker 提供了固定 HTTPS 中转路由：
+
+```text
+https://auth.jeoitim.cc.cd/oauth/desktop/callback
+```
+
+需要在三个平台后台**追加登记**该回调地址（注意无末尾 `/`）：
+
+- **GitHub App**：支持最多 10 个 Callback URL，在 App 设置的 **Callback URL** 列表点击 **Add Callback URL** 追加 `https://auth.jeoitim.cc.cd/oauth/desktop/callback`。
+- **Gitee**：在第三方应用编辑页点击回调地址输入框旁的加号新增插槽，填入 `https://auth.jeoitim.cc.cd/oauth/desktop/callback`。
+- **AtomGit**：在 OAuth 应用设置点击「新增回调地址」，填入 `https://auth.jeoitim.cc.cd/oauth/desktop/callback`。
+- **若自部署或某平台限制仅允许单个回调地址**：可为桌面端单独创建一个 OAuth 应用（仅填 `https://<your-auth-worker>/oauth/desktop/callback`）；同时桌面端始终保留 **GitHub Device Flow（免后端直连）** 与 **手动 PAT / 本地 Git** 作为保底方案。
+
+> Worker 的 `ALLOWED_ORIGINS` 与 `ALLOWED_REDIRECT_URIS` 保持现有 Web 站点白名单不变（已包含 `http://127.0.0.1:5173` 与 `http://127.0.0.1:5173/`）；Worker 自身已内置对打包桌面端 Origin（`markmap://app`）及其固定中转路径 `/oauth/desktop/callback` 的严格校验。
 
 ### 6.2 OAuth 应用公开标识
 
