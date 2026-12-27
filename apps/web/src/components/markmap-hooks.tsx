@@ -30,6 +30,7 @@ import guideChinese from '../content/markmap++ 操作指南.md?raw'
 import { useI18n } from '../i18n-hook'
 import { GlassSelect } from './glass-select'
 import { renderDocumentHtml } from './document-export'
+import { renderSvgToBitmapBlob } from './bitmap-export'
 import type { Locale } from '../i18n'
 import { desktopApi, saveBlob, type DesktopAppInfo, type DesktopLocalGitCommit, type DesktopLocalGitFile, type DesktopLocalGitGraph, type DesktopLocalGitRepository, type DesktopLocalGitState } from './desktop-api'
 import { createStaticPdfHtml, openPdfPrintWindow, printStaticPdf } from './pdf-export'
@@ -1678,6 +1679,7 @@ export default function MarkmapHooks() {
   const showMindmapCanvas = documentMode !== 'mermaid' && (!pureEditorActive || (activePanel === 'export' && exportTab === 'image'))
   const [exporting, setExporting] = useState(false)
   const [exportError, setExportError] = useState('')
+  const [exportNotice, setExportNotice] = useState('')
   const [showDiagnostics, setShowDiagnostics] = useState(false)
   const [mermaidDiagnostics, setMermaidDiagnostics] = useState<Diagnostic[]>([])
   const mermaidDiagnosticsRevisionRef = useRef(0)
@@ -1778,6 +1780,7 @@ export default function MarkmapHooks() {
   const suppressRepositoryClickRef = useRef(false)
   const markmapRenderRef = useRef<Promise<void> | null>(null)
   const markmapRenderSeqRef = useRef(0)
+  const benchExportRef = useRef<((format: ExportFormat, opts?: { scale?: number; transparent?: boolean; mermaid?: boolean }) => Promise<unknown>) | null>(null)
   const markmapMermaidImagesRef = useRef(new Map<string, MermaidDiagram>())
   const repositoryTouchGestureRef = useRef<{
     target: RepositoryTarget
@@ -4829,6 +4832,10 @@ export default function MarkmapHooks() {
         await mm.toggleNode(branch, recursive)
         return true
       },
+      exportTestArtifact: async (format: ExportFormat, opts?: { scale?: number; transparent?: boolean; mermaid?: boolean }) => {
+        if (!benchExportRef.current) throw new Error('Export bridge not ready')
+        return benchExportRef.current(format, opts)
+      },
     };
     (window as unknown as Record<string, unknown>).__MARKMAP_BENCH__ = bridge
     return () => { delete (window as unknown as Record<string, unknown>).__MARKMAP_BENCH__ }
@@ -5770,11 +5777,11 @@ ${documentRenderConfig.style}
     const viewBoxX = Number.isFinite(viewBox[0]) ? viewBox[0] : 0
     const viewBoxY = Number.isFinite(viewBox[1]) ? viewBox[1] : 0
     const size = mermaidViewBoxSize(source)
-    const width = Math.max(1, Math.ceil(size.w * renderScale))
-    const height = Math.max(1, Math.ceil(size.h * renderScale))
+    const logicalWidth = Math.max(1, Math.ceil(size.w))
+    const logicalHeight = Math.max(1, Math.ceil(size.h))
     root.setAttribute('xmlns', 'http://www.w3.org/2000/svg')
-    root.setAttribute('width', String(width))
-    root.setAttribute('height', String(height))
+    root.setAttribute('width', String(Math.max(1, Math.ceil(logicalWidth * renderScale))))
+    root.setAttribute('height', String(Math.max(1, Math.ceil(logicalHeight * renderScale))))
     root.setAttribute('viewBox', `${viewBoxX} ${viewBoxY} ${size.w} ${size.h}`)
     const style = documentNode.createElementNS('http://www.w3.org/2000/svg', 'style')
     style.textContent = `text, tspan, .label, .nodeLabel { color: ${darkMode ? previewLightText : previewDarkText}; font-family: ${previewFonts[settings.previewFont].family} !important; font-size: ${settings.previewFontSize}px !important; font-weight: ${settings.previewWeight} !important; }`
@@ -5786,7 +5793,7 @@ ${documentRenderConfig.style}
       background.setAttribute('fill', backgroundColor)
       root.insertBefore(background, root.firstChild)
     }
-    return { source: new XMLSerializer().serializeToString(root), width, height }
+    return { source: new XMLSerializer().serializeToString(root), width: logicalWidth, height: logicalHeight }
   }
 
   const exportPureDocument = async () => {
@@ -5829,9 +5836,27 @@ ${documentRenderConfig.style}
     }
   }
 
+  const formatBitmapDownscaleNotice = (requestedScale: number, effectiveScale: number, pixelWidth: number, pixelHeight: number) => {
+    const scaleText = effectiveScale.toFixed(2).replace(/\.?0+$/, '')
+    return locale === 'en-US'
+      ? `${t('位图导出已自动降档')}: ${requestedScale}× → ${scaleText}× (${pixelWidth}×${pixelHeight} px) to stay within safe canvas limits.`
+      : `${t('位图导出已自动降档')}：${requestedScale}× → ${scaleText}×（${pixelWidth}×${pixelHeight} px），以符合浏览器画布安全上限。`
+  }
+
+  const bitmapExportMessages = () => ({
+    INVALID_DIMENSIONS: t('导出尺寸无效，无法生成图片。'),
+    CONTEXT_UNAVAILABLE: t('浏览器无法创建画布上下文，请降低渲染倍率或关闭其他标签页后重试。'),
+    IMAGE_DECODE_FAILED: t('SVG 图像解码失败，请检查文档中的图片资源或降低渲染倍率后重试。'),
+    CANVAS_TAINTED: t('图像包含跨域受限资源，浏览器阻止导出像素；请使用本地/同源图片或导出为 SVG。'),
+    BLOB_GENERATION_FAILED: t('导出文件生成失败，可能是尺寸过大或内存不足。'),
+    MEMORY_LIMIT: t('导出图片超出浏览器内存限制，请降低渲染倍率后重试。'),
+  })
+
   const exportDocument = async () => {
     setExporting(true)
     setExportError('')
+    setExportNotice('')
+    let keepPanelOpenForNotice = false
     const baseName = documentStem(fileName) || (documentMode === 'mermaid' ? 'mermaid' : 'markmap')
     const desktop = desktopApi()
     const printWindow = exportFormat === 'pdf' && !desktop ? openPdfPrintWindow() : null
@@ -5851,25 +5876,29 @@ ${documentRenderConfig.style}
             fontWeight: settings.previewWeight,
             timelineWidth: settings.mermaidTimelineWidth,
           })
-          const { source, width, height } = createStandaloneMermaidExportSvg(rendered, exportBackgroundColor, exportDarkMode, exportFormat === 'png' && exportTransparentBackground, exportFormat === 'pdf' ? 1 : exportScale)
+          const { source, width, height } = createStandaloneMermaidExportSvg(rendered, exportBackgroundColor, exportDarkMode, exportFormat === 'png' && exportTransparentBackground, exportFormat === 'svg' ? exportScale : 1)
           if (exportFormat === 'svg') await saveBlob(new Blob([source], { type: 'image/svg+xml;charset=utf-8' }), `${baseName}.svg`)
           else if (exportFormat === 'pdf') {
             const pdfHtml = createStaticPdfHtml(source, width, height, exportBackgroundColor)
             if (desktop) await desktop.savePdf({ suggestedName: `${baseName}.pdf`, html: pdfHtml, width, height })
             else await printStaticPdf(printWindow, pdfHtml, t('浏览器阻止了打印窗口，请允许弹出窗口后重试'))
           } else {
-            const svgUrl = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(source)}`
-            const image = new Image()
-            await new Promise<void>((resolve, reject) => { image.onload = () => resolve(); image.onerror = () => reject(new Error('图像渲染失败')); image.src = svgUrl })
-            const canvas = document.createElement('canvas')
-            canvas.width = width; canvas.height = height
-            const context = canvas.getContext('2d')
-            if (!context) throw new Error('浏览器不支持画布导出')
-            context.drawImage(image, 0, 0, width, height)
-            const mime = exportFormat === 'png' ? 'image/png' : 'image/jpeg'
-            const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, mime, 0.94))
-            if (!blob) throw new Error('导出文件生成失败')
-            await saveBlob(blob, `${baseName}.${exportFormat === 'jpeg' ? 'jpg' : 'png'}`)
+            const bitmapFormat = exportFormat === 'jpeg' ? 'jpeg' : 'png'
+            const { blob, sizing } = await renderSvgToBitmapBlob({
+              svgSource: source,
+              logicalWidth: width,
+              logicalHeight: height,
+              requestedScale: exportScale,
+              format: bitmapFormat,
+              backgroundColor: exportBackgroundColor,
+              transparentBackground: bitmapFormat === 'png' && exportTransparentBackground,
+              messages: bitmapExportMessages(),
+            })
+            if (sizing.downscaled) {
+              setExportNotice(formatBitmapDownscaleNotice(sizing.requestedScale, sizing.effectiveScale, sizing.pixelWidth, sizing.pixelHeight))
+              keepPanelOpenForNotice = true
+            }
+            await saveBlob(blob, `${baseName}.${bitmapFormat === 'jpeg' ? 'jpg' : 'png'}`)
           }
         }
       } else if (exportFormat === 'md') {
@@ -5885,7 +5914,7 @@ ${documentRenderConfig.style}
         if (mmRef.current !== mm || activeTabIdRef.current !== activeTabId || markmapRenderRef.current !== render) throw new Error(t('导出期间文档已切换或更新，请重试'))
         await renderStableMarkmap(mm)
         if (mmRef.current !== mm || activeTabIdRef.current !== activeTabId || markmapRenderRef.current !== render) throw new Error(t('导出期间文档已切换或更新，请重试'))
-        const { source, width, height } = createExportSvg(exportBackgroundColor, exportDarkMode, exportUsesTransparentBackground, exportFormat === 'pdf' ? 1 : exportScale)
+        const { source, width, height } = createExportSvg(exportBackgroundColor, exportDarkMode, exportUsesTransparentBackground, exportFormat === 'svg' ? exportScale : 1)
         const exportSource = await prepareExportSvg(source, exportDarkMode, exportBackgroundColor, exportUsesTransparentBackground)
         if (exportFormat === 'svg') await saveBlob(new Blob([exportSource], { type: 'image/svg+xml;charset=utf-8' }), `${baseName}.svg`)
         else if (exportFormat === 'pdf') {
@@ -5896,27 +5925,120 @@ ${documentRenderConfig.style}
         else if (exportFormat === 'html') {
           await saveBlob(new Blob([createInteractiveHtml(exportSource, baseName, exportBackgroundColor, exportDarkMode)], { type: 'text/html;charset=utf-8' }), `${baseName}.html`)
         } else {
-          const svgUrl = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(exportSource)}`
-          const image = new Image()
-          await new Promise<void>((resolve, reject) => { image.onload = () => resolve(); image.onerror = () => reject(new Error('图像渲染失败')); image.src = svgUrl })
-          const canvas = document.createElement('canvas')
-          canvas.width = width * exportScale; canvas.height = height * exportScale
-          const context = canvas.getContext('2d')
-          if (!context) throw new Error('浏览器不支持画布导出')
-          context.drawImage(image, 0, 0, canvas.width, canvas.height)
-          const mime = exportFormat === 'png' ? 'image/png' : 'image/jpeg'
-          const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, mime, 0.94))
-          if (!blob) throw new Error('导出文件生成失败')
+          const { blob, sizing } = await renderSvgToBitmapBlob({
+            svgSource: exportSource,
+            logicalWidth: width,
+            logicalHeight: height,
+            requestedScale: exportScale,
+            format: exportFormat,
+            backgroundColor: exportBackgroundColor,
+            transparentBackground: exportUsesTransparentBackground,
+            messages: bitmapExportMessages(),
+          })
+          if (sizing.downscaled) {
+            setExportNotice(formatBitmapDownscaleNotice(sizing.requestedScale, sizing.effectiveScale, sizing.pixelWidth, sizing.pixelHeight))
+            keepPanelOpenForNotice = true
+          }
           await saveBlob(blob, `${baseName}.${exportFormat === 'jpeg' ? 'jpg' : 'png'}`)
         }
       }
-      setActivePanel(null)
+      if (!keepPanelOpenForNotice) setActivePanel(null)
     } catch (error) {
       if (printWindow && !printWindow.closed) printWindow.close()
       setExportError(error instanceof Error ? error.message : '导出失败，请重试')
     } finally {
       setExporting(false)
     }
+  }
+
+  benchExportRef.current = async (format: ExportFormat, opts?: { scale?: number; transparent?: boolean; mermaid?: boolean }) => {
+    const scale = opts?.scale ?? exportScale
+    const transparent = Boolean(opts?.transparent) && format === 'png'
+    if (opts?.mermaid) {
+      const rendered = await renderMermaidSvg(markdown, mermaidRenderId(`bench-export:${markdown}`), exportDarkMode ? 'dark' : 'default', {
+        enhancedTheme: settings.mermaidEnhancedTheme,
+        verticalTimeline: settings.mermaidVerticalTimeline,
+        themeKey: exportMermaidThemeKey,
+        backgroundColor: exportBackgroundColor,
+        width: 720,
+        fontFamily: previewFonts[settings.previewFont].family,
+        fontSize: settings.previewFontSize,
+        fontWeight: settings.previewWeight,
+        timelineWidth: settings.mermaidTimelineWidth,
+      })
+      const { source, width, height } = createStandaloneMermaidExportSvg(rendered, exportBackgroundColor, exportDarkMode, transparent, format === 'svg' ? scale : 1)
+      if (format === 'svg') return { format, logicalWidth: width, logicalHeight: height, source }
+      if (format === 'pdf') return { format, logicalWidth: width, logicalHeight: height, html: createStaticPdfHtml(source, width, height, exportBackgroundColor) }
+      if (format === 'png' || format === 'jpeg') {
+        const { blob, sizing } = await renderSvgToBitmapBlob({
+          svgSource: source,
+          logicalWidth: width,
+          logicalHeight: height,
+          requestedScale: scale,
+          format,
+          backgroundColor: exportBackgroundColor,
+          transparentBackground: transparent,
+          messages: bitmapExportMessages(),
+        })
+        const bmp = await createImageBitmap(blob)
+        const decodedWidth = bmp.width
+        const decodedHeight = bmp.height
+        const canvas = document.createElement('canvas')
+        canvas.width = Math.min(decodedWidth, 64)
+        canvas.height = Math.min(decodedHeight, 64)
+        const ctx = canvas.getContext('2d')!
+        ctx.drawImage(bmp, 0, 0)
+        const sample = ctx.getImageData(0, 0, canvas.width, canvas.height).data
+        let nonZero = 0
+        let hasTransparent = false
+        for (let i = 0; i < sample.length; i += 4) {
+          if (sample[i + 3] < 250) hasTransparent = true
+          if (sample[i] || sample[i + 1] || sample[i + 2] || sample[i + 3]) nonZero += 1
+        }
+        const cornerAlpha = ctx.getImageData(0, 0, 1, 1).data[3]
+        bmp.close()
+        return { format, blobSize: blob.size, bitmapWidth: decodedWidth, bitmapHeight: decodedHeight, sizing, nonZero, hasTransparent, cornerAlpha }
+      }
+    }
+    const svg = svgRef.current
+    const mm = mmRef.current
+    if (!svg || !mm) throw new Error('Markmap not ready')
+    svg.style.setProperty('--markmap-font', effectiveMarkmapFont)
+    await waitForFontReady(effectiveMarkmapFont)
+    await renderStableMarkmap(mm)
+    const { source, width, height } = createExportSvg(exportBackgroundColor, exportDarkMode, transparent, format === 'svg' ? scale : 1)
+    const exportSource = await prepareExportSvg(source, exportDarkMode, exportBackgroundColor, transparent)
+    if (format === 'svg') return { format, logicalWidth: width, logicalHeight: height, source: exportSource }
+    if (format === 'html') return { format, logicalWidth: width, logicalHeight: height, html: createInteractiveHtml(exportSource, 'bench', exportBackgroundColor, exportDarkMode) }
+    if (format === 'pdf') return { format, logicalWidth: width, logicalHeight: height, html: createStaticPdfHtml(exportSource, width, height, exportBackgroundColor) }
+    const { blob, sizing } = await renderSvgToBitmapBlob({
+      svgSource: exportSource,
+      logicalWidth: width,
+      logicalHeight: height,
+      requestedScale: scale,
+      format: format === 'jpeg' ? 'jpeg' : 'png',
+      backgroundColor: exportBackgroundColor,
+      transparentBackground: transparent,
+      messages: bitmapExportMessages(),
+    })
+    const bmp = await createImageBitmap(blob)
+    const decodedWidth = bmp.width
+    const decodedHeight = bmp.height
+    const probeCanvas = document.createElement('canvas')
+    probeCanvas.width = Math.min(decodedWidth, 128)
+    probeCanvas.height = Math.min(decodedHeight, 128)
+    const ctx = probeCanvas.getContext('2d')!
+    ctx.drawImage(bmp, 0, 0, probeCanvas.width, probeCanvas.height)
+    const sample = ctx.getImageData(0, 0, probeCanvas.width, probeCanvas.height).data
+    let nonZero = 0
+    let hasTransparent = false
+    for (let i = 0; i < sample.length; i += 4) {
+      if (sample[i + 3] < 250) hasTransparent = true
+      if (sample[i] || sample[i + 1] || sample[i + 2] || sample[i + 3]) nonZero += 1
+    }
+    const cornerAlpha = ctx.getImageData(0, 0, 1, 1).data[3]
+    bmp.close()
+    return { format, blobSize: blob.size, decodedWidth, decodedHeight, sizing, nonZero, hasTransparent, cornerAlpha }
   }
 
   const hasOpenDocument = Boolean(activeDocumentTab)
@@ -6711,6 +6833,7 @@ ${documentRenderConfig.style}
                 <label className={`switch-field export-appearance-switch ${exportTextTheme === 'auto' ? 'code-controlled' : ''}`}><span><strong>{t('内容暗黑模式')}</strong><small>{exportTextTheme === 'auto' ? `${t('自动结果：')}${exportDarkMode ? t('开启状态') : t('关闭状态')}` : exportDarkMode ? t('使用浅色文字') : t('使用深色文字')}</small></span><input type="checkbox" checked={exportDarkMode} disabled={exportTextTheme === 'auto'} onChange={(event) => setExportTextTheme(event.target.checked ? 'dark' : 'light')} /></label>
               </div>
               {exportFormat === 'pdf' && <div className="settings-note"><Icon name="check" /><span>{t('矢量文档 PDF；网页端会打开打印对话框')}</span></div>}
+              {exportNotice && <div className="settings-note" role="status" aria-live="polite"><Icon name="check" /><span>{exportNotice}</span></div>}
               {exportError && <div className="export-error"><Icon name="warning" />{exportError}</div>}
               <button className="export-submit" disabled={exporting} onClick={() => void exportDocument()}><Icon name="download" busy={exporting} />{exporting ? t('正在生成…') : `${t('导出')} ${exportFormat === 'md' ? 'MMD' : exportFormat.toUpperCase()}`}</button>
             </> : <>
@@ -6725,6 +6848,7 @@ ${documentRenderConfig.style}
                 <label className={`switch-field export-appearance-switch ${exportTextTheme === 'auto' ? 'code-controlled' : ''}`}><span><strong>{t('内容暗黑模式')}</strong><small>{exportTextTheme === 'auto' ? `${t('自动结果：')}${exportDarkMode ? t('开启（浅色文字）') : t('关闭（深色文字）')}` : exportDarkMode ? t('手动：使用浅色文字和深色内容样式') : t('手动：使用深色文字和浅色内容样式')}</small></span><input type="checkbox" checked={exportDarkMode} disabled={exportTextTheme === 'auto'} onChange={(event) => setExportTextTheme(event.target.checked ? 'dark' : 'light')} /></label>
               </div>
               {exportFormat === 'pdf' && <div className="settings-note"><Icon name="check" /><span>{t('静态矢量 PDF；网页端会打开打印对话框')}</span></div>}
+              {exportNotice && <div className="settings-note" role="status" aria-live="polite"><Icon name="check" /><span>{exportNotice}</span></div>}
               {exportError && <div className="export-error"><Icon name="warning" />{exportError}</div>}
               <button className="export-submit" disabled={exporting} onClick={() => void exportDocument()}><Icon name="download" busy={exporting} />{exporting ? t('正在生成…') : `${t('导出')} ${effectiveImageExportFormat.toUpperCase()}`}</button>
             </> : repositorySaveMode ? <div className="repository-save-dialog">
