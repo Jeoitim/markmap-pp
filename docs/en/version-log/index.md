@@ -8,6 +8,14 @@ outline: deep
 
 This page records the main changes that have reached a released or stable baseline. For the current package and download links, see [Web and desktop apps](/en/app/).
 
+## 1.3.2
+
+Aligned pure-editor bottom bars, added independent per-region typography settings, completed localization across the Git repository wizard and UI, and fixed sidebar split-handle layering:
+
+- Aligned pure-editor bottom bars & independent 4-area typography settings: introduced a shared `--status-bar-size` (`32px`) so the left repository status bar aligns pixel-for-pixel with the right editor status bar. Upgraded Editor preferences to “Area typography”, allowing independent font family, size (`11px`–`24px`) and weight (`300`–`700`) controls for Source editor, Visual mode, Repository tree and Agent panel with backward-compatible migration and one-click reset.
+- Completed localization across the Git repository wizard and UI: added missing English translations and dynamic regex rules for the connection wizard, GitHub / Gitee / AtomGit / Local Git provider banners and errors, note links panel, unsaved dialogs, Agent panel and confirmation prompts. Unified `translate()` with dynamic translation rules and excluded `.ProseMirror` content from DOM localization so visual editor prose is never mutated.
+- Fixed sidebar resize and collapse button layering: raised `.split-handle` stacking priority so the resize handle and sidebar collapse button stay visible and clickable above Agent settings/history drawers while remaining beneath modals and topbar menus.
+
 ## 1.3.1
 
 Added desktop Pure Editor mode, refined glass UI dialogs and updated the documentation site with 16:9 screenshots:
