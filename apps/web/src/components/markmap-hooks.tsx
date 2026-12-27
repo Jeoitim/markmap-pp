@@ -591,6 +591,7 @@ async function waitForFontReady(font: string) {
 
 async function renderStableMarkmap(markmap: Markmap) {
   const duration = markmap.options.duration
+  markmap.interruptTransitions?.()
   markmap.setOptions({ duration: 0 })
   try {
     await markmap.setData()

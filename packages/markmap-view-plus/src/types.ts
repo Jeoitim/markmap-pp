@@ -55,6 +55,8 @@ export type IMarkmapUpdateMode = 'update' | 'replace';
 export interface IMarkmapUpdateOptions {
   /** `replace` reveals a freshly laid-out graph instead of morphing documents. */
   mode?: IMarkmapUpdateMode;
+  /** Optional anchor node whose screen position stays pinned during fold/expand. */
+  anchorNode?: INode;
 }
 
 export interface IMarkmapOptions {

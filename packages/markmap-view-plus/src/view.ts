@@ -33,6 +33,12 @@ import {
 import { childSelector } from './util';
 import { ActionManager } from './action';
 import {
+  computeAnchorZoomTransform,
+  parseTranslate,
+  resolveVisibleAnchor,
+  type WorldPoint,
+} from './anchor';
+import {
   CoalescedScheduler,
   LARGE_GRAPH_NODE_THRESHOLD,
   MeasureCache,
@@ -137,6 +143,11 @@ export class Markmap {
           if (event.type === 'wheel') return event.ctrlKey && !event.button;
         }
         return (!event.ctrlKey || event.type === 'wheel') && !event.button;
+      })
+      .on('start', (event) => {
+        // User drag/wheel immediately interrupts programmatic anchor zoom
+        // transitions so the renderer never fights user viewport control.
+        if (event?.sourceEvent) this.svg.interrupt();
       })
       .on('zoom', this.handleZoom);
     this.setOptions(opts);
@@ -348,7 +359,7 @@ export class Markmap {
         fold: data.payload?.fold ? 0 : 1,
       };
     }
-    await this.renderData(data);
+    await this.renderData(data, { anchorNode: data });
   }
 
   handleClick = (e: MouseEvent, d: INode) => {
@@ -652,9 +663,27 @@ export class Markmap {
     if (this._disposed) return;
     const renderGen = this._scheduler.nextGeneration();
     if (this.diagnostics.enabled) this.diagnostics.renderDataCalls += 1;
+    const svgDom = this.svg.node();
+    const anchorRequested = Boolean(
+      update?.anchorNode && update?.mode !== 'replace' && !this.options.autoFit && svgDom,
+    );
+    // Capture live visual coordinates BEFORE interrupting transitions so rapid
+    // repeated toggles retarget smoothly from the current rendered frame.
+    let anchorSnapshot: { node: INode; prevWorld: WorldPoint; prevZoom: d3.ZoomTransform } | null = null;
+    if (anchorRequested && update?.anchorNode && svgDom) {
+      const anchorEl = this._nodeElementMap.get(update.anchorNode);
+      const liveWorld = parseTranslate(anchorEl?.getAttribute('transform'));
+      const fallback = update.anchorNode.state.rect;
+      anchorSnapshot = {
+        node: update.anchorNode,
+        prevWorld: liveWorld ?? { x: fallback.x, y: fallback.y },
+        prevZoom: zoomTransform(svgDom),
+      };
+    }
     // Retarget motion from its current visual state during rapid edits instead
     // of queueing transitions that make cards and connectors flicker.
     this.g.selectAll('*').interrupt();
+    if (anchorRequested) this.svg.interrupt();
     const {
       paddingX,
       autoFit,
@@ -980,7 +1009,66 @@ export class Markmap {
     const instantLayout = nodes.length >= LARGE_GRAPH_NODE_THRESHOLD;
     const prevDuration = this.options.duration;
     if (instantLayout) this.options.duration = 0;
+    const effectiveDuration =
+      replacing
+        ? revealDuration
+        : instantLayout || reduceMotion
+          ? 0
+          : this.options.duration;
     try {
+      // Compute and apply synchronized viewport anchor compensation on explicit
+      // fold/expand so the clicked node stays pinned on screen during retargeting.
+      if (anchorSnapshot && svgDom) {
+        const visibleSet = new Set(nodes);
+        const parentNodeMap = new Map<INode, INode>();
+        for (const n of nodes) {
+          const pid = parentMap[n.state.id];
+          if (pid && nodeMap[pid]) parentNodeMap.set(n, nodeMap[pid]);
+        }
+        const resolvedAnchor = resolveVisibleAnchor(
+          anchorSnapshot.node,
+          visibleSet,
+          parentNodeMap,
+        );
+        if (resolvedAnchor) {
+          const prevWorld =
+            resolvedAnchor === anchorSnapshot.node
+              ? anchorSnapshot.prevWorld
+              : (parseTranslate(this._nodeElementMap.get(resolvedAnchor)?.getAttribute('transform')) ?? {
+                  x: resolvedAnchor.state.rect.x,
+                  y: resolvedAnchor.state.rect.y,
+                });
+          const nextWorld = {
+            x: resolvedAnchor.state.rect.x,
+            y: resolvedAnchor.state.rect.y,
+          };
+          const targetZoom = computeAnchorZoomTransform(
+            prevWorld,
+            nextWorld,
+            anchorSnapshot.prevZoom,
+          );
+          const moved =
+            Math.abs(targetZoom.x - anchorSnapshot.prevZoom.x) > 0.01 ||
+            Math.abs(targetZoom.y - anchorSnapshot.prevZoom.y) > 0.01;
+          if (moved) {
+            this.svg.interrupt();
+            if (effectiveDuration <= 0) {
+              this.svg.call(this.zoom.transform, targetZoom);
+              // Apply node transform synchronously with the viewport jump so
+              // reduced-motion / instant updates have zero single-frame drift.
+              mmGMerge.attr(
+                'transform',
+                (d) => `translate(${d.state.rect.x},${d.state.rect.y})`,
+              );
+            } else {
+              this.transition(this.svg, effectiveDuration).call(
+                this.zoom.transform,
+                targetZoom,
+              );
+            }
+          }
+        }
+      }
     const revealDelay = (node: INode) =>
       Math.min(
         280,
@@ -1035,7 +1123,16 @@ export class Markmap {
         'transform',
         (d) => `translate(${d.state.rect.x},${d.state.rect.y})`,
       )
-      .style('opacity', 1);
+      .style('opacity', 1)
+      .on('end', () => {
+        if (
+          this._actions.addUI ||
+          this._actions.addInputUI ||
+          this._actions.editOverlay
+        ) {
+          this._actions.repositionOverlays();
+        }
+      });
 
     const mmLineExit = mmGExit.selectAll<SVGLineElement, INode>(
       childSelector<SVGLineElement>('line'),
@@ -1150,6 +1247,14 @@ export class Markmap {
     }
     if (autoFit) this.fit();
   }
+
+  /** Interrupt active transitions and keep current settled geometry. */
+  interruptTransitions(): void {
+    this.svg.interrupt();
+    this.g.interrupt();
+    this.g.selectAll('*').interrupt();
+  }
+
 
   transition<T extends d3.BaseType, U, P extends d3.BaseType, Q>(
     sel: d3.Selection<T, U, P, Q>,
