@@ -401,6 +401,15 @@ interface AppSettings {
   editorFontSize: number
   editorFont: PreviewFont
   editorWeight: number
+  visualFontSize: number
+  visualFont: PreviewFont
+  visualWeight: number
+  repositoryFontSize: number
+  repositoryFont: PreviewFont
+  repositoryWeight: number
+  agentFontSize: number
+  agentFont: PreviewFont
+  agentWeight: number
   editorHighlightTheme: EditorHighlightTheme
   workspaceMode: WorkspaceMode
   editorSpellCheck: boolean
@@ -441,6 +450,15 @@ const defaultSettings: AppSettings = {
   editorFontSize: 14,
   editorFont: 'notoSans',
   editorWeight: 400,
+  visualFontSize: 14,
+  visualFont: 'notoSans',
+  visualWeight: 400,
+  repositoryFontSize: 14,
+  repositoryFont: 'notoSans',
+  repositoryWeight: 400,
+  agentFontSize: 14,
+  agentFont: 'notoSans',
+  agentWeight: 400,
   editorHighlightTheme: 'follow',
   workspaceMode: 'mindmap',
   editorSpellCheck: false,
@@ -1197,13 +1215,100 @@ function isHexColor(value: unknown): value is string {
   return typeof value === 'string' && /^#[\da-f]{6}$/i.test(value)
 }
 
+type TypographyArea = 'source' | 'visual' | 'repository' | 'agent'
+
+interface TypographyAreaConfig {
+  id: TypographyArea
+  label: string
+  description: string
+  icon: IconName
+  fontKey: 'editorFont' | 'visualFont' | 'repositoryFont' | 'agentFont'
+  sizeKey: 'editorFontSize' | 'visualFontSize' | 'repositoryFontSize' | 'agentFontSize'
+  weightKey: 'editorWeight' | 'visualWeight' | 'repositoryWeight' | 'agentWeight'
+  sampleLabel: string
+  sampleText: string
+}
+
+const typographyAreas: TypographyAreaConfig[] = [
+  {
+    id: 'source',
+    label: '源码编辑',
+    description: 'Markdown 与 Mermaid 源码编辑区',
+    icon: 'code',
+    fontKey: 'editorFont',
+    sizeKey: 'editorFontSize',
+    weightKey: 'editorWeight',
+    sampleLabel: '源码编辑预览',
+    sampleText: '# Markdown Source 0123',
+  },
+  {
+    id: 'visual',
+    label: '视觉模式',
+    description: '所见即所得 Markdown 渲染编辑区',
+    icon: 'eye',
+    fontKey: 'visualFont',
+    sizeKey: 'visualFontSize',
+    weightKey: 'visualWeight',
+    sampleLabel: '视觉模式预览',
+    sampleText: '所见即所得 · Visual Markdown 0123',
+  },
+  {
+    id: 'repository',
+    label: '仓库目录树',
+    description: '左侧仓库与本地文件夹文件列表',
+    icon: 'folder',
+    fontKey: 'repositoryFont',
+    sizeKey: 'repositoryFontSize',
+    weightKey: 'repositoryWeight',
+    sampleLabel: '仓库目录树预览',
+    sampleText: 'docs/guide.md · 笔记目录 0123',
+  },
+  {
+    id: 'agent',
+    label: 'Agent 面板',
+    description: 'Agent 对话消息、输入框与差异内容',
+    icon: 'bot',
+    fontKey: 'agentFont',
+    sizeKey: 'agentFontSize',
+    weightKey: 'agentWeight',
+    sampleLabel: 'Agent 内容预览',
+    sampleText: 'Agent 对话内容 · AI Chat 0123',
+  },
+]
+
+function normalizePreviewFont(value: unknown, fallback: PreviewFont): PreviewFont {
+  return typeof value === 'string' && value in previewFonts ? value as PreviewFont : fallback
+}
+
+function normalizeTypographySize(value: unknown, fallback: number, min = 11, max = 24): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return fallback
+  return Math.min(max, Math.max(min, Math.round(value)))
+}
+
+function normalizeTypographyWeight(value: unknown, fallback: number): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return fallback
+  const snapped = Math.round(value / 50) * 50
+  return Math.min(700, Math.max(300, snapped))
+}
+
 function loadSettings(): AppSettings {
   try {
     const stored = JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}') as Partial<AppSettings> & { previewFont?: string; highlightScheme?: string }
     const legacyFonts: Record<string, PreviewFont> = { serif: 'notoSerif' }
     const requestedFont = stored.previewFont ? legacyFonts[stored.previewFont] || stored.previewFont : defaultSettings.previewFont
-    const previewFont = requestedFont in previewFonts ? requestedFont as PreviewFont : defaultSettings.previewFont
-    const editorFont = typeof stored.editorFont === 'string' && stored.editorFont in previewFonts ? stored.editorFont as PreviewFont : defaultSettings.editorFont
+    const previewFont = normalizePreviewFont(requestedFont, defaultSettings.previewFont)
+    const editorFont = normalizePreviewFont(stored.editorFont, defaultSettings.editorFont)
+    const editorFontSize = normalizeTypographySize(stored.editorFontSize, defaultSettings.editorFontSize)
+    const editorWeight = normalizeTypographyWeight(stored.editorWeight, defaultSettings.editorWeight)
+    const visualFont = normalizePreviewFont(stored.visualFont, editorFont)
+    const visualFontSize = normalizeTypographySize(stored.visualFontSize, editorFontSize)
+    const visualWeight = normalizeTypographyWeight(stored.visualWeight, editorWeight)
+    const repositoryFont = normalizePreviewFont(stored.repositoryFont, editorFont)
+    const repositoryFontSize = normalizeTypographySize(stored.repositoryFontSize, editorFontSize)
+    const repositoryWeight = normalizeTypographyWeight(stored.repositoryWeight, editorWeight)
+    const agentFont = normalizePreviewFont(stored.agentFont, editorFont)
+    const agentFontSize = normalizeTypographySize(stored.agentFontSize, editorFontSize)
+    const agentWeight = normalizeTypographyWeight(stored.agentWeight, editorWeight)
     const legacyHighlightThemes: Record<string, EditorHighlightTheme> = { violet: 'catppuccin-mocha', github: 'github-light', solarized: 'solarized-light' }
     const requestedEditorHighlightTheme = stored.editorHighlightTheme || legacyHighlightThemes[stored.highlightScheme || ''] || defaultSettings.editorHighlightTheme
     const editorHighlightTheme: EditorHighlightTheme = requestedEditorHighlightTheme === 'follow' || isMarkdownThemeKey(requestedEditorHighlightTheme) ? requestedEditorHighlightTheme : defaultSettings.editorHighlightTheme
@@ -1251,6 +1356,17 @@ function loadSettings(): AppSettings {
       ...defaultSettings,
       ...stored,
       editorFont,
+      editorFontSize,
+      editorWeight,
+      visualFont,
+      visualFontSize,
+      visualWeight,
+      repositoryFont,
+      repositoryFontSize,
+      repositoryWeight,
+      agentFont,
+      agentFontSize,
+      agentWeight,
       editorHighlightTheme,
       workspaceMode,
       previewFont,
@@ -1513,6 +1629,7 @@ export default function MarkmapHooks() {
   const [dark, setDark] = useState(() => resolveThemeDark(initialSettingsRef.current.themeMode))
   const [activePanel, setActivePanel] = useState<Panel>(null)
   const [preferenceSection, setPreferenceSection] = useState<PreferenceSection>('global')
+  const [typographyArea, setTypographyArea] = useState<TypographyArea>('source')
   const [mobilePreferenceNavOpen, setMobilePreferenceNavOpen] = useState(false)
   const [shortcutEditing, setShortcutEditing] = useState<ShortcutId | null>(null)
   const [shortcutNotice, setShortcutNotice] = useState('')
@@ -2111,7 +2228,23 @@ export default function MarkmapHooks() {
   }
   const resetPreferenceSection = (section: PreferenceSection) => {
     setSettings((current) => {
-      if (section === 'editor') return { ...current, editorFontSize: defaultSettings.editorFontSize, editorFont: defaultSettings.editorFont, editorWeight: defaultSettings.editorWeight, editorHighlightTheme: defaultSettings.editorHighlightTheme, workspaceMode: defaultSettings.workspaceMode }
+      if (section === 'editor') return {
+        ...current,
+        editorFontSize: defaultSettings.editorFontSize,
+        editorFont: defaultSettings.editorFont,
+        editorWeight: defaultSettings.editorWeight,
+        visualFontSize: defaultSettings.visualFontSize,
+        visualFont: defaultSettings.visualFont,
+        visualWeight: defaultSettings.visualWeight,
+        repositoryFontSize: defaultSettings.repositoryFontSize,
+        repositoryFont: defaultSettings.repositoryFont,
+        repositoryWeight: defaultSettings.repositoryWeight,
+        agentFontSize: defaultSettings.agentFontSize,
+        agentFont: defaultSettings.agentFont,
+        agentWeight: defaultSettings.agentWeight,
+        editorHighlightTheme: defaultSettings.editorHighlightTheme,
+        workspaceMode: defaultSettings.workspaceMode,
+      }
       if (section === 'preview') return { ...current, previewNodeNavigation: defaultSettings.previewNodeNavigation, previewFontSize: defaultSettings.previewFontSize, previewFont: defaultSettings.previewFont, previewWeight: defaultSettings.previewWeight, colorFreezeLevel: defaultSettings.colorFreezeLevel, showGrid: defaultSettings.showGrid, previewMermaid: defaultSettings.previewMermaid, markmapEnhancedTheme: defaultSettings.markmapEnhancedTheme, mermaidEnhancedTheme: defaultSettings.mermaidEnhancedTheme, mermaidVerticalTimeline: defaultSettings.mermaidVerticalTimeline, mermaidTimelineWidth: defaultSettings.mermaidTimelineWidth }
       if (section === 'appearance') {
         const nextDark = resolveThemeDark(defaultSettings.themeMode)
@@ -5617,9 +5750,9 @@ ${documentRenderConfig.style}
           markdown,
           title: baseName,
           themeKey,
-          fontFamily: previewFonts[settings.editorFont].family,
-          fontSize: settings.editorFontSize,
-          fontWeight: settings.editorWeight,
+          fontFamily: previewFonts[settings.visualFont].family,
+          fontSize: settings.visualFontSize,
+          fontWeight: settings.visualWeight,
           forPrint: documentExportFormat === 'pdf',
           mermaidEnhancedTheme: settings.mermaidEnhancedTheme,
           mermaidVerticalTimeline: settings.mermaidVerticalTimeline,
@@ -5866,7 +5999,7 @@ ${documentRenderConfig.style}
   const renderMarkdownEditorSurface = (inPureMode: boolean) => (
     <div className={inPureMode ? 'pure-editor-surface' : 'editor-surface'}>
       {!hasOpenDocument && <div className="document-empty-state editor-empty-state"><Icon name="map" /><strong>当前没有打开文件</strong><span>{t('打开现有 Markdown，或新建一个空白标签页。')}</span><div><button type="button" onClick={() => void chooseMarkdownFile()}><Icon name="folder" />打开文件</button><button type="button" className="primary" onClick={createBlankDocumentTab}><Icon name="plus" />{t('新建标签页')}</button></div></div>}
-      {documentEditorMode === 'visual' ? <VisualMarkdownEditor key={activeTabId} ref={visualMarkdownEditorRef} mermaidOptions={mermaidPreviewRenderOptions} onOpenMermaid={setMermaidViewer} theme={editorHighlightTheme} value={markdown} onChange={updateMarkdown} dark={dark} fontSize={settings.editorFontSize} fontFamily={previewFonts[settings.editorFont].family} fontWeight={settings.editorWeight} spellCheck={settings.editorSpellCheck} spellCheckLanguage={settings.spellCheckLanguage} userDictionary={settings.userDictionary} blockShortcutLabels={visualBlockShortcutLabels} nativeSelectionMode={touchSelectionMode} onSelectionChange={(selection) => { if (touchSelectionMode) setMobileSelection(selection) }} onSelectionContextMenu={(selection) => setSelectionMenu(selection)} onOpenLink={(href) => void openRepositoryLink(href)} /> : <MarkdownEditor ref={markdownEditorRef} value={markdown} onChange={updateMarkdown} dark={dark} fontSize={settings.editorFontSize} fontFamily={previewFonts[settings.editorFont].family} fontWeight={settings.editorWeight} spellCheck={settings.editorSpellCheck} spellCheckLanguage={settings.spellCheckLanguage} userDictionary={settings.userDictionary} theme={editorHighlightTheme} locale={locale} mode={documentMode} nativeSelectionMode={touchSelectionMode} onSelectionChange={(selection) => { if (touchSelectionMode) setMobileSelection(selection ? { source: 'editor', ...selection } : null) }} onSelectionContextMenu={(selection) => setSelectionMenu({ source: 'editor', ...selection })} onOpenLink={(href) => void openRepositoryLink(href)} />}
+      {documentEditorMode === 'visual' ? <VisualMarkdownEditor key={activeTabId} ref={visualMarkdownEditorRef} mermaidOptions={mermaidPreviewRenderOptions} onOpenMermaid={setMermaidViewer} theme={editorHighlightTheme} value={markdown} onChange={updateMarkdown} dark={dark} fontSize={settings.visualFontSize} fontFamily={previewFonts[settings.visualFont].family} fontWeight={settings.visualWeight} spellCheck={settings.editorSpellCheck} spellCheckLanguage={settings.spellCheckLanguage} userDictionary={settings.userDictionary} blockShortcutLabels={visualBlockShortcutLabels} nativeSelectionMode={touchSelectionMode} onSelectionChange={(selection) => { if (touchSelectionMode) setMobileSelection(selection) }} onSelectionContextMenu={(selection) => setSelectionMenu(selection)} onOpenLink={(href) => void openRepositoryLink(href)} /> : <MarkdownEditor ref={markdownEditorRef} value={markdown} onChange={updateMarkdown} dark={dark} fontSize={settings.editorFontSize} fontFamily={previewFonts[settings.editorFont].family} fontWeight={settings.editorWeight} spellCheck={settings.editorSpellCheck} spellCheckLanguage={settings.spellCheckLanguage} userDictionary={settings.userDictionary} theme={editorHighlightTheme} locale={locale} mode={documentMode} nativeSelectionMode={touchSelectionMode} onSelectionChange={(selection) => { if (touchSelectionMode) setMobileSelection(selection ? { source: 'editor', ...selection } : null) }} onSelectionContextMenu={(selection) => setSelectionMenu({ source: 'editor', ...selection })} onOpenLink={(href) => void openRepositoryLink(href)} />}
       <footer className="editor-status">
         <button type="button" className={`lint-status ${diagnostics.length ? 'has-issues' : ''}`} onClick={() => setShowDiagnostics((value) => !value)} aria-label={diagnostics.length ? `${t('语法问题')} ${diagnostics.length}` : t('没有发现语法错误')} title={diagnostics.length ? `${t('语法问题')} ${diagnostics.length}` : t('没有发现语法错误')}><span className="lint-status-mark"><Icon name={diagnostics.length ? 'warning' : 'check'} /></span><span className="lint-status-count">{diagnostics.length}</span></button>
         <span title={t('行数')}>{locale === 'en-US' ? `L ${lineCount}` : `${lineCount} 行`}</span>
@@ -5984,7 +6117,7 @@ ${documentRenderConfig.style}
               <div className="editor-view-tabs">{!pureEditorActive && <button className={effectiveLeftView === 'markdown' ? 'active' : ''} onClick={() => setEditorView('markdown')}><Icon name="svg-editor" />{t('编辑器')}</button>}<button className={effectiveLeftView === 'repository' ? 'active' : ''} onClick={openGitHubPanel}>{repositorySource === 'local' && activeLocalRepository ? <ProviderIcon provider="local-git" size={14} /> : repositorySource === 'remote' && githubConfig ? <ProviderIcon provider={githubConfig.provider || 'github'} size={14} /> : <Icon name="github" />}仓库{changedFiles.length > 0 && <b>{changedFiles.length}</b>}</button><button className={effectiveLeftView === 'agent' ? 'active' : ''} onClick={() => setEditorView('agent')} title="Agent"><Icon name="bot" />Agent</button></div>
               <button type="button" className="mobile-pane-switch" onClick={() => setMobilePane('preview')} title={t(documentMode === 'mermaid' ? '切换到 Mermaid SVG 预览' : '切换到预览')}><Icon name={documentMode === 'mermaid' ? 'mermaid-svg' : 'map'} /><span>{t('预览')}</span></button>
             </div>
-              {effectiveLeftView === 'markdown' ? renderMarkdownEditorSurface(false) : effectiveLeftView === 'agent' ? <Suspense fallback={<div className="agent-cold-loading" role="status" aria-label={t('正在加载 Agent…')}><span className="loading-spinner" aria-hidden="true" /></div>}><AgentPanel workspaceKey={agentWorkspaceKey} workspaceLabel={agentWorkspaceLabel} workspaceKind={agentWorkspaceKind} workspaceLocator={agentWorkspace.locator} onSelectWorkspace={selectAgentWorkspace} repositoryScopeEnabled={!agentUsesStandaloneFile} canCreateFiles={!agentUsesStandaloneFile} canCommit={!agentUsesStandaloneFile && (agentUsesLocalRepository ? Boolean(agentLocalRepository?.isGitRepository) && agentLocalRepository?.branch !== 'HEAD' : Boolean(githubConfig) && !repositoryCommitRef)} files={agentFiles} activePath={agentActivePath} onApplyChange={agentApplyChange} onCreateFile={agentCreateFile} onOpenFile={(path) => { if (agentUsesLocalRepository && agentLocalRepository) void openLocalRepositoryFile(agentLocalRepository.id, path); else if (!agentUsesStandaloneFile) { const file = cachedFilesRef.current.find((item) => item.path === path); if (file) activateCachedFile(file) } }} onCommit={agentCommit} getGitContext={agentGitContext} remoteFileCount={agentFileCount} remotePaths={agentPaths} repositoryBranch={agentUsesLocalRepository && agentLocalRepository?.isGitRepository ? agentLocalRepository.branch : agentUsesStandaloneFile ? undefined : githubConfig?.branch} onLoadAllFiles={loadAgentFiles} loadingFiles={agentUsesStandaloneFile ? false : agentUsesLocalRepository ? localGitBusy : githubBusyAction === 'load-repository'} fontSize={settings.editorFontSize} fontFamily={previewFonts[settings.editorFont].family} fontWeight={settings.editorWeight} /></Suspense> : <div className="repository-workspace" style={{ fontSize: settings.editorFontSize, fontFamily: previewFonts[settings.editorFont].family, fontWeight: settings.editorWeight }}>
+              {effectiveLeftView === 'markdown' ? renderMarkdownEditorSurface(false) : effectiveLeftView === 'agent' ? <Suspense fallback={<div className="agent-cold-loading" role="status" aria-label={t('正在加载 Agent…')}><span className="loading-spinner" aria-hidden="true" /></div>}><AgentPanel workspaceKey={agentWorkspaceKey} workspaceLabel={agentWorkspaceLabel} workspaceKind={agentWorkspaceKind} workspaceLocator={agentWorkspace.locator} onSelectWorkspace={selectAgentWorkspace} repositoryScopeEnabled={!agentUsesStandaloneFile} canCreateFiles={!agentUsesStandaloneFile} canCommit={!agentUsesStandaloneFile && (agentUsesLocalRepository ? Boolean(agentLocalRepository?.isGitRepository) && agentLocalRepository?.branch !== 'HEAD' : Boolean(githubConfig) && !repositoryCommitRef)} files={agentFiles} activePath={agentActivePath} onApplyChange={agentApplyChange} onCreateFile={agentCreateFile} onOpenFile={(path) => { if (agentUsesLocalRepository && agentLocalRepository) void openLocalRepositoryFile(agentLocalRepository.id, path); else if (!agentUsesStandaloneFile) { const file = cachedFilesRef.current.find((item) => item.path === path); if (file) activateCachedFile(file) } }} onCommit={agentCommit} getGitContext={agentGitContext} remoteFileCount={agentFileCount} remotePaths={agentPaths} repositoryBranch={agentUsesLocalRepository && agentLocalRepository?.isGitRepository ? agentLocalRepository.branch : agentUsesStandaloneFile ? undefined : githubConfig?.branch} onLoadAllFiles={loadAgentFiles} loadingFiles={agentUsesStandaloneFile ? false : agentUsesLocalRepository ? localGitBusy : githubBusyAction === 'load-repository'} fontSize={settings.agentFontSize} fontFamily={previewFonts[settings.agentFont].family} fontWeight={settings.agentWeight} /></Suspense> : <div className="repository-workspace" style={{ '--repository-tree-font-size': `${settings.repositoryFontSize}px`, '--repository-tree-font-family': previewFonts[settings.repositoryFont].family, '--repository-tree-font-weight': settings.repositoryWeight, '--repository-tree-folder-weight': Math.min(700, settings.repositoryWeight + 150) } as CSSProperties}>
               {repositorySource === 'local' ? !activeLocalRepository ? <div className="repository-unbound"><Icon name="folder" /><strong>{t('尚未打开本地文件夹')}</strong><span>{desktopApi() ? t('打开文件夹以浏览和编辑文档。') : t('网页端不能直接访问本地文件夹，请使用桌面应用。')}</span><button onClick={() => { setRepositorySettingsTab('local'); setActivePanel('github') }}>{t('管理本地文件夹')}</button></div> : <>
                 <div className="repository-toolbar local-repository-toolbar"><div><span className="repository-toolbar-title">{activeLocalRepository.isGitRepository ? <ProviderIcon provider="local-git" size={15} className="repository-toolbar-provider" /> : <Icon name="folder" className="repository-toolbar-provider" />}<strong>{activeLocalRepository.name}</strong></span><small title={activeLocalRepository.root}>{activeLocalRepository.isGitRepository ? `${activeLocalRepository.branch} · ${activeLocalRepository.remoteLabel || '仅本地'} · ${activeLocalRepository.head || '暂无提交'}` : activeLocalRepository.root}</small></div>{activeLocalRepository.isGitRepository && <button className="discard-button" title="放弃所有未提交的 Markdown 修改" onClick={() => void discardLocalRepositoryChanges()} disabled={localGitBusy || !activeLocalRepository.markdownChangedCount}><Icon name="undo" busy={localGitActivity === 'discard'} /><span>放弃</span></button>}{renderRepositoryCreationActions(repositoryRoot, true, activeLocalRepository)}<button className="repository-icon-button" title="文件夹设置" aria-label="文件夹设置" onClick={() => { setRepositorySettingsTab('local'); setActivePanel('github') }}><i><Icon name="settings" /></i></button><button className="repository-icon-button" title={activeLocalRepository.isGitRepository ? '检查本地与远端状态' : '刷新文件树'} aria-label={activeLocalRepository.isGitRepository ? '检查本地与远端状态' : '刷新文件树'} onClick={() => void refreshLocalGitState()} disabled={localGitBusy}><i><Icon name="refresh" busy={localGitActivity === 'refresh'} /></i></button>{activeLocalRepository.isGitRepository && <button className={`repository-icon-button local-source-action ${localRepositoryAction}`} title={localRepositoryActionTitle} aria-label={localRepositoryActionTitle} onClick={() => { if (localRepositoryAction === 'sync') void syncLocalRepository(); else if (localRepositoryAction === 'push') void pushLocalRepository(); else if (localRepositoryAction === 'commit') void commitLocalRepository() }} disabled={localGitBusy || localRepositoryAction === 'clean' || (localRepositoryAction === 'sync' && activeTabUnsaved)}><i><Icon name={localRepositoryAction === 'sync' ? 'download' : localRepositoryAction === 'push' ? 'sync' : 'check'} busy={localGitActivity === localRepositoryAction} /></i>{localRepositoryAction === 'sync' && <b>{activeLocalRepository.behindCount}</b>}{localRepositoryAction === 'push' && activeLocalRepository.aheadCount > 0 && <b>{activeLocalRepository.aheadCount}</b>}</button>}</div>
                 {localGitError && <div className="repository-error"><Icon name="warning" />{localGitError}</div>}
@@ -6330,11 +6463,42 @@ ${documentRenderConfig.style}
                     <button type="button" className={settings.workspaceMode === 'editor' ? 'active' : ''} role="tab" aria-selected={settings.workspaceMode === 'editor'} onClick={() => changeWorkspaceMode('editor')}><Icon name="svg-editor" /><span>{t('纯编辑器')}</span></button>
                   </div>
                 </section>}
-                <div className="preferences-section-heading"><strong>{t('编辑器字体')}</strong><small>{t('编辑器和 Agent 对话共用这组字体设置。')}</small></div>
-                <div className="font-samples"><small>{t('编辑器与 AI 聊天预览')}</small><span style={{ fontFamily: previewFonts[settings.editorFont].family, fontSize: `${settings.editorFontSize}px`, fontWeight: settings.editorWeight }}>Markdown AI Chat 0123</span></div>
-                <div className="field"><span>{t('字体')}</span><GlassSelect ariaLabel={t('字体')} value={settings.editorFont} options={Object.entries(previewFonts).map(([value, font]) => ({ value, label: font.label }))} onChange={(value) => updateSettings('editorFont', value as PreviewFont)} /></div>
-                <label className="field"><span>{t('字号')} <b>{settings.editorFontSize}px</b></span><input type="range" min="12" max="22" value={settings.editorFontSize} onChange={(event) => updateSettings('editorFontSize', Number(event.target.value))} /></label>
-                <label className="field"><span>{t('字重')} <b>{settings.editorWeight}</b></span><input type="range" min="300" max="700" step="50" value={settings.editorWeight} onChange={(event) => updateSettings('editorWeight', Number(event.target.value))} /></label>
+                {(() => {
+                  const activeTypographyArea = typographyAreas.find((area) => area.id === typographyArea) || typographyAreas[0]
+                  const activeFont = settings[activeTypographyArea.fontKey]
+                  const activeSize = settings[activeTypographyArea.sizeKey]
+                  const activeWeight = settings[activeTypographyArea.weightKey]
+                  return <>
+                    <div className="preferences-section-heading"><strong>{t('区域字体设置')}</strong><small>{t('分别调整源码编辑、视觉模式、仓库目录树和 Agent 面板的字体、字号与字重。')}</small></div>
+                    <div className="typography-area-tabs" role="tablist" aria-label={t('选择字体调整区域')}>
+                      {typographyAreas.map((area) => (
+                        <button
+                          key={area.id}
+                          type="button"
+                          id={`typography-tab-${area.id}`}
+                          className={area.id === activeTypographyArea.id ? 'active' : ''}
+                          role="tab"
+                          aria-selected={area.id === activeTypographyArea.id}
+                          aria-controls={`typography-panel-${area.id}`}
+                          onClick={() => setTypographyArea(area.id)}
+                        >
+                          <Icon name={area.icon} />
+                          <span>{t(area.label)}</span>
+                          <small>{settings[area.sizeKey]}px</small>
+                        </button>
+                      ))}
+                    </div>
+                    <div className="typography-area-card" id={`typography-panel-${activeTypographyArea.id}`} role="tabpanel" aria-labelledby={`typography-tab-${activeTypographyArea.id}`}>
+                      <div className="font-samples">
+                        <small>{t(activeTypographyArea.sampleLabel)} · {t(activeTypographyArea.description)}</small>
+                        <span style={{ fontFamily: previewFonts[activeFont].family, fontSize: `${activeSize}px`, fontWeight: activeWeight }}>{t(activeTypographyArea.sampleText)}</span>
+                      </div>
+                      <div className="field"><span>{t('字体')}</span><GlassSelect ariaLabel={t('字体')} value={activeFont} options={Object.entries(previewFonts).map(([value, font]) => ({ value, label: font.label }))} onChange={(value) => updateSettings(activeTypographyArea.fontKey, value as PreviewFont)} /></div>
+                      <label className="field"><span>{t('字号')} <b>{activeSize}px</b></span><input type="range" min="11" max="24" value={activeSize} onChange={(event) => updateSettings(activeTypographyArea.sizeKey, Number(event.target.value))} /></label>
+                      <label className="field"><span>{t('字重')} <b>{activeWeight}</b></span><input type="range" min="300" max="700" step="50" value={activeWeight} onChange={(event) => updateSettings(activeTypographyArea.weightKey, Number(event.target.value))} /></label>
+                    </div>
+                  </>
+                })()}
                 <div className="settings-note"><Icon name="warning" /><span>{t('语法检查包括标题层级、代码块闭合与缩进一致性，问题会直接标记在编辑器中。')}</span></div>
               </div>}
               {preferenceSection === 'preview' && <div key="preview" className="settings-body preferences-section-body">
