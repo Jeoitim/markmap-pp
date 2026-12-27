@@ -57,6 +57,10 @@ export function deriveOptions(jsonOptions?: Partial<IMarkmapJSONOptions>) {
     if (value != null) derivedOptions[key] = !!value;
   });
 
+  if (options.layout === 'tree' || options.layout === 'two-sided') {
+    derivedOptions.layout = options.layout;
+  }
+
   return derivedOptions;
 }
 

@@ -2,15 +2,12 @@ import type * as d3 from 'd3';
 import {
   easeCubicOut,
   linkHorizontal,
-  max,
-  min,
   minIndex,
   select,
   zoom,
   zoomIdentity,
   zoomTransform,
 } from 'd3';
-import { flextree } from 'd3-flextree';
 import {
   Hook,
   INode,
@@ -26,12 +23,14 @@ import {
   ID3SVGElement,
   IMarkmapDiagnostics,
   IMarkmapOptions,
+  IMarkmapSide,
   IMarkmapState,
   IMarkmapUpdateOptions,
   IPadding,
 } from './types';
 import { childSelector } from './util';
 import { ActionManager } from './action';
+import { computeMindmapLayout } from './layout';
 import {
   computeAnchorZoomTransform,
   parseTranslate,
@@ -92,6 +91,7 @@ export class Markmap {
   private _measureEpoch = 0;
   private _renderedHtmlCache = new WeakMap<Element, string>();
   private _nodeElementMap = new Map<INode, SVGGElement>();
+  private _nodeSides = new WeakMap<INode, IMarkmapSide>();
   private _elementNodeMap = new WeakMap<Element, INode>();
   private _lastStyleText = '';
   private _lastSvgClass = '';
@@ -112,6 +112,11 @@ export class Markmap {
     zoomEvents: 0,
     lastVisibleNodes: 0,
   };
+
+  /** Returns which side of the root a node belongs to ('right' in single-sided tree mode). */
+  getNodeSide(node: INode): IMarkmapSide {
+    return this._nodeSides.get(node) || 'right';
+  }
 
   /** Reset all diagnostics counters. */
   resetDiagnostics(): void {
@@ -477,60 +482,20 @@ export class Markmap {
       }
     }
 
-    const { lineWidth, paddingX, spacingHorizontal, spacingVertical } =
+    const { lineWidth, paddingX, spacingHorizontal, spacingVertical, layout } =
       this.options;
-
-    // 单子节点时使用较小的水平间距，避免父节点折叠圈与子节点之间距离过远
-    const getEffectiveSH = (node: INode) => {
-      if (node.payload?.fold) return spacingHorizontal;
-      const childCount = (node.children || []).length;
-      return childCount === 1
-        ? Math.round(spacingHorizontal / 2)
-        : spacingHorizontal;
-    };
-
-    const layout = flextree<INode>({})
-      .children((d) => {
-        if (!d.payload?.fold) return d.children;
-      })
-      .nodeSize((node) => {
-        const [width, height] = node.data.state.size;
-        const sh = getEffectiveSH(node.data);
-        return [height, width + (width ? paddingX * 2 : 0) + sh];
-      })
-      .spacing((a, b) => {
-        return (
-          (a.parent === b.parent ? spacingVertical : spacingVertical * 2) +
-          lineWidth(a.data)
-        );
-      });
-    const tree = layout.hierarchy(this.state.data);
-    layout(tree);
-    const fnodes = tree.descendants();
-    fnodes.forEach((fnode) => {
-      const node = fnode.data;
-      const sh = getEffectiveSH(node);
-      node.state.rect = {
-        x: fnode.y,
-        y: fnode.x - fnode.xSize / 2,
-        width: fnode.ySize - sh,
-        height: fnode.xSize,
-      };
+    const safeLayout =
+      layout === 'two-sided' ? 'two-sided' : 'tree';
+    const result = computeMindmapLayout(this.state.data, {
+      layout: safeLayout,
+      lineWidth,
+      paddingX,
+      spacingHorizontal,
+      spacingVertical,
     });
-    this.state.rect = {
-      x1: min(fnodes, (fnode) => fnode.data.state.rect.x) || 0,
-      y1: min(fnodes, (fnode) => fnode.data.state.rect.y) || 0,
-      x2:
-        max(
-          fnodes,
-          (fnode) => fnode.data.state.rect.x + fnode.data.state.rect.width,
-        ) || 0,
-      y2:
-        max(
-          fnodes,
-          (fnode) => fnode.data.state.rect.y + fnode.data.state.rect.height,
-        ) || 0,
-    };
+    this._nodeSides = result.sides;
+    this.state.rect = result.rect;
+    this.svg.attr('data-layout', result.effectiveLayout);
   }
 
   setOptions(opts?: Partial<IMarkmapOptions>): void {
@@ -560,6 +525,9 @@ export class Markmap {
       ...modePreset,
       ...opts,
     };
+    if (this.options.layout !== 'tree' && this.options.layout !== 'two-sided') {
+      this.options.layout = 'tree';
+    }
     if (this.options.zoom) {
       this.svg.call(this.zoom);
     } else {
@@ -1085,10 +1053,14 @@ export class Markmap {
       .attr('width', (d) => d.width)
       .attr('height', (d) => d.height);
 
+    mmGMerge.attr('data-side', (d) =>
+      d === rootNode ? 'root' : this.getNodeSide(d),
+    );
     mmGEnter
       .attr('transform', (d) => {
+        const dir = d !== rootNode && this.getNodeSide(d) === 'left' ? -1 : 1;
         if (!replacing) {
-          return `translate(${d.state.rect.x - 12},${d.state.rect.y})`;
+          return `translate(${d.state.rect.x - 12 * dir},${d.state.rect.y})`;
         }
         const parent = nodeMap[parentMap[d.state.id]];
         const offsetX = parent
@@ -1100,14 +1072,14 @@ export class Markmap {
               Math.min(18, (parent.state.rect.y - d.state.rect.y) * 0.12),
             )
           : 0;
-        return `translate(${d.state.rect.x - offsetX},${d.state.rect.y + offsetY})`;
+        return `translate(${d.state.rect.x - offsetX * dir},${d.state.rect.y + offsetY})`;
       })
       .style('opacity', 0);
     this.transition(mmGExit)
       .style('opacity', 0)
       .attr(
         'transform',
-        (d) => `translate(${d.state.rect.x - 10},${d.state.rect.y})`,
+        (d) => `translate(${d.state.rect.x - (d !== rootNode && this.getNodeSide(d) === 'left' ? -10 : 10)},${d.state.rect.y})`,
       )
       .remove();
 
@@ -1170,7 +1142,11 @@ export class Markmap {
 
     // 控制折叠圈的位置大小和样式
     this.transition(mmCircleMerge)
-      .attr('cx', (d) => d.state.rect.width + 4)
+      .attr('cx', (d) =>
+        d !== rootNode && this.getNodeSide(d) === 'left'
+          ? -4
+          : d.state.rect.width + 4,
+      )
       .attr('cy', (d) =>
         nodeStyle === 'card'
           ? d.state.rect.height / 2
@@ -1192,15 +1168,20 @@ export class Markmap {
     const getLinkPath = (d: { source: INode; target: INode }) => {
       const origSource = d.source;
       const origTarget = d.target;
+      const isLeft = this.getNodeSide(origTarget) === 'left';
       const source: [number, number] = [
-        origSource.state.rect.x + origSource.state.rect.width,
+        isLeft
+          ? origSource.state.rect.x
+          : origSource.state.rect.x + origSource.state.rect.width,
         origSource.state.rect.y +
           (nodeStyle === 'card'
             ? origSource.state.rect.height / 2
             : origSource.state.rect.height + lineWidth(origSource) / 2),
       ];
       const target: [number, number] = [
-        origTarget.state.rect.x,
+        isLeft
+          ? origTarget.state.rect.x + origTarget.state.rect.width
+          : origTarget.state.rect.x,
         origTarget.state.rect.y +
           (nodeStyle === 'card'
             ? origTarget.state.rect.height / 2
@@ -1281,6 +1262,7 @@ export class Markmap {
     const { x1, y1, x2, y2 } = this.state.rect;
     const naturalWidth = x2 - x1;
     const naturalHeight = y2 - y1;
+    if (naturalWidth <= 0 || naturalHeight <= 0 || offsetWidth <= 0 || offsetHeight <= 0) return;
     const scale = Math.min(
       (offsetWidth / naturalWidth) * fitRatio,
       (offsetHeight / naturalHeight) * fitRatio,

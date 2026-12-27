@@ -1,7 +1,7 @@
 import { select, zoomTransform } from 'd3';
 import type * as d3 from 'd3';
 import { INode, walkTree } from 'markmap-common';
-import { ID3SVGElement, IMarkmapOptions, IMarkmapState } from './types';
+import { ID3SVGElement, IMarkmapOptions, IMarkmapSide, IMarkmapState } from './types';
 import { childSelector, simpleHash } from './util';
 
 const SELECTOR_NODE = 'g.markmap-node';
@@ -18,6 +18,7 @@ export interface IMarkmapActionContext {
   renderData: (originData?: INode) => Promise<void>;
   findElement: (node: INode) => { data: INode; g: SVGGElement } | undefined;
   notifyEditFinished?: () => void;
+  getNodeSide?: (node: INode) => IMarkmapSide;
 }
 
 /**
@@ -92,7 +93,7 @@ export class ActionManager {
     wrap: HTMLElement,
     targetEl: Element,
     opts?: {
-      anchor?: 'br' | 'r';
+      anchor?: 'br' | 'r' | 'bl' | 'l';
       dx?: number;
       dy?: number;
       minW?: number;
@@ -116,6 +117,12 @@ export class ActionManager {
       top = targetRect.bottom - rootRect.top + dy;
     } else if (opts?.anchor === 'r') {
       left = targetRect.right - rootRect.left + dx;
+      top = targetRect.top - rootRect.top + dy;
+    } else if (opts?.anchor === 'bl') {
+      left = targetRect.left - rootRect.left + dx;
+      top = targetRect.bottom - rootRect.top + dy;
+    } else if (opts?.anchor === 'l') {
+      left = targetRect.left - rootRect.left + dx;
       top = targetRect.top - rootRect.top + dy;
     }
     wrap.style.left = `${left}px`;
@@ -418,9 +425,10 @@ export class ActionManager {
           svg.setAttribute('height', `${btnSize}`);
         }
 
+        const isLeft = this.ctx.getNodeSide?.(this.addUI.node) === 'left';
         this._positionOverlayToEl(this.addUI.wrap, contentEl, {
-          anchor: 'br',
-          dx: Math.round(14 * scale),
+          anchor: isLeft ? 'bl' : 'br',
+          dx: isLeft ? -Math.round(14 * scale) : Math.round(14 * scale),
           dy: 0,
         });
       }
@@ -473,9 +481,12 @@ export class ActionManager {
 
     // Same node: just reposition (e.g. after a zoom).
     if (this.addUI?.node === node) {
+      const isLeft = this.ctx.getNodeSide?.(node) === 'left';
+      const svgEl = this.ctx.svg.node() as SVGSVGElement | null;
+      const scale = svgEl ? zoomTransform(svgEl).k : 1;
       this._positionOverlayToEl(this.addUI.wrap, contentEl, {
-        anchor: 'br',
-        dx: 14,
+        anchor: isLeft ? 'bl' : 'br',
+        dx: isLeft ? -Math.round(14 * scale) : Math.round(14 * scale),
         dy: 0,
       });
       return;
@@ -521,9 +532,10 @@ export class ActionManager {
     wrap.style.transform = 'translate(-50%, -50%)';
     wrap.appendChild(btn);
     overlayRoot.appendChild(wrap);
+    const isLeft = this.ctx.getNodeSide?.(node) === 'left';
     this._positionOverlayToEl(wrap, contentEl, {
-      anchor: 'br',
-      dx: Math.round(14 * scale),
+      anchor: isLeft ? 'bl' : 'br',
+      dx: isLeft ? -Math.round(14 * scale) : Math.round(14 * scale),
       dy: 0,
     });
 

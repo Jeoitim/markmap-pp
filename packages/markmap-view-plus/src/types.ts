@@ -27,6 +27,10 @@ export interface IMarkmapState {
 /**
  * Portable options that can be derived into `IMarkmapOptions`.
  */
+export type IMarkmapLayout = 'tree' | 'two-sided';
+
+export type IMarkmapSide = 'left' | 'right';
+
 export interface IMarkmapJSONOptions {
   color: string[];
   colorFreezeLevel: number;
@@ -35,6 +39,7 @@ export interface IMarkmapJSONOptions {
   extraJs: string[];
   fitRatio: number;
   initialExpandLevel: number;
+  layout: IMarkmapLayout;
   maxInitialScale: number;
   maxWidth: number;
   nodeMinHeight: number;
@@ -66,6 +71,7 @@ export interface IMarkmapOptions {
   fitRatio: number;
   id?: string;
   initialExpandLevel: number;
+  layout: IMarkmapLayout;
   maxInitialScale: number;
   pan: boolean;
   scrollForPan: boolean;

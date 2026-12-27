@@ -2,10 +2,10 @@ import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRe
 import { createPortal } from 'react-dom'
 import DOMPurify from 'dompurify'
 import katex from 'katex'
-import { deriveOptions, Transformer } from 'markmap-plus'
+import { Transformer } from 'markmap-plus'
 import type { IMarkmapJSONOptions } from 'markmap-plus'
-import { defaultOptions, Markmap, toMarkdown } from 'markmap-view-plus'
-import type { IMarkmapOptions } from 'markmap-view-plus'
+import { defaultOptions, deriveOptions, Markmap, toMarkdown } from 'markmap-view-plus'
+import type { IMarkmapLayout, IMarkmapOptions } from 'markmap-view-plus'
 import type { IPureNode } from 'markmap-common'
 import type { Diagnostic } from '@codemirror/lint'
 import katexStyles from 'katex/dist/katex.min.css?inline'
@@ -424,6 +424,7 @@ interface AppSettings {
   showGrid: boolean
   previewMermaid: boolean
   markmapEnhancedTheme: boolean
+  markmapLayout: IMarkmapLayout
   mermaidEnhancedTheme: boolean
   mermaidVerticalTimeline: boolean
   mermaidTimelineWidth: number
@@ -473,6 +474,7 @@ const defaultSettings: AppSettings = {
   showGrid: true,
   previewMermaid: false,
   markmapEnhancedTheme: true,
+  markmapLayout: 'tree',
   mermaidEnhancedTheme: true,
   mermaidVerticalTimeline: true,
   mermaidTimelineWidth: DEFAULT_MERMAID_TIMELINE_WIDTH,
@@ -539,6 +541,7 @@ type CodeOptions = Partial<IMarkmapJSONOptions> & {
   fontSize?: number | string
   fontWeight?: number | string
   showGrid?: boolean
+  layout?: IMarkmapLayout
 }
 
 interface CodeFontOptions {
@@ -558,6 +561,7 @@ interface DocumentRenderConfig {
   style: string
   colorFreezeLevel?: number
   showGrid?: boolean
+  layout?: IMarkmapLayout
   font: CodeFontOptions
 }
 
@@ -678,6 +682,7 @@ function buildDocumentRenderConfig(markdown: string): DocumentRenderConfig {
     style,
     colorFreezeLevel: options.colorFreezeLevel != null && Number.isFinite(parsedColorFreezeLevel) ? parsedColorFreezeLevel : undefined,
     showGrid: typeof options.showGrid === 'boolean' ? options.showGrid : undefined,
+    layout: options.layout === 'tree' || options.layout === 'two-sided' ? options.layout : undefined,
     font: {
       shorthand,
       family,
@@ -1373,6 +1378,7 @@ function loadSettings(): AppSettings {
       workspaceMode,
       previewFont,
       markmapEnhancedTheme: typeof stored.markmapEnhancedTheme === 'boolean' ? stored.markmapEnhancedTheme : defaultSettings.markmapEnhancedTheme,
+      markmapLayout: stored.markmapLayout === 'two-sided' || stored.markmapLayout === 'tree' ? stored.markmapLayout : defaultSettings.markmapLayout,
       mermaidEnhancedTheme: typeof stored.mermaidEnhancedTheme === 'boolean' ? stored.mermaidEnhancedTheme : defaultSettings.mermaidEnhancedTheme,
       mermaidVerticalTimeline: typeof stored.mermaidVerticalTimeline === 'boolean' ? stored.mermaidVerticalTimeline : defaultSettings.mermaidVerticalTimeline,
       mermaidTimelineWidth: normalizeMermaidTimelineWidth(stored.mermaidTimelineWidth),
@@ -2109,6 +2115,7 @@ export default function MarkmapHooks() {
   const effectiveMarkmapFont = codeFont.shorthand || `${effectiveFontWeightCss} ${effectiveFontSizeCss}/1.35 ${effectiveFontFamily}`
   const effectiveColorFreezeLevel = documentRenderConfig.colorFreezeLevel ?? settings.colorFreezeLevel
   const effectiveShowGrid = documentMode === 'mermaid' ? settings.showGrid : documentRenderConfig.showGrid ?? settings.showGrid
+  const effectiveMarkmapLayout: IMarkmapLayout = documentRenderConfig.layout ?? settings.markmapLayout
   const userPreviewBackground = documentMode === 'mermaid' ? undefined : readUserPreviewBackground(documentRenderConfig.style)
   const activeThemePreset: MarkdownThemeKey = dark ? settings.darkThemePreset : settings.lightThemePreset
   const editorHighlightTheme: MarkdownThemeKey = settings.editorHighlightTheme === 'follow' ? activeThemePreset : settings.editorHighlightTheme
@@ -2148,7 +2155,8 @@ export default function MarkmapHooks() {
   const effectiveMarkmapOptions = useMemo<Partial<IMarkmapOptions>>(() => deriveOptions({
     ...documentRenderConfig.jsonOptions,
     colorFreezeLevel: effectiveColorFreezeLevel,
-  }), [documentRenderConfig.jsonOptions, effectiveColorFreezeLevel])
+    layout: effectiveMarkmapLayout,
+  }), [documentRenderConfig.jsonOptions, effectiveColorFreezeLevel, effectiveMarkmapLayout])
   const fontPreviewStyle: React.CSSProperties = codeFont.shorthand
     ? { font: codeFont.shorthand }
     : { fontFamily: effectiveFontFamily, fontSize: effectiveFontSizeCss, fontWeight: effectiveFontWeightCss }
@@ -2250,7 +2258,7 @@ export default function MarkmapHooks() {
         editorHighlightTheme: defaultSettings.editorHighlightTheme,
         workspaceMode: defaultSettings.workspaceMode,
       }
-      if (section === 'preview') return { ...current, previewNodeNavigation: defaultSettings.previewNodeNavigation, previewFontSize: defaultSettings.previewFontSize, previewFont: defaultSettings.previewFont, previewWeight: defaultSettings.previewWeight, colorFreezeLevel: defaultSettings.colorFreezeLevel, showGrid: defaultSettings.showGrid, previewMermaid: defaultSettings.previewMermaid, markmapEnhancedTheme: defaultSettings.markmapEnhancedTheme, mermaidEnhancedTheme: defaultSettings.mermaidEnhancedTheme, mermaidVerticalTimeline: defaultSettings.mermaidVerticalTimeline, mermaidTimelineWidth: defaultSettings.mermaidTimelineWidth }
+      if (section === 'preview') return { ...current, previewNodeNavigation: defaultSettings.previewNodeNavigation, previewFontSize: defaultSettings.previewFontSize, previewFont: defaultSettings.previewFont, previewWeight: defaultSettings.previewWeight, colorFreezeLevel: defaultSettings.colorFreezeLevel, showGrid: defaultSettings.showGrid, previewMermaid: defaultSettings.previewMermaid, markmapEnhancedTheme: defaultSettings.markmapEnhancedTheme, markmapLayout: defaultSettings.markmapLayout, mermaidEnhancedTheme: defaultSettings.mermaidEnhancedTheme, mermaidVerticalTimeline: defaultSettings.mermaidVerticalTimeline, mermaidTimelineWidth: defaultSettings.mermaidTimelineWidth }
       if (section === 'appearance') {
         const nextDark = resolveThemeDark(defaultSettings.themeMode)
         return { ...current, themeMode: defaultSettings.themeMode, lightThemePreset: defaultSettings.lightThemePreset, darkThemePreset: defaultSettings.darkThemePreset, lightThemeBackgroundOverride: defaultSettings.lightThemeBackgroundOverride, darkThemeBackgroundOverride: defaultSettings.darkThemeBackgroundOverride, lightThemeBackground: defaultSettings.lightThemeBackground, darkThemeBackground: defaultSettings.darkThemeBackground, previewBackgroundColor: nextDark ? defaultSettings.darkThemeBackground : defaultSettings.lightThemeBackground }
@@ -5522,6 +5530,7 @@ ${documentRenderConfig.style}
       width: Number(card?.getAttribute('width') || foreignObject?.getAttribute('width') || 80),
       height: Number(card?.getAttribute('height') || foreignObject?.getAttribute('height') || 30),
       card: Boolean(card),
+      side: element.getAttribute('data-side') || 'right',
       parent: null,
       children: [],
     };
@@ -5583,35 +5592,44 @@ ${documentRenderConfig.style}
   const visibleChildren = (node) => (isCollapsed(node) ? [] : node.children);
   const calculateLayout = () => {
     const positions = new Map();
-    const leaves = [];
-    const cursor = { value: 0 };
     const verticalGap = nodes.some((node) => node.card) ? 10 : 6;
-    const place = (node) => {
-      const children = visibleChildren(node);
-      if (!children.length) {
-        positions.set(node.path, cursor.value);
-        leaves.push(node);
-        cursor.value += node.height + verticalGap;
-        return;
+    const layoutSide = (branchRoots) => {
+      const leaves = [];
+      const cursor = { value: 0 };
+      const place = (node) => {
+        const children = visibleChildren(node);
+        if (!children.length) {
+          positions.set(node.path, cursor.value);
+          leaves.push(node);
+          cursor.value += node.height + verticalGap;
+          return;
+        }
+        children.forEach(place);
+        const first = children[0];
+        const last = children[children.length - 1];
+        const firstCenter = positions.get(first.path) + first.height / 2;
+        const lastCenter = positions.get(last.path) + last.height / 2;
+        positions.set(node.path, (firstCenter + lastCenter) / 2 - node.height / 2);
+      };
+      branchRoots.forEach(place);
+      if (root && leaves.length) {
+        const contentTop = Math.min(...leaves.map((node) => positions.get(node.path)));
+        const contentBottom = Math.max(...leaves.map((node) => positions.get(node.path) + node.height));
+        const offset = root.baseY + root.height / 2 - (contentTop + contentBottom) / 2;
+        const visit = (n) => { positions.set(n.path, positions.get(n.path) + offset); visibleChildren(n).forEach(visit); };
+        branchRoots.forEach(visit);
       }
-      children.forEach(place);
-      const first = children[0];
-      const last = children[children.length - 1];
-      const firstCenter = positions.get(first.path) + first.height / 2;
-      const lastCenter = positions.get(last.path) + last.height / 2;
-      positions.set(node.path, (firstCenter + lastCenter) / 2 - node.height / 2);
     };
     if (root) {
-      if (!isCollapsed(root)) root.children.forEach(place);
+      if (!isCollapsed(root)) {
+        const rightBranches = root.children.filter((c) => c.side !== 'left');
+        const leftBranches = root.children.filter((c) => c.side === 'left');
+        if (rightBranches.length) layoutSide(rightBranches);
+        if (leftBranches.length) layoutSide(leftBranches);
+      }
       positions.set(root.path, root.baseY);
     } else {
-      nodes.filter((node) => !node.parent).forEach(place);
-    }
-    if (root && leaves.length) {
-      const contentTop = Math.min(...leaves.map((node) => positions.get(node.path)));
-      const contentBottom = Math.max(...leaves.map((node) => positions.get(node.path) + node.height));
-      const offset = root.baseY + root.height / 2 - (contentTop + contentBottom) / 2;
-      positions.forEach((value, path) => { if (path !== root.path) positions.set(path, value + offset); });
+      layoutSide(nodes.filter((node) => !node.parent));
     }
     return positions;
   };
@@ -5646,7 +5664,8 @@ ${documentRenderConfig.style}
       const current = readTransform(node.element, node.x, node.baseY);
       const opacity = readOpacity(node.element);
       const targetY = hidden ? current.y : positions.get(node.path);
-      const targetX = hidden && opacity > .01 ? current.x - 10 : (hidden ? current.x : node.x);
+      const slideDir = node.side === 'left' ? -1 : 1;
+      const targetX = hidden && opacity > .01 ? current.x - 10 * slideDir : (hidden ? current.x : node.x);
       return { node, hidden, from: { ...current, opacity }, to: { x: targetX, y: targetY, opacity: hidden ? 0 : 1 } };
     });
     const linkAnimations = links.map((link) => {
@@ -6700,6 +6719,7 @@ ${documentRenderConfig.style}
                   {documentRenderConfig.optionKeys.length > 0 && <div className="settings-note code-options-note"><Icon name="check" /><span>{locale === 'en-US' ? `${t('Frontmatter 正在控制：')}${documentRenderConfig.optionKeys.join(', ')}${t('。代码配置优先于此面板。')}` : `Frontmatter 正在控制：${documentRenderConfig.optionKeys.join('、')}。代码配置优先于此面板。`}</span></div>}
                   <div className="preferences-section-heading"><strong>{t('思维导图显示')}</strong><small>{t('调整节点文字、层级颜色和布局表现。')}</small></div>
                   <label className="switch-field"><span><strong>{t('增强思维导图主题')}</strong><small>{t('使用跟随社区主题的圆角节点、描边和连线；关闭后恢复 Markmap 原生样式。')}</small></span><input type="checkbox" checked={settings.markmapEnhancedTheme} onChange={(event) => updateSettings('markmapEnhancedTheme', event.target.checked)} /></label>
+                  <div className={`field ${documentRenderConfig.layout !== undefined ? 'code-controlled' : ''}`}><span>{t('布局模式')}{documentRenderConfig.layout !== undefined && <b>{t('由代码控制')}</b>}</span><GlassSelect ariaLabel={t('布局模式')} value={effectiveMarkmapLayout} disabled={documentRenderConfig.layout !== undefined} options={[{ value: 'tree', label: t('单侧树形') }, { value: 'two-sided', label: t('双侧导图') }]} onChange={(value) => updateSettings('markmapLayout', value === 'two-sided' ? 'two-sided' : 'tree')} /><small>{t('选择单侧向右展开或以根节点为中心的双侧平衡布局；Frontmatter 中的 options.layout 会覆盖此设置。')}</small></div>
                   <div className="font-samples"><small>{t('字体预览')}{(codeFont.controlsFamily || codeFont.controlsSize || codeFont.controlsWeight) && ` · ${t('代码配置')}`}</small><span style={fontPreviewStyle}>{t('思维导图')} Mind Map 0123</span></div>
                   <div className={`field ${codeFont.controlsFamily ? 'code-controlled' : ''}`}><span>{t('字体')}{codeFont.controlsFamily && <b>{t('由代码控制')}</b>}</span><GlassSelect ariaLabel={t('字体')} value={settings.previewFont} disabled={codeFont.controlsFamily} options={Object.entries(previewFonts).map(([value, font]) => ({ value, label: font.label }))} onChange={(value) => updateSettings('previewFont', value as PreviewFont)} /></div>
                   <label className={`field ${codeFont.controlsSize ? 'code-controlled' : ''}`}><span>{t('节点字号')} <b>{codeFont.controlsSize ? `${effectiveFontSizeCss} · ${t('代码')}` : `${settings.previewFontSize}px`}</b></span><input type="range" min="12" max="28" value={settings.previewFontSize} disabled={codeFont.controlsSize} onChange={(event) => updateSettings('previewFontSize', Number(event.target.value))} /><small>{t('适应画布后，文字显示大小基本不变；字号主要影响节点排版和换行，通常无需调整。')}</small></label>

@@ -20,6 +20,7 @@ export const defaultOptions: IMarkmapOptions = {
   maxInitialScale: 1,
   scrollForPan: isMacintosh,
   initialExpandLevel: -1,
+  layout: 'tree',
   zoom: true,
   pan: true,
   toggleRecursively: false,
