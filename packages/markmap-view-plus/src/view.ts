@@ -16,7 +16,6 @@ import {
   INode,
   IPureNode,
   addClass,
-  debounce,
   getId,
   noop,
   walkTree,
@@ -33,6 +32,13 @@ import {
 } from './types';
 import { childSelector } from './util';
 import { ActionManager } from './action';
+import {
+  CoalescedScheduler,
+  LARGE_GRAPH_NODE_THRESHOLD,
+  MeasureCache,
+  buildMeasureStyleSignature,
+  hasSizeChanged,
+} from './measure-cache';
 
 export const globalCSS = css;
 
@@ -76,6 +82,17 @@ export class Markmap {
   private _replaceRevealUntil = 0;
 
   private _deferredRelayoutTimer?: ReturnType<typeof setTimeout>;
+  private _measureCache = new MeasureCache();
+  private _measureEpoch = 0;
+  private _renderedHtmlCache = new WeakMap<Element, string>();
+  private _nodeElementMap = new Map<INode, SVGGElement>();
+  private _elementNodeMap = new WeakMap<Element, INode>();
+  private _lastStyleText = '';
+  private _lastSvgClass = '';
+  private _lastFontValue = '';
+  private _observedElements = new WeakSet<Element>();
+  private _disposed = false;
+  private _scheduler: CoalescedScheduler;
 
   /** Opt-in diagnostics counters (disabled by default; zero runtime overhead). */
   diagnostics: IMarkmapDiagnostics = {
@@ -177,25 +194,55 @@ export class Markmap {
     this._disposeList.push(() =>
       document.removeEventListener('keydown', handleGlobalKeydown),
     );
-    this._observer = new ResizeObserver(
-      debounce(() => {
-        // Avoid relayout while editing, otherwise the node may "jump" during input.
-        if (this._actions.editingNode) return;
+    this._scheduler = new CoalescedScheduler({
+      requestFrame: (cb) => requestAnimationFrame(cb),
+      cancelFrame: (id) => cancelAnimationFrame(id),
+      isEditing: () => Boolean(this._actions.editingNode),
+      execute: () => {
+        if (this._disposed) return;
         const revealRemaining = this._replaceRevealUntil - performance.now();
         if (revealRemaining > 0) {
           this._scheduleRelayoutAfterReveal();
           return;
         }
-        this.renderData();
-      }, 100),
-    );
+        void this.renderData();
+      },
+    });
+    this._observer = new ResizeObserver((entries) => {
+      if (this._disposed) return;
+      let needsRelayout = false;
+      for (const entry of entries) {
+        const el = entry.target as HTMLElement;
+        const node = this._elementNodeMap.get(el);
+        if (!node) continue;
+        // Compare actual layout dimensions with cached node size to ignore
+        // no-op ResizeObserver fires immediately after DOM insertion.
+        const w = el.scrollWidth || entry.contentRect.width;
+        const h = el.scrollHeight || entry.contentRect.height;
+        if (hasSizeChanged(node.state.size, [w, h], 1)) {
+          const html = this._renderedHtmlCache.get(el);
+          if (html !== undefined) this._measureCache.markDirty(html);
+          needsRelayout = true;
+        }
+      }
+      if (!needsRelayout) return;
+      const revealRemaining = this._replaceRevealUntil - performance.now();
+      if (revealRemaining > 0) {
+        this._scheduleRelayoutAfterReveal();
+        return;
+      }
+      this._scheduler.schedule();
+    });
     this._disposeList.push(
       refreshHook.tap(() => {
         this.setData();
       }),
       () => this._actions.hideAddUI(),
+      () => this._scheduler.dispose(),
       () => clearTimeout(this._deferredRelayoutTimer),
       () => this._observer.disconnect(),
+      () => this._nodeElementMap.clear(),
+      () => this._measureCache.clear(),
     );
   }
 
@@ -218,6 +265,17 @@ export class Markmap {
     }, remaining + 20);
   }
 
+  /** Invalidate cached node DOM measurements (e.g. after font or image loads). */
+  invalidateMeasureCache(): void {
+    this._measureEpoch += 1;
+    this._measureCache.clear();
+  }
+
+  /** Flush any ResizeObserver relayout deferred while a node edit was active. */
+  notifyEditFinished(): void {
+    this._scheduler.flushDeferred();
+  }
+
   getStyleContent(): string {
     const { style } = this.options;
     const { id } = this.state;
@@ -234,19 +292,33 @@ export class Markmap {
       : '';
     const cardClass =
       this.options.nodeStyle === 'card' ? 'markmap-node-card-mode' : '';
-    this.svg.attr(
-      'class',
-      [baseClass, collapseClass, cardClass].filter(Boolean).join(' '),
-    );
+    const nextClass = [baseClass, collapseClass, cardClass]
+      .filter(Boolean)
+      .join(' ');
+    if (nextClass !== this._lastSvgClass) {
+      this._lastSvgClass = nextClass;
+      this.svg.attr('class', nextClass);
+      this._measureEpoch += 1;
+    }
     const style = this.getStyleContent();
-    this.styleNode.text(style);
+    if (style !== this._lastStyleText) {
+      this._lastStyleText = style;
+      this.styleNode.text(style);
+      this._measureEpoch += 1;
+    }
   }
 
   handleZoom = (e: any) => {
     const { transform } = e;
     if (this.diagnostics.enabled) this.diagnostics.zoomEvents += 1;
     this.g.attr('transform', transform);
-    this._actions.repositionOverlays();
+    if (
+      this._actions.addUI ||
+      this._actions.addInputUI ||
+      this._actions.editOverlay
+    ) {
+      this._actions.repositionOverlays();
+    }
   };
 
   handlePan = (e: WheelEvent) => {
@@ -333,25 +405,66 @@ export class Markmap {
     return node as INode;
   }
 
-  private _relayout() {
+  private _getMeasureStyleSignature(): string {
+    const svgNode = this.svg.node();
+    const fontValue = svgNode?.style?.getPropertyValue('--markmap-font') || '';
+    if (fontValue !== this._lastFontValue) {
+      this._lastFontValue = fontValue;
+      this._measureEpoch += 1;
+    }
+    return buildMeasureStyleSignature({
+      styleText: this._lastStyleText,
+      fontValue,
+      maxWidth: this.options.maxWidth,
+      paddingX: this.options.paddingX,
+      nodeMinHeight: this.options.nodeMinHeight,
+      nodeStyle: this.options.nodeStyle,
+      epoch: this._measureEpoch,
+    });
+  }
+
+  private _relayout(visibleNodes?: INode[]) {
     if (!this.state.data) return;
     if (this.diagnostics.enabled) this.diagnostics.relayoutCalls += 1;
 
     const diag = this.diagnostics;
-    this.g
-      .selectAll<SVGGElement, INode>(childSelector<SVGGElement>(SELECTOR_NODE))
-      .selectAll<SVGForeignObjectElement, INode>(
-        childSelector<SVGForeignObjectElement>('foreignObject'),
-      )
-      .each(function (d) {
-        const el = this.firstChild?.firstChild as HTMLDivElement;
-        if (diag.enabled) {
-          diag.domMeasureCount += 1;
-          diag.cacheMisses += 1;
+    const styleSig = this._getMeasureStyleSignature();
+    const measureTargets: Array<{ node: INode; el: HTMLDivElement; html: string; cacheable: boolean }> = [];
+
+    // Read phase: resolve sizes strictly from cache or collect DOM elements
+    // for one uninterrupted measurement pass (zero read/write interleaving).
+    const nodesToMeasure = visibleNodes || Array.from(this._nodeElementMap.keys());
+    for (let i = 0; i < nodesToMeasure.length; i += 1) {
+      const d = nodesToMeasure[i];
+      const gEl = this._nodeElementMap.get(d);
+      if (!gEl) continue;
+      const fo = gEl.querySelector(':scope > foreignObject') as SVGForeignObjectElement | null;
+      const el = fo?.firstChild?.firstChild as HTMLDivElement | null;
+      if (!el) continue;
+      const html = this._renderedHtmlCache.get(el) ?? el.innerHTML;
+      const hasPendingImg = html.includes('<img') && Array.from(el.querySelectorAll('img')).some((img) => !img.complete);
+      if (!hasPendingImg) {
+        const cached = this._measureCache.get(html, styleSig);
+        if (cached) {
+          d.state.size = cached;
+          if (diag.enabled) diag.cacheHits += 1;
+          continue;
         }
-        const newSize: [number, number] = [el.scrollWidth, el.scrollHeight];
-        d.state.size = newSize;
-      });
+      }
+      measureTargets.push({ node: d, el, html, cacheable: !hasPendingImg });
+    }
+
+    // Single uninterrupted read-only DOM measurement batch.
+    for (let i = 0; i < measureTargets.length; i += 1) {
+      const t = measureTargets[i];
+      const newSize: [number, number] = [t.el.scrollWidth, t.el.scrollHeight];
+      t.node.state.size = newSize;
+      if (t.cacheable) this._measureCache.set(t.html, styleSig, newSize);
+      if (diag.enabled) {
+        diag.domMeasureCount += 1;
+        diag.cacheMisses += 1;
+      }
+    }
 
     const { lineWidth, paddingX, spacingHorizontal, spacingVertical } =
       this.options;
@@ -536,6 +649,8 @@ export class Markmap {
   }
 
   async renderData(originData?: INode, update?: IMarkmapUpdateOptions) {
+    if (this._disposed) return;
+    const renderGen = this._scheduler.nextGeneration();
     if (this.diagnostics.enabled) this.diagnostics.renderDataCalls += 1;
     // Retarget motion from its current visual state during rapid edits instead
     // of queueing transitions that make cards and connectors flicker.
@@ -593,8 +708,6 @@ export class Markmap {
       const rect = sourceRectMap[originMap[node.state.id]];
       return rect || rootNode.state.rect;
     };
-    const getOriginTargetRect = (node: INode) =>
-      (nodeMap[originMap[node.state.id]] || rootNode).state.rect;
     sourceRectMap[rootNode.state.id] = rootNode.state.rect;
     if (originData) setOriginNode(originData);
 
@@ -629,6 +742,7 @@ export class Markmap {
         setOriginNode(nodeMap[parentMap[d.state.id]]);
       });
     const mmGExit = mmG.exit<INode>().each((d) => {
+      this._nodeElementMap.delete(d);
       setOriginNode(nodeMap[parentMap[d.state.id]]);
     });
     const mmGMerge = mmG
@@ -638,6 +752,10 @@ export class Markmap {
           .filter(Boolean)
           .join(' '),
       );
+    this._nodeElementMap.clear();
+    mmGMerge.each((d, i, els) => {
+      this._nodeElementMap.set(d, els[i]);
+    });
 
     // Draw card surfaces as SVG geometry so the appearance is preserved by
     // SVG, bitmap, PDF and standalone HTML exports.
@@ -731,121 +849,93 @@ export class Markmap {
         e.stopImmediatePropagation();
         this._actions.handleEdit(e as MouseEvent, d);
       });
+    const isPointerInsideContent = (e: MouseEvent, fo: SVGForeignObjectElement) => {
+      const contentDiv = fo.firstChild?.firstChild as HTMLDivElement | null;
+      if (!contentDiv) return false;
+      const rect = contentDiv.getBoundingClientRect();
+      return (
+        e.clientX >= rect.left &&
+        e.clientX <= rect.right &&
+        e.clientY >= rect.top &&
+        e.clientY <= rect.bottom
+      );
+    };
     mmFoEnter
       // The outer `<div>` with a width of `maxWidth`
       .append<HTMLDivElement>('xhtml:div')
       // The inner `<div>` with `display: inline-block` to get the proper width
       .append<HTMLDivElement>('xhtml:div')
-      .html(renderNodeContent)
       .attr('xmlns', 'http://www.w3.org/1999/xhtml');
-    mmFoEnter.each(function () {
-      const el = this.firstChild?.firstChild as Element;
-      observer.observe(el);
-    });
+    mmFoEnter
+      .on('dblclick', (e, d) => {
+        e.preventDefault();
+        e.stopPropagation();
+        e.stopImmediatePropagation();
+        this._actions.handleEdit(e as MouseEvent, d);
+      })
+      .on('mouseenter', (e: MouseEvent) => {
+        if (!this.options.hoverBorder) return;
+        const fo = e.currentTarget as SVGForeignObjectElement;
+        const gEl = fo.parentElement;
+        if (gEl && isPointerInsideContent(e, fo)) {
+          gEl.classList.add('markmap-node-hovered');
+        }
+      })
+      .on('mousemove', (e: MouseEvent) => {
+        if (!this.options.hoverBorder) return;
+        const fo = e.currentTarget as SVGForeignObjectElement;
+        const gEl = fo.parentElement;
+        if (gEl) {
+          gEl.classList.toggle('markmap-node-hovered', isPointerInsideContent(e, fo));
+        }
+      })
+      .on('mouseleave', (e: MouseEvent) => {
+        if (!this.options.hoverBorder) return;
+        const fo = e.currentTarget as SVGForeignObjectElement;
+        fo.parentElement?.classList.remove('markmap-node-hovered');
+      })
+      .on('click', (e: MouseEvent, d) => {
+        if (this._actions.editingNode || this._actions.editOverlay) return;
+        e.stopPropagation();
+        const fo = e.currentTarget as SVGForeignObjectElement;
+        if (!isPointerInsideContent(e, fo)) return;
+        this._actions.selectedNode = d;
+        if (this.options.clickBorder) {
+          this.g
+            .selectAll<SVGGElement, INode>(childSelector<SVGGElement>(SELECTOR_NODE))
+            .classed('markmap-selected', (n) => n === d);
+        }
+        if (this.options.addable) {
+          this._actions.showAddUI(d);
+        }
+      });
     const mmFoExit = mmGExit.selectAll<SVGForeignObjectElement, INode>(
       childSelector<SVGForeignObjectElement>('foreignObject'),
     );
     mmFoExit.each(function () {
-      const el = this.firstChild?.firstChild as Element;
-      observer.unobserve(el);
+      const el = this.firstChild?.firstChild as Element | null;
+      if (el) observer.unobserve(el);
     });
     const mmFoMerge = mmFoEnter.merge(mmFo);
-    // Ensure dblclick handler is attached for both new and existing nodes
-    mmFoMerge.on('dblclick', (e, d) => {
-      e.preventDefault();
-      e.stopPropagation();
-      e.stopImmediatePropagation();
-      this._actions.handleEdit(e as MouseEvent, d);
-    });
-    // Hover on foreignObject text area: add/remove markmap-node-hovered on parent <g>
-    mmFoMerge.on('mouseenter', (e: MouseEvent, d) => {
-      if (!this.options.hoverBorder) return;
-      const el = this.findElement(d);
+    // Only update innerHTML when rendered HTML actually changed, and keep the
+    // element->node map current so ResizeObserver avoids O(N) lookups.
+    const htmlCache = this._renderedHtmlCache;
+    const elementNodeMap = this._elementNodeMap;
+    const observedElements = this._observedElements;
+    mmFoMerge.each(function (d) {
+      const el = this.firstChild?.firstChild as HTMLDivElement | null;
       if (!el) return;
-      const contentDiv = select(el.g)
-        .select<SVGForeignObjectElement>('foreignObject')
-        .node()?.firstChild?.firstChild as HTMLDivElement | null;
-      if (!contentDiv) return;
-      const rect = contentDiv.getBoundingClientRect();
-      if (
-        e.clientX >= rect.left &&
-        e.clientX <= rect.right &&
-        e.clientY >= rect.top &&
-        e.clientY <= rect.bottom
-      ) {
-        select(el.g).classed('markmap-node-hovered', true);
+      elementNodeMap.set(el, d);
+      const nextHtml = renderNodeContent(d);
+      if (htmlCache.get(el) !== nextHtml) {
+        el.innerHTML = nextHtml;
+        htmlCache.set(el, nextHtml);
+      }
+      if (!observedElements.has(el)) {
+        observedElements.add(el);
+        observer.observe(el);
       }
     });
-
-    // Hover on foreignObject text area: add/remove markmap-node-hovered on parent <g>
-    mmFoMerge.on('mousemove', (e: MouseEvent, d) => {
-      if (!this.options.hoverBorder) return;
-      const el = this.findElement(d);
-      if (!el) return;
-      const contentDiv = select(el.g)
-        .select<SVGForeignObjectElement>('foreignObject')
-        .node()?.firstChild?.firstChild as HTMLDivElement | null;
-      if (!contentDiv) return;
-      const rect = contentDiv.getBoundingClientRect();
-      const inside =
-        e.clientX >= rect.left &&
-        e.clientX <= rect.right &&
-        e.clientY >= rect.top &&
-        e.clientY <= rect.bottom;
-      select(el.g).classed('markmap-node-hovered', inside);
-    });
-    mmFoMerge.on('mouseleave', (_e: MouseEvent, d) => {
-      if (!this.options.hoverBorder) return;
-      const el = this.findElement(d);
-      if (el) select(el.g).classed('markmap-node-hovered', false);
-    });
-
-    // Click a node: select it (show border) + optionally show + button
-    mmFoMerge.on('click', (e: MouseEvent, d) => {
-      if (this._actions.editingNode || this._actions.editOverlay) return;
-      e.stopPropagation();
-
-      // Only show the + button when the click lands inside the text content div.
-      const el = this.findElement(d);
-      const contentDiv = el
-        ? (select(el.g).select<SVGForeignObjectElement>('foreignObject').node()
-            ?.firstChild?.firstChild as HTMLDivElement | null)
-        : null;
-      const clickedText = (() => {
-        if (!contentDiv) return false;
-        const rect = contentDiv.getBoundingClientRect();
-        return (
-          e.clientX >= rect.left &&
-          e.clientX <= rect.right &&
-          e.clientY >= rect.top &&
-          e.clientY <= rect.bottom
-        );
-      })();
-
-      if (!clickedText) return;
-
-      // Update selected node
-      this._actions.selectedNode = d;
-      // Show click border if enabled
-      if (this.options.clickBorder) {
-        this.g
-          .selectAll<
-            SVGGElement,
-            INode
-          >(childSelector<SVGGElement>(SELECTOR_NODE))
-          .classed('markmap-selected', (n) => n === d);
-      }
-      // Show + button if addable
-      if (this.options.addable) {
-        this._actions.showAddUI(d);
-      }
-    });
-    // Update node HTML content on both enter and update.
-    // Previously we only set `.html(d.content)` on enter, so edits wouldn't reflect.
-    mmFoMerge
-      .select<HTMLDivElement>('div')
-      .select<HTMLDivElement>('div')
-      .html(renderNodeContent);
 
     // Update the links
     const links = nodes.flatMap((node) =>
@@ -884,8 +974,13 @@ export class Markmap {
       maxWidth ? `${maxWidth}px` : (null as any),
     );
     await new Promise(requestAnimationFrame);
+    if (this._disposed || this._scheduler.generation !== renderGen) return;
     // Note: d.state.rect is only available after relayout
-    this._relayout();
+    this._relayout(nodes);
+    const instantLayout = nodes.length >= LARGE_GRAPH_NODE_THRESHOLD;
+    const prevDuration = this.options.duration;
+    if (instantLayout) this.options.duration = 0;
+    try {
     const revealDelay = (node: INode) =>
       Math.min(
         280,
@@ -1050,6 +1145,9 @@ export class Markmap {
         .attr('d', getLinkPath);
     }
 
+    } finally {
+      this.options.duration = prevDuration;
+    }
     if (autoFit) this.fit();
   }
 
@@ -1096,23 +1194,9 @@ export class Markmap {
   }
 
   findElement(node: INode) {
-    let result:
-      | {
-          data: INode;
-          g: SVGGElement;
-        }
-      | undefined;
-    this.g
-      .selectAll<SVGGElement, INode>(childSelector<SVGGElement>(SELECTOR_NODE))
-      .each(function walk(d) {
-        if (d === node) {
-          result = {
-            data: d,
-            g: this,
-          };
-        }
-      });
-    return result;
+    const g = this._nodeElementMap.get(node);
+    if (g && g.isConnected) return { data: node, g };
+    return undefined;
   }
 
   /**
@@ -1211,6 +1295,7 @@ export class Markmap {
   }
 
   destroy() {
+    this._disposed = true;
     this.svg.on('.zoom', null);
     this.svg.html(null);
     this._disposeList.forEach((fn) => {

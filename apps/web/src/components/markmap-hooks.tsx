@@ -4994,7 +4994,9 @@ export default function MarkmapHooks() {
       if (imageRelayoutTimerRef.current !== null) window.clearTimeout(imageRelayoutTimerRef.current)
       imageRelayoutTimerRef.current = window.setTimeout(() => {
         imageRelayoutTimerRef.current = null
-        if (!disposed) void mm.setData()
+        if (disposed || mmRef.current !== mm) return
+        mm.invalidateMeasureCache()
+        void mm.renderData()
       }, 40)
     }
     svg.style.setProperty('--markmap-font', effectiveMarkmapFont)

@@ -17,6 +17,7 @@ export interface IMarkmapActionContext {
   options: IMarkmapOptions;
   renderData: (originData?: INode) => Promise<void>;
   findElement: (node: INode) => { data: INode; g: SVGGElement } | undefined;
+  notifyEditFinished?: () => void;
 }
 
 /**
@@ -296,6 +297,7 @@ export class ActionManager {
         wrap.remove();
       }
       this.editingNode = null;
+      this.ctx.notifyEditFinished?.();
       if (cancel) {
         opts.onCancel();
       } else {
@@ -718,6 +720,9 @@ export class ActionManager {
       wrap.remove();
       this.editOverlay = undefined;
     }
-    if (this.editingNode) this.editingNode = null;
+    if (this.editingNode) {
+      this.editingNode = null;
+      this.ctx.notifyEditFinished?.();
+    }
   }
 }

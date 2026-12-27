@@ -1,0 +1,1657 @@
+{
+  "meta": {
+    "timestamp": "2026-12-27T18:42:14.726Z",
+    "gitSha": "8b4fb4b",
+    "buildMode": "production",
+    "layout": "tree",
+    "viewport": {
+      "width": 1440,
+      "height": 900,
+      "deviceScaleFactor": 1
+    },
+    "iterations": 3,
+    "warmup": 1,
+    "browserVersion": "Chrome/159.0.8154.113",
+    "platform": "win32 10.0.26300 x64",
+    "cpu": "12th Gen Intel(R) Core(TM) i7-12700H",
+    "cpuCores": 20,
+    "memoryGB": 15.7,
+    "nodeVersion": "v24.22.1"
+  },
+  "initialRender": {
+    "mixed-100": {
+      "summary": {
+        "elapsedMs": {
+          "median": 115.1,
+          "min": 109.2,
+          "max": 127.5
+        },
+        "visibleNodes": {
+          "median": 100,
+          "min": 100,
+          "max": 100
+        },
+        "renderDataCalls": {
+          "median": 1,
+          "min": 1,
+          "max": 1
+        },
+        "relayoutCalls": {
+          "median": 1,
+          "min": 1,
+          "max": 1
+        },
+        "domMeasureCount": {
+          "median": 0,
+          "min": 0,
+          "max": 0
+        },
+        "cacheHits": {
+          "median": 100,
+          "min": 100,
+          "max": 100
+        },
+        "cacheMisses": {
+          "median": 0,
+          "min": 0,
+          "max": 0
+        },
+        "longTasks": {
+          "median": 0,
+          "min": 0,
+          "max": 0
+        },
+        "longTaskTotalMs": {
+          "median": 0,
+          "min": 0,
+          "max": 0
+        }
+      },
+      "runs": [
+        {
+          "elapsedMs": 115.10000000009313,
+          "visibleNodes": 100,
+          "renderDataCalls": 1,
+          "relayoutCalls": 1,
+          "domMeasureCount": 0,
+          "cacheHits": 100,
+          "cacheMisses": 0,
+          "longTasks": 0,
+          "longTaskTotalMs": 0
+        },
+        {
+          "elapsedMs": 127.5,
+          "visibleNodes": 100,
+          "renderDataCalls": 1,
+          "relayoutCalls": 1,
+          "domMeasureCount": 0,
+          "cacheHits": 100,
+          "cacheMisses": 0,
+          "longTasks": 0,
+          "longTaskTotalMs": 0
+        },
+        {
+          "elapsedMs": 109.20000000018626,
+          "visibleNodes": 100,
+          "renderDataCalls": 1,
+          "relayoutCalls": 1,
+          "domMeasureCount": 0,
+          "cacheHits": 100,
+          "cacheMisses": 0,
+          "longTasks": 0,
+          "longTaskTotalMs": 0
+        }
+      ]
+    },
+    "mixed-500": {
+      "summary": {
+        "elapsedMs": {
+          "median": 427.4,
+          "min": 422.3,
+          "max": 450.5
+        },
+        "visibleNodes": {
+          "median": 500,
+          "min": 500,
+          "max": 500
+        },
+        "renderDataCalls": {
+          "median": 1,
+          "min": 1,
+          "max": 1
+        },
+        "relayoutCalls": {
+          "median": 1,
+          "min": 1,
+          "max": 1
+        },
+        "domMeasureCount": {
+          "median": 0,
+          "min": 0,
+          "max": 0
+        },
+        "cacheHits": {
+          "median": 500,
+          "min": 500,
+          "max": 500
+        },
+        "cacheMisses": {
+          "median": 0,
+          "min": 0,
+          "max": 0
+        },
+        "longTasks": {
+          "median": 3,
+          "min": 3,
+          "max": 4
+        },
+        "longTaskTotalMs": {
+          "median": 322,
+          "min": 311,
+          "max": 402
+        }
+      },
+      "runs": [
+        {
+          "elapsedMs": 427.39999999990687,
+          "visibleNodes": 500,
+          "renderDataCalls": 1,
+          "relayoutCalls": 1,
+          "domMeasureCount": 0,
+          "cacheHits": 500,
+          "cacheMisses": 0,
+          "longTasks": 3,
+          "longTaskTotalMs": 322
+        },
+        {
+          "elapsedMs": 422.3000000002794,
+          "visibleNodes": 500,
+          "renderDataCalls": 1,
+          "relayoutCalls": 1,
+          "domMeasureCount": 0,
+          "cacheHits": 500,
+          "cacheMisses": 0,
+          "longTasks": 4,
+          "longTaskTotalMs": 402
+        },
+        {
+          "elapsedMs": 450.5,
+          "visibleNodes": 500,
+          "renderDataCalls": 1,
+          "relayoutCalls": 1,
+          "domMeasureCount": 0,
+          "cacheHits": 500,
+          "cacheMisses": 0,
+          "longTasks": 3,
+          "longTaskTotalMs": 311
+        }
+      ]
+    },
+    "mixed-1000": {
+      "summary": {
+        "elapsedMs": {
+          "median": 909.7,
+          "min": 853.5,
+          "max": 1175.6
+        },
+        "visibleNodes": {
+          "median": 1000,
+          "min": 1000,
+          "max": 1000
+        },
+        "renderDataCalls": {
+          "median": 1,
+          "min": 1,
+          "max": 1
+        },
+        "relayoutCalls": {
+          "median": 1,
+          "min": 1,
+          "max": 2
+        },
+        "domMeasureCount": {
+          "median": 0,
+          "min": 0,
+          "max": 0
+        },
+        "cacheHits": {
+          "median": 1000,
+          "min": 1000,
+          "max": 1001
+        },
+        "cacheMisses": {
+          "median": 0,
+          "min": 0,
+          "max": 0
+        },
+        "longTasks": {
+          "median": 4,
+          "min": 4,
+          "max": 4
+        },
+        "longTaskTotalMs": {
+          "median": 863,
+          "min": 783,
+          "max": 1126
+        }
+      },
+      "runs": [
+        {
+          "elapsedMs": 853.5,
+          "visibleNodes": 1000,
+          "renderDataCalls": 1,
+          "relayoutCalls": 2,
+          "domMeasureCount": 0,
+          "cacheHits": 1001,
+          "cacheMisses": 0,
+          "longTasks": 4,
+          "longTaskTotalMs": 783
+        },
+        {
+          "elapsedMs": 909.7000000001863,
+          "visibleNodes": 1000,
+          "renderDataCalls": 1,
+          "relayoutCalls": 1,
+          "domMeasureCount": 0,
+          "cacheHits": 1000,
+          "cacheMisses": 0,
+          "longTasks": 4,
+          "longTaskTotalMs": 863
+        },
+        {
+          "elapsedMs": 1175.6000000000931,
+          "visibleNodes": 1000,
+          "renderDataCalls": 1,
+          "relayoutCalls": 1,
+          "domMeasureCount": 0,
+          "cacheHits": 1000,
+          "cacheMisses": 0,
+          "longTasks": 4,
+          "longTaskTotalMs": 1126
+        }
+      ]
+    },
+    "mixed-3000": {
+      "summary": {
+        "elapsedMs": {
+          "median": 3772.7,
+          "min": 3613.4,
+          "max": 4140.4
+        },
+        "visibleNodes": {
+          "median": 3000,
+          "min": 3000,
+          "max": 3000
+        },
+        "renderDataCalls": {
+          "median": 1,
+          "min": 1,
+          "max": 1
+        },
+        "relayoutCalls": {
+          "median": 1,
+          "min": 1,
+          "max": 1
+        },
+        "domMeasureCount": {
+          "median": 0,
+          "min": 0,
+          "max": 0
+        },
+        "cacheHits": {
+          "median": 3000,
+          "min": 3000,
+          "max": 3000
+        },
+        "cacheMisses": {
+          "median": 0,
+          "min": 0,
+          "max": 0
+        },
+        "longTasks": {
+          "median": 5,
+          "min": 5,
+          "max": 5
+        },
+        "longTaskTotalMs": {
+          "median": 3755,
+          "min": 3601,
+          "max": 4126
+        }
+      },
+      "runs": [
+        {
+          "elapsedMs": 3613.399999999907,
+          "visibleNodes": 3000,
+          "renderDataCalls": 1,
+          "relayoutCalls": 1,
+          "domMeasureCount": 0,
+          "cacheHits": 3000,
+          "cacheMisses": 0,
+          "longTasks": 5,
+          "longTaskTotalMs": 3601
+        },
+        {
+          "elapsedMs": 4140.399999999907,
+          "visibleNodes": 3000,
+          "renderDataCalls": 1,
+          "relayoutCalls": 1,
+          "domMeasureCount": 0,
+          "cacheHits": 3000,
+          "cacheMisses": 0,
+          "longTasks": 5,
+          "longTaskTotalMs": 4126
+        },
+        {
+          "elapsedMs": 3772.7000000001863,
+          "visibleNodes": 3000,
+          "renderDataCalls": 1,
+          "relayoutCalls": 1,
+          "domMeasureCount": 0,
+          "cacheHits": 3000,
+          "cacheMisses": 0,
+          "longTasks": 5,
+          "longTaskTotalMs": 3755
+        }
+      ]
+    },
+    "shallow-wide-500": {
+      "summary": {
+        "elapsedMs": {
+          "median": 399.4,
+          "min": 293.3,
+          "max": 512.4
+        },
+        "visibleNodes": {
+          "median": 500,
+          "min": 500,
+          "max": 500
+        },
+        "renderDataCalls": {
+          "median": 1,
+          "min": 1,
+          "max": 1
+        },
+        "relayoutCalls": {
+          "median": 1,
+          "min": 1,
+          "max": 1
+        },
+        "domMeasureCount": {
+          "median": 0,
+          "min": 0,
+          "max": 0
+        },
+        "cacheHits": {
+          "median": 500,
+          "min": 500,
+          "max": 500
+        },
+        "cacheMisses": {
+          "median": 0,
+          "min": 0,
+          "max": 0
+        },
+        "longTasks": {
+          "median": 4,
+          "min": 2,
+          "max": 5
+        },
+        "longTaskTotalMs": {
+          "median": 380,
+          "min": 161,
+          "max": 467
+        }
+      },
+      "runs": [
+        {
+          "elapsedMs": 399.39999999990687,
+          "visibleNodes": 500,
+          "renderDataCalls": 1,
+          "relayoutCalls": 1,
+          "domMeasureCount": 0,
+          "cacheHits": 500,
+          "cacheMisses": 0,
+          "longTasks": 4,
+          "longTaskTotalMs": 380
+        },
+        {
+          "elapsedMs": 512.3999999999069,
+          "visibleNodes": 500,
+          "renderDataCalls": 1,
+          "relayoutCalls": 1,
+          "domMeasureCount": 0,
+          "cacheHits": 500,
+          "cacheMisses": 0,
+          "longTasks": 5,
+          "longTaskTotalMs": 467
+        },
+        {
+          "elapsedMs": 293.3000000002794,
+          "visibleNodes": 500,
+          "renderDataCalls": 1,
+          "relayoutCalls": 1,
+          "domMeasureCount": 0,
+          "cacheHits": 500,
+          "cacheMisses": 0,
+          "longTasks": 2,
+          "longTaskTotalMs": 161
+        }
+      ]
+    },
+    "deep-narrow-500": {
+      "summary": {
+        "elapsedMs": {
+          "median": 644.3,
+          "min": 601.7,
+          "max": 659.4
+        },
+        "visibleNodes": {
+          "median": 500,
+          "min": 500,
+          "max": 500
+        },
+        "renderDataCalls": {
+          "median": 1,
+          "min": 1,
+          "max": 1
+        },
+        "relayoutCalls": {
+          "median": 1,
+          "min": 1,
+          "max": 1
+        },
+        "domMeasureCount": {
+          "median": 0,
+          "min": 0,
+          "max": 0
+        },
+        "cacheHits": {
+          "median": 500,
+          "min": 500,
+          "max": 500
+        },
+        "cacheMisses": {
+          "median": 0,
+          "min": 0,
+          "max": 0
+        },
+        "longTasks": {
+          "median": 5,
+          "min": 3,
+          "max": 5
+        },
+        "longTaskTotalMs": {
+          "median": 612,
+          "min": 496,
+          "max": 619
+        }
+      },
+      "runs": [
+        {
+          "elapsedMs": 601.7000000001863,
+          "visibleNodes": 500,
+          "renderDataCalls": 1,
+          "relayoutCalls": 1,
+          "domMeasureCount": 0,
+          "cacheHits": 500,
+          "cacheMisses": 0,
+          "longTasks": 3,
+          "longTaskTotalMs": 496
+        },
+        {
+          "elapsedMs": 644.3000000002794,
+          "visibleNodes": 500,
+          "renderDataCalls": 1,
+          "relayoutCalls": 1,
+          "domMeasureCount": 0,
+          "cacheHits": 500,
+          "cacheMisses": 0,
+          "longTasks": 5,
+          "longTaskTotalMs": 612
+        },
+        {
+          "elapsedMs": 659.3999999999069,
+          "visibleNodes": 500,
+          "renderDataCalls": 1,
+          "relayoutCalls": 1,
+          "domMeasureCount": 0,
+          "cacheHits": 500,
+          "cacheMisses": 0,
+          "longTasks": 5,
+          "longTaskTotalMs": 619
+        }
+      ]
+    },
+    "rich-mixed": {
+      "summary": {
+        "elapsedMs": {
+          "median": 65.3,
+          "min": 64.8,
+          "max": 93.9
+        },
+        "visibleNodes": {
+          "median": 17,
+          "min": 17,
+          "max": 17
+        },
+        "renderDataCalls": {
+          "median": 1,
+          "min": 1,
+          "max": 1
+        },
+        "relayoutCalls": {
+          "median": 1,
+          "min": 1,
+          "max": 1
+        },
+        "domMeasureCount": {
+          "median": 0,
+          "min": 0,
+          "max": 2
+        },
+        "cacheHits": {
+          "median": 17,
+          "min": 15,
+          "max": 17
+        },
+        "cacheMisses": {
+          "median": 0,
+          "min": 0,
+          "max": 2
+        },
+        "longTasks": {
+          "median": 0,
+          "min": 0,
+          "max": 0
+        },
+        "longTaskTotalMs": {
+          "median": 0,
+          "min": 0,
+          "max": 0
+        }
+      },
+      "runs": [
+        {
+          "elapsedMs": 64.79999999981374,
+          "visibleNodes": 17,
+          "renderDataCalls": 1,
+          "relayoutCalls": 1,
+          "domMeasureCount": 2,
+          "cacheHits": 15,
+          "cacheMisses": 2,
+          "longTasks": 0,
+          "longTaskTotalMs": 0
+        },
+        {
+          "elapsedMs": 93.89999999990687,
+          "visibleNodes": 17,
+          "renderDataCalls": 1,
+          "relayoutCalls": 1,
+          "domMeasureCount": 0,
+          "cacheHits": 17,
+          "cacheMisses": 0,
+          "longTasks": 0,
+          "longTaskTotalMs": 0
+        },
+        {
+          "elapsedMs": 65.3000000002794,
+          "visibleNodes": 17,
+          "renderDataCalls": 1,
+          "relayoutCalls": 1,
+          "domMeasureCount": 0,
+          "cacheHits": 17,
+          "cacheMisses": 0,
+          "longTasks": 0,
+          "longTaskTotalMs": 0
+        }
+      ]
+    }
+  },
+  "typingBurst": {
+    "mixed-100": {
+      "summary": {
+        "totalMs": {
+          "median": 544,
+          "min": 521.6,
+          "max": 592.5
+        },
+        "frameCount": {
+          "median": 51,
+          "min": 5,
+          "max": 60
+        },
+        "frameP50Ms": {
+          "median": 5.6,
+          "min": 5.6,
+          "max": 16.6
+        },
+        "frameP95Ms": {
+          "median": 33.4,
+          "min": 27.7,
+          "max": 483.6
+        },
+        "renderDataCalls": {
+          "median": 1,
+          "min": 1,
+          "max": 1
+        },
+        "relayoutCalls": {
+          "median": 1,
+          "min": 1,
+          "max": 1
+        },
+        "domMeasureCount": {
+          "median": 1,
+          "min": 1,
+          "max": 1
+        },
+        "cacheHits": {
+          "median": 100,
+          "min": 100,
+          "max": 100
+        },
+        "cacheMisses": {
+          "median": 1,
+          "min": 1,
+          "max": 1
+        },
+        "longTasks": {
+          "median": 0,
+          "min": 0,
+          "max": 1
+        }
+      },
+      "runs": [
+        {
+          "totalMs": 521.6000000000931,
+          "frameCount": 51,
+          "frameP50Ms": 5.599999999998545,
+          "frameP95Ms": 27.69999999999709,
+          "renderDataCalls": 1,
+          "relayoutCalls": 1,
+          "domMeasureCount": 1,
+          "cacheHits": 100,
+          "cacheMisses": 1,
+          "longTasks": 0
+        },
+        {
+          "totalMs": 592.5,
+          "frameCount": 5,
+          "frameP50Ms": 16.599999999998545,
+          "frameP95Ms": 483.59999999999854,
+          "renderDataCalls": 1,
+          "relayoutCalls": 1,
+          "domMeasureCount": 1,
+          "cacheHits": 100,
+          "cacheMisses": 1,
+          "longTasks": 1
+        },
+        {
+          "totalMs": 544,
+          "frameCount": 60,
+          "frameP50Ms": 5.599999999998545,
+          "frameP95Ms": 33.400000000001455,
+          "renderDataCalls": 1,
+          "relayoutCalls": 1,
+          "domMeasureCount": 1,
+          "cacheHits": 100,
+          "cacheMisses": 1,
+          "longTasks": 0
+        }
+      ]
+    },
+    "mixed-500": {
+      "summary": {
+        "totalMs": {
+          "median": 1318.3,
+          "min": 1181.7,
+          "max": 1347
+        },
+        "frameCount": {
+          "median": 39,
+          "min": 36,
+          "max": 41
+        },
+        "frameP50Ms": {
+          "median": 5.6,
+          "min": 5.6,
+          "max": 5.6
+        },
+        "frameP95Ms": {
+          "median": 155.5,
+          "min": 139,
+          "max": 155.6
+        },
+        "renderDataCalls": {
+          "median": 2,
+          "min": 1,
+          "max": 2
+        },
+        "relayoutCalls": {
+          "median": 1,
+          "min": 1,
+          "max": 1
+        },
+        "domMeasureCount": {
+          "median": 1,
+          "min": 1,
+          "max": 1
+        },
+        "cacheHits": {
+          "median": 500,
+          "min": 500,
+          "max": 500
+        },
+        "cacheMisses": {
+          "median": 1,
+          "min": 1,
+          "max": 1
+        },
+        "longTasks": {
+          "median": 6,
+          "min": 6,
+          "max": 7
+        }
+      },
+      "runs": [
+        {
+          "totalMs": 1347,
+          "frameCount": 36,
+          "frameP50Ms": 5.599999999998545,
+          "frameP95Ms": 155.5,
+          "renderDataCalls": 2,
+          "relayoutCalls": 1,
+          "domMeasureCount": 1,
+          "cacheHits": 500,
+          "cacheMisses": 1,
+          "longTasks": 6
+        },
+        {
+          "totalMs": 1318.3000000002794,
+          "frameCount": 39,
+          "frameP50Ms": 5.599999999998545,
+          "frameP95Ms": 155.59999999999854,
+          "renderDataCalls": 2,
+          "relayoutCalls": 1,
+          "domMeasureCount": 1,
+          "cacheHits": 500,
+          "cacheMisses": 1,
+          "longTasks": 7
+        },
+        {
+          "totalMs": 1181.6999999997206,
+          "frameCount": 41,
+          "frameP50Ms": 5.599999999998545,
+          "frameP95Ms": 139,
+          "renderDataCalls": 1,
+          "relayoutCalls": 1,
+          "domMeasureCount": 1,
+          "cacheHits": 500,
+          "cacheMisses": 1,
+          "longTasks": 6
+        }
+      ]
+    },
+    "mixed-1000": {
+      "summary": {
+        "totalMs": {
+          "median": 2076.2,
+          "min": 1966,
+          "max": 3014.9
+        },
+        "frameCount": {
+          "median": 30,
+          "min": 11,
+          "max": 35
+        },
+        "frameP50Ms": {
+          "median": 5.7,
+          "min": 5.7,
+          "max": 155.7
+        },
+        "frameP95Ms": {
+          "median": 355.7,
+          "min": 266.6,
+          "max": 377.7
+        },
+        "renderDataCalls": {
+          "median": 2,
+          "min": 1,
+          "max": 2
+        },
+        "relayoutCalls": {
+          "median": 1,
+          "min": 1,
+          "max": 2
+        },
+        "domMeasureCount": {
+          "median": 2,
+          "min": 1,
+          "max": 3
+        },
+        "cacheHits": {
+          "median": 1000,
+          "min": 998,
+          "max": 2000
+        },
+        "cacheMisses": {
+          "median": 2,
+          "min": 1,
+          "max": 3
+        },
+        "longTasks": {
+          "median": 13,
+          "min": 11,
+          "max": 19
+        }
+      },
+      "runs": [
+        {
+          "totalMs": 2076.1999999997206,
+          "frameCount": 30,
+          "frameP50Ms": 5.69999999999709,
+          "frameP95Ms": 266.6000000000058,
+          "renderDataCalls": 2,
+          "relayoutCalls": 1,
+          "domMeasureCount": 3,
+          "cacheHits": 998,
+          "cacheMisses": 3,
+          "longTasks": 11
+        },
+        {
+          "totalMs": 1966,
+          "frameCount": 11,
+          "frameP50Ms": 155.6999999999971,
+          "frameP95Ms": 377.6999999999971,
+          "renderDataCalls": 2,
+          "relayoutCalls": 2,
+          "domMeasureCount": 2,
+          "cacheHits": 2000,
+          "cacheMisses": 2,
+          "longTasks": 13
+        },
+        {
+          "totalMs": 3014.899999999907,
+          "frameCount": 35,
+          "frameP50Ms": 5.69999999999709,
+          "frameP95Ms": 355.6999999999971,
+          "renderDataCalls": 1,
+          "relayoutCalls": 1,
+          "domMeasureCount": 1,
+          "cacheHits": 1000,
+          "cacheMisses": 1,
+          "longTasks": 19
+        }
+      ]
+    },
+    "mixed-3000": {
+      "summary": {
+        "totalMs": {
+          "median": 14655.8,
+          "min": 13238.1,
+          "max": 14918.3
+        },
+        "frameCount": {
+          "median": 16,
+          "min": 13,
+          "max": 16
+        },
+        "frameP50Ms": {
+          "median": 772,
+          "min": 683.2,
+          "max": 839
+        },
+        "frameP95Ms": {
+          "median": 1716.7,
+          "min": 1644.5,
+          "max": 2050.2
+        },
+        "renderDataCalls": {
+          "median": 6,
+          "min": 6,
+          "max": 6
+        },
+        "relayoutCalls": {
+          "median": 6,
+          "min": 6,
+          "max": 6
+        },
+        "domMeasureCount": {
+          "median": 6,
+          "min": 6,
+          "max": 6
+        },
+        "cacheHits": {
+          "median": 18000,
+          "min": 18000,
+          "max": 18000
+        },
+        "cacheMisses": {
+          "median": 6,
+          "min": 6,
+          "max": 6
+        },
+        "longTasks": {
+          "median": 28,
+          "min": 27,
+          "max": 30
+        }
+      },
+      "runs": [
+        {
+          "totalMs": 13238.099999999627,
+          "frameCount": 16,
+          "frameP50Ms": 683.1999999999971,
+          "frameP95Ms": 1644.5,
+          "renderDataCalls": 6,
+          "relayoutCalls": 6,
+          "domMeasureCount": 6,
+          "cacheHits": 18000,
+          "cacheMisses": 6,
+          "longTasks": 30
+        },
+        {
+          "totalMs": 14655.799999999814,
+          "frameCount": 13,
+          "frameP50Ms": 839,
+          "frameP95Ms": 2050.199999999997,
+          "renderDataCalls": 6,
+          "relayoutCalls": 6,
+          "domMeasureCount": 6,
+          "cacheHits": 18000,
+          "cacheMisses": 6,
+          "longTasks": 27
+        },
+        {
+          "totalMs": 14918.299999999814,
+          "frameCount": 16,
+          "frameP50Ms": 772,
+          "frameP95Ms": 1716.7000000000116,
+          "renderDataCalls": 6,
+          "relayoutCalls": 6,
+          "domMeasureCount": 6,
+          "cacheHits": 18000,
+          "cacheMisses": 6,
+          "longTasks": 28
+        }
+      ]
+    }
+  },
+  "panZoom": {
+    "mixed-100": {
+      "summary": {
+        "totalMs": {
+          "median": 470.3,
+          "min": 446.1,
+          "max": 501.5
+        },
+        "frameCount": {
+          "median": 39,
+          "min": 39,
+          "max": 39
+        },
+        "frameP50Ms": {
+          "median": 11.1,
+          "min": 11.1,
+          "max": 11.2
+        },
+        "frameP95Ms": {
+          "median": 22.2,
+          "min": 16.8,
+          "max": 22.3
+        },
+        "renderDataCalls": {
+          "median": 0,
+          "min": 0,
+          "max": 0
+        },
+        "relayoutCalls": {
+          "median": 0,
+          "min": 0,
+          "max": 0
+        },
+        "zoomEvents": {
+          "median": 40,
+          "min": 40,
+          "max": 40
+        },
+        "longTasks": {
+          "median": 0,
+          "min": 0,
+          "max": 0
+        }
+      },
+      "runs": [
+        {
+          "totalMs": 470.3000000002794,
+          "frameCount": 39,
+          "frameP50Ms": 11.099999999998545,
+          "frameP95Ms": 22.200000000004366,
+          "renderDataCalls": 0,
+          "relayoutCalls": 0,
+          "zoomEvents": 40,
+          "longTasks": 0
+        },
+        {
+          "totalMs": 446.09999999962747,
+          "frameCount": 39,
+          "frameP50Ms": 11.099999999998545,
+          "frameP95Ms": 16.80000000000291,
+          "renderDataCalls": 0,
+          "relayoutCalls": 0,
+          "zoomEvents": 40,
+          "longTasks": 0
+        },
+        {
+          "totalMs": 501.5,
+          "frameCount": 39,
+          "frameP50Ms": 11.19999999999709,
+          "frameP95Ms": 22.30000000000291,
+          "renderDataCalls": 0,
+          "relayoutCalls": 0,
+          "zoomEvents": 40,
+          "longTasks": 0
+        }
+      ]
+    },
+    "mixed-500": {
+      "summary": {
+        "totalMs": {
+          "median": 738.4,
+          "min": 728.7,
+          "max": 744.3
+        },
+        "frameCount": {
+          "median": 39,
+          "min": 39,
+          "max": 39
+        },
+        "frameP50Ms": {
+          "median": 16.7,
+          "min": 16.7,
+          "max": 16.7
+        },
+        "frameP95Ms": {
+          "median": 28.2,
+          "min": 27.8,
+          "max": 33.4
+        },
+        "renderDataCalls": {
+          "median": 0,
+          "min": 0,
+          "max": 0
+        },
+        "relayoutCalls": {
+          "median": 0,
+          "min": 0,
+          "max": 0
+        },
+        "zoomEvents": {
+          "median": 40,
+          "min": 40,
+          "max": 40
+        },
+        "longTasks": {
+          "median": 0,
+          "min": 0,
+          "max": 0
+        }
+      },
+      "runs": [
+        {
+          "totalMs": 728.6999999997206,
+          "frameCount": 39,
+          "frameP50Ms": 16.700000000004366,
+          "frameP95Ms": 27.799999999995634,
+          "renderDataCalls": 0,
+          "relayoutCalls": 0,
+          "zoomEvents": 40,
+          "longTasks": 0
+        },
+        {
+          "totalMs": 744.2999999998137,
+          "frameCount": 39,
+          "frameP50Ms": 16.700000000004366,
+          "frameP95Ms": 33.400000000001455,
+          "renderDataCalls": 0,
+          "relayoutCalls": 0,
+          "zoomEvents": 40,
+          "longTasks": 0
+        },
+        {
+          "totalMs": 738.3999999999069,
+          "frameCount": 39,
+          "frameP50Ms": 16.69999999999709,
+          "frameP95Ms": 28.19999999999709,
+          "renderDataCalls": 0,
+          "relayoutCalls": 0,
+          "zoomEvents": 40,
+          "longTasks": 0
+        }
+      ]
+    },
+    "mixed-1000": {
+      "summary": {
+        "totalMs": {
+          "median": 815.3,
+          "min": 780.2,
+          "max": 833.9
+        },
+        "frameCount": {
+          "median": 39,
+          "min": 39,
+          "max": 39
+        },
+        "frameP50Ms": {
+          "median": 22.2,
+          "min": 22.2,
+          "max": 22.2
+        },
+        "frameP95Ms": {
+          "median": 32.2,
+          "min": 27.8,
+          "max": 33.4
+        },
+        "renderDataCalls": {
+          "median": 0,
+          "min": 0,
+          "max": 0
+        },
+        "relayoutCalls": {
+          "median": 0,
+          "min": 0,
+          "max": 0
+        },
+        "zoomEvents": {
+          "median": 40,
+          "min": 40,
+          "max": 40
+        },
+        "longTasks": {
+          "median": 0,
+          "min": 0,
+          "max": 0
+        }
+      },
+      "runs": [
+        {
+          "totalMs": 815.2999999998137,
+          "frameCount": 39,
+          "frameP50Ms": 22.19999999999709,
+          "frameP95Ms": 33.39999999999418,
+          "renderDataCalls": 0,
+          "relayoutCalls": 0,
+          "zoomEvents": 40,
+          "longTasks": 0
+        },
+        {
+          "totalMs": 780.1999999997206,
+          "frameCount": 39,
+          "frameP50Ms": 22.19999999999709,
+          "frameP95Ms": 27.80000000000291,
+          "renderDataCalls": 0,
+          "relayoutCalls": 0,
+          "zoomEvents": 40,
+          "longTasks": 0
+        },
+        {
+          "totalMs": 833.8999999999069,
+          "frameCount": 39,
+          "frameP50Ms": 22.19999999999709,
+          "frameP95Ms": 32.19999999999709,
+          "renderDataCalls": 0,
+          "relayoutCalls": 0,
+          "zoomEvents": 40,
+          "longTasks": 0
+        }
+      ]
+    },
+    "mixed-3000": {
+      "summary": {
+        "totalMs": {
+          "median": 1311.6,
+          "min": 1209,
+          "max": 2385.8
+        },
+        "frameCount": {
+          "median": 39,
+          "min": 39,
+          "max": 39
+        },
+        "frameP50Ms": {
+          "median": 33.4,
+          "min": 27.9,
+          "max": 61.8
+        },
+        "frameP95Ms": {
+          "median": 44.4,
+          "min": 44.3,
+          "max": 77.9
+        },
+        "renderDataCalls": {
+          "median": 0,
+          "min": 0,
+          "max": 0
+        },
+        "relayoutCalls": {
+          "median": 0,
+          "min": 0,
+          "max": 0
+        },
+        "zoomEvents": {
+          "median": 40,
+          "min": 40,
+          "max": 40
+        },
+        "longTasks": {
+          "median": 0,
+          "min": 0,
+          "max": 29
+        }
+      },
+      "runs": [
+        {
+          "totalMs": 2385.7999999998137,
+          "frameCount": 39,
+          "frameP50Ms": 61.79999999998836,
+          "frameP95Ms": 77.89999999999418,
+          "renderDataCalls": 0,
+          "relayoutCalls": 0,
+          "zoomEvents": 40,
+          "longTasks": 29
+        },
+        {
+          "totalMs": 1311.6000000005588,
+          "frameCount": 39,
+          "frameP50Ms": 33.39999999999418,
+          "frameP95Ms": 44.39999999999418,
+          "renderDataCalls": 0,
+          "relayoutCalls": 0,
+          "zoomEvents": 40,
+          "longTasks": 0
+        },
+        {
+          "totalMs": 1209,
+          "frameCount": 39,
+          "frameP50Ms": 27.89999999999418,
+          "frameP95Ms": 44.30000000001746,
+          "renderDataCalls": 0,
+          "relayoutCalls": 0,
+          "zoomEvents": 40,
+          "longTasks": 0
+        }
+      ]
+    }
+  },
+  "foldExpand": {
+    "mixed-100": {
+      "summary": {
+        "totalMs": {
+          "median": 585.1,
+          "min": 582.8,
+          "max": 595.6
+        },
+        "frameCount": {
+          "median": 35,
+          "min": 33,
+          "max": 35
+        },
+        "frameP50Ms": {
+          "median": 16.7,
+          "min": 16.7,
+          "max": 16.8
+        },
+        "frameP95Ms": {
+          "median": 27.8,
+          "min": 27.8,
+          "max": 33.3
+        },
+        "renderDataCalls": {
+          "median": 2,
+          "min": 2,
+          "max": 2
+        },
+        "relayoutCalls": {
+          "median": 2,
+          "min": 2,
+          "max": 2
+        },
+        "domMeasureCount": {
+          "median": 0,
+          "min": 0,
+          "max": 0
+        },
+        "cacheHits": {
+          "median": 183,
+          "min": 183,
+          "max": 183
+        },
+        "cacheMisses": {
+          "median": 0,
+          "min": 0,
+          "max": 0
+        },
+        "longTasks": {
+          "median": 0,
+          "min": 0,
+          "max": 0
+        }
+      },
+      "runs": [
+        {
+          "totalMs": 585.1000000000931,
+          "frameCount": 33,
+          "frameP50Ms": 16.80000000000291,
+          "frameP95Ms": 33.299999999995634,
+          "renderDataCalls": 2,
+          "relayoutCalls": 2,
+          "domMeasureCount": 0,
+          "cacheHits": 183,
+          "cacheMisses": 0,
+          "longTasks": 0
+        },
+        {
+          "totalMs": 595.6000000000931,
+          "frameCount": 35,
+          "frameP50Ms": 16.69999999999709,
+          "frameP95Ms": 27.799999999995634,
+          "renderDataCalls": 2,
+          "relayoutCalls": 2,
+          "domMeasureCount": 0,
+          "cacheHits": 183,
+          "cacheMisses": 0,
+          "longTasks": 0
+        },
+        {
+          "totalMs": 582.7999999998137,
+          "frameCount": 35,
+          "frameP50Ms": 16.69999999999709,
+          "frameP95Ms": 27.80000000000291,
+          "renderDataCalls": 2,
+          "relayoutCalls": 2,
+          "domMeasureCount": 0,
+          "cacheHits": 183,
+          "cacheMisses": 0,
+          "longTasks": 0
+        }
+      ]
+    },
+    "mixed-500": {
+      "summary": {
+        "totalMs": {
+          "median": 704.3,
+          "min": 668.5,
+          "max": 735.1
+        },
+        "frameCount": {
+          "median": 7,
+          "min": 7,
+          "max": 8
+        },
+        "frameP50Ms": {
+          "median": 83.3,
+          "min": 83.3,
+          "max": 83.4
+        },
+        "frameP95Ms": {
+          "median": 100.1,
+          "min": 94.5,
+          "max": 122.3
+        },
+        "renderDataCalls": {
+          "median": 2,
+          "min": 2,
+          "max": 2
+        },
+        "relayoutCalls": {
+          "median": 2,
+          "min": 2,
+          "max": 2
+        },
+        "domMeasureCount": {
+          "median": 0,
+          "min": 0,
+          "max": 0
+        },
+        "cacheHits": {
+          "median": 937,
+          "min": 937,
+          "max": 937
+        },
+        "cacheMisses": {
+          "median": 0,
+          "min": 0,
+          "max": 0
+        },
+        "longTasks": {
+          "median": 0,
+          "min": 0,
+          "max": 0
+        }
+      },
+      "runs": [
+        {
+          "totalMs": 704.2999999998137,
+          "frameCount": 8,
+          "frameP50Ms": 83.30000000000291,
+          "frameP95Ms": 122.30000000000291,
+          "renderDataCalls": 2,
+          "relayoutCalls": 2,
+          "domMeasureCount": 0,
+          "cacheHits": 937,
+          "cacheMisses": 0,
+          "longTasks": 0
+        },
+        {
+          "totalMs": 735.0999999996275,
+          "frameCount": 7,
+          "frameP50Ms": 83.30000000000291,
+          "frameP95Ms": 100.10000000000582,
+          "renderDataCalls": 2,
+          "relayoutCalls": 2,
+          "domMeasureCount": 0,
+          "cacheHits": 937,
+          "cacheMisses": 0,
+          "longTasks": 0
+        },
+        {
+          "totalMs": 668.5,
+          "frameCount": 7,
+          "frameP50Ms": 83.39999999999418,
+          "frameP95Ms": 94.5,
+          "renderDataCalls": 2,
+          "relayoutCalls": 2,
+          "domMeasureCount": 0,
+          "cacheHits": 937,
+          "cacheMisses": 0,
+          "longTasks": 0
+        }
+      ]
+    },
+    "mixed-1000": {
+      "summary": {
+        "totalMs": {
+          "median": 762,
+          "min": 673.1,
+          "max": 768.5
+        },
+        "frameCount": {
+          "median": 7,
+          "min": 5,
+          "max": 7
+        },
+        "frameP50Ms": {
+          "median": 77.8,
+          "min": 77.7,
+          "max": 133
+        },
+        "frameP95Ms": {
+          "median": 144.5,
+          "min": 138.9,
+          "max": 355.7
+        },
+        "renderDataCalls": {
+          "median": 2,
+          "min": 2,
+          "max": 2
+        },
+        "relayoutCalls": {
+          "median": 2,
+          "min": 2,
+          "max": 2
+        },
+        "domMeasureCount": {
+          "median": 0,
+          "min": 0,
+          "max": 0
+        },
+        "cacheHits": {
+          "median": 1875,
+          "min": 1875,
+          "max": 1875
+        },
+        "cacheMisses": {
+          "median": 0,
+          "min": 0,
+          "max": 0
+        },
+        "longTasks": {
+          "median": 4,
+          "min": 3,
+          "max": 4
+        }
+      },
+      "runs": [
+        {
+          "totalMs": 768.5,
+          "frameCount": 5,
+          "frameP50Ms": 133,
+          "frameP95Ms": 355.6999999999971,
+          "renderDataCalls": 2,
+          "relayoutCalls": 2,
+          "domMeasureCount": 0,
+          "cacheHits": 1875,
+          "cacheMisses": 0,
+          "longTasks": 3
+        },
+        {
+          "totalMs": 762,
+          "frameCount": 7,
+          "frameP50Ms": 77.69999999999709,
+          "frameP95Ms": 144.5,
+          "renderDataCalls": 2,
+          "relayoutCalls": 2,
+          "domMeasureCount": 0,
+          "cacheHits": 1875,
+          "cacheMisses": 0,
+          "longTasks": 4
+        },
+        {
+          "totalMs": 673.0999999996275,
+          "frameCount": 7,
+          "frameP50Ms": 77.80000000000291,
+          "frameP95Ms": 138.89999999999418,
+          "renderDataCalls": 2,
+          "relayoutCalls": 2,
+          "domMeasureCount": 0,
+          "cacheHits": 1875,
+          "cacheMisses": 0,
+          "longTasks": 4
+        }
+      ]
+    },
+    "mixed-3000": {
+      "summary": {
+        "totalMs": {
+          "median": 756.9,
+          "min": 743.6,
+          "max": 873.2
+        },
+        "frameCount": {
+          "median": 13,
+          "min": 11,
+          "max": 15
+        },
+        "frameP50Ms": {
+          "median": 5.6,
+          "min": 5.6,
+          "max": 5.7
+        },
+        "frameP95Ms": {
+          "median": 161.2,
+          "min": 161.1,
+          "max": 178.9
+        },
+        "renderDataCalls": {
+          "median": 2,
+          "min": 2,
+          "max": 2
+        },
+        "relayoutCalls": {
+          "median": 2,
+          "min": 2,
+          "max": 2
+        },
+        "domMeasureCount": {
+          "median": 0,
+          "min": 0,
+          "max": 0
+        },
+        "cacheHits": {
+          "median": 5625,
+          "min": 5625,
+          "max": 5625
+        },
+        "cacheMisses": {
+          "median": 0,
+          "min": 0,
+          "max": 0
+        },
+        "longTasks": {
+          "median": 4,
+          "min": 4,
+          "max": 4
+        }
+      },
+      "runs": [
+        {
+          "totalMs": 743.5999999996275,
+          "frameCount": 15,
+          "frameP50Ms": 5.600000000005821,
+          "frameP95Ms": 161.19999999998254,
+          "renderDataCalls": 2,
+          "relayoutCalls": 2,
+          "domMeasureCount": 0,
+          "cacheHits": 5625,
+          "cacheMisses": 0,
+          "longTasks": 4
+        },
+        {
+          "totalMs": 756.9000000003725,
+          "frameCount": 13,
+          "frameP50Ms": 5.7000000000116415,
+          "frameP95Ms": 161.10000000000582,
+          "renderDataCalls": 2,
+          "relayoutCalls": 2,
+          "domMeasureCount": 0,
+          "cacheHits": 5625,
+          "cacheMisses": 0,
+          "longTasks": 4
+        },
+        {
+          "totalMs": 873.2000000001863,
+          "frameCount": 11,
+          "frameP50Ms": 5.600000000005821,
+          "frameP95Ms": 178.89999999999418,
+          "renderDataCalls": 2,
+          "relayoutCalls": 2,
+          "domMeasureCount": 0,
+          "cacheHits": 5625,
+          "cacheMisses": 0,
+          "longTasks": 4
+        }
+      ]
+    }
+  }
+}
