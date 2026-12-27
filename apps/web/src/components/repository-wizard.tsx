@@ -100,7 +100,7 @@ export default function RepositoryWizard({
   initialProvider,
   mode = 'connect',
 }: RepositoryWizardProps) {
-  const { t } = useI18n()
+  const { t, locale } = useI18n()
   const desktop = desktopApi()
   const isDesktop = Boolean(desktop)
   const desktopOAuthAvailable = Boolean(desktop?.gitAuth?.startOAuthFlow)
@@ -962,7 +962,7 @@ export default function RepositoryWizard({
             <div className="repo-wizard-account">
               <span className="repo-wizard-inline-meta">
                 <ProviderIcon provider={provider} size={14} className="repo-wizard-provider-icon" />
-                <span>{t('当前账号')}：<strong>{account.name || account.login}</strong> ({authMethodLabel(authMethod)})</span>
+                <span>{t('当前账号')}{locale === 'en-US' ? ': ' : '：'}<strong>{account.name || account.login}</strong> ({t(authMethodLabel(authMethod))})</span>
               </span>
               {provider === 'github' && authMethod !== 'pat' && (
                 <button type="button" className="repo-wizard-link" onClick={() => openExternal(githubAppInstallUrl())}>
@@ -1048,7 +1048,7 @@ export default function RepositoryWizard({
             <button type="button" disabled={busy || repoPage <= 1} onClick={() => void loadRepositories(repoPage - 1, repoQuery)}>
               {t('上一页')}
             </button>
-            <span>{t('第')} {repoPage} {t('页')}</span>
+            <span>{locale === 'en-US' ? `Page ${repoPage}` : `第 ${repoPage} 页`}</span>
             <button type="button" disabled={busy || !repoHasMore} onClick={() => void loadRepositories(repoPage + 1, repoQuery)}>
               {t('下一页')}
             </button>
@@ -1066,7 +1066,7 @@ export default function RepositoryWizard({
                 type="text"
                 value={manualRepoInput}
                 onChange={(event) => setManualRepoInput(event.target.value)}
-                placeholder="owner/repo or https://..."
+                placeholder={t('owner/repo 或 https://...')}
               />
               <button type="button" disabled={busy || !manualRepoInput.trim()} onClick={() => void handleManualRepoContinue()}>
                 {t('下一步')}
@@ -1140,7 +1140,7 @@ export default function RepositoryWizard({
             <div><dt>{t('账号')}</dt><dd>{account?.name || account?.login || '-'}</dd></div>
             <div><dt>{t('仓库')}</dt><dd>{selectedRepo?.fullName || '-'}</dd></div>
             <div><dt>{t('分支')}</dt><dd>{selectedBranch || '-'}</dd></div>
-            <div><dt>{t('授权方式')}</dt><dd>{authMethodLabel(authMethod)}</dd></div>
+            <div><dt>{t('授权方式')}</dt><dd>{t(authMethodLabel(authMethod))}</dd></div>
           </dl>
           {onCancel && (
             <button type="button" className="repo-wizard-primary" onClick={onCancel}>

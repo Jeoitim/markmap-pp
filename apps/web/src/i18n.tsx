@@ -859,6 +859,243 @@ const translations: Record<string, string> = {
   'Markdown 文件名需要以 .md 或 .markdown 结尾': 'Markdown filenames must end in .md or .markdown',
   'Markdown 源文件不包含画布样式': 'The Markdown source has no canvas styles',
   'Markdown 源文件无需倍率': 'Markdown source files do not need a scale',
+  '连接 Git 仓库向导': 'Connect Git repository wizard',
+  '连接步骤': 'Connection steps',
+  '平台': 'Platform',
+  '授权': 'Authorize',
+  '完成': 'Done',
+  '当前仓库仍有未提交的本地草稿。切换或重新连接不会删除已保存的本地草稿。': 'The current repository still has uncommitted local drafts. Switching or reconnecting will not delete saved local drafts.',
+  '选择 Git 托管平台': 'Choose a Git hosting platform',
+  '稳定': 'Stable',
+  '实验性 · 只读': 'Experimental · Read-only',
+  '支持 GitHub App 授权、设备授权与 PAT，一次同步对应一次原子提交。': 'Supports GitHub App OAuth, Device Flow and PAT; each sync creates one atomic commit.',
+  '国内访问友好，支持 OAuth / PAT 与官方批量提交接口。': 'Fast access in mainland China with OAuth / PAT and official batch commit API.',
+  '支持仓库浏览与历史查看；网页端因官方 API 限制为只读模式。': 'Supports repository browsing and history viewing; web is read-only due to API limits.',
+  '桌面端': 'Desktop',
+  '仅桌面端': 'Desktop only',
+  '本地 Git': 'Local Git',
+  '直接使用系统 Git 命令管理 GitHub、Gitee、AtomGit 等任意仓库。': 'Manage GitHub, Gitee, AtomGit or any Git repository directly using your system Git.',
+  '浏览器无法直接读写本地仓库，请在桌面版中使用。': 'Browsers cannot read or write local repositories directly. Use the desktop app instead.',
+  '连接': 'Connect',
+  '更换平台': 'Change platform',
+  '正在跳转授权…': 'Redirecting to authorize…',
+  '使用网页登录连接': 'Sign in on web to connect',
+  '设备授权（扫码 / 验证码）': 'Device authorization (QR / code)',
+  '当前部署未配置官方 OAuth 授权服务。你仍可直接使用下方的个人访问令牌（PAT）长期稳定连接，或在桌面端使用本地 Git。': 'This deployment does not have an official OAuth service configured. You can still connect reliably with a Personal Access Token (PAT) below, or use Local Git on desktop.',
+  '个人访问令牌': 'Personal Access Token',
+  '粘贴你的访问令牌': 'Paste your access token',
+  '令牌经操作系统安全加密后仅保存于本机。': 'Tokens are encrypted by your OS keychain and stored locally only.',
+  '令牌仅保存在当前浏览器站点存储中。': 'Tokens are stored only in this browser’s site storage.',
+  '正在验证…': 'Verifying…',
+  '验证并继续': 'Verify & continue',
+  '官方授权页面二维码': 'Official authorization page QR code',
+  '扫码打开官方授权页面并确认授权': 'Scan to open the official authorization page and approve',
+  '扫码仅用于打开官方授权页面，请在页面中输入右侧验证码': 'Scanning only opens the official authorization page; enter the code on the right there',
+  '复制验证码': 'Copy code',
+  '剩余': 'Expires in',
+  '轮询': 'Polling',
+  '在浏览器中打开授权页面': 'Open authorization page in browser',
+  '取消授权': 'Cancel authorization',
+  '等待授权…': 'Waiting for authorization…',
+  '正在请求设备授权码…': 'Requesting device verification code…',
+  '等待你在浏览器中完成授权…': 'Waiting for you to approve in the browser…',
+  '设备授权失败': 'Device authorization failed',
+  '选择仓库': 'Choose repository',
+  '+ 一键创建私有仓库': '+ Create private repo',
+  '新建仓库 ↗': 'New repository ↗',
+  '刷新列表': 'Refresh list',
+  '当前账号': 'Account',
+  '管理仓库授权范围 ↗': 'Manage repository access ↗',
+  '创建私有仓库': 'Create private repository',
+  '搜索可访问的仓库…': 'Search accessible repositories…',
+  '搜索': 'Search',
+  '最近使用': 'Recent',
+  '仓库列表': 'Repository list',
+  '私有': 'Private',
+  '默认分支': 'Default branch',
+  '未找到匹配的仓库，可刷新列表或手动输入地址。': 'No matching repositories found. Refresh the list or enter a repository address manually.',
+  '上一页': 'Previous',
+  '下一页': 'Next',
+  '收起手动输入': 'Hide manual input',
+  '手动输入仓库地址（高级）': 'Enter repository address manually (advanced)',
+  'owner/repo 或 https://...': 'owner/repo or https://...',
+  '下一步': 'Next',
+  '选择分支': 'Choose branch',
+  '更换仓库': 'Change repository',
+  '受保护': 'Protected',
+  '完成连接': 'Finish connection',
+  '连接已完成': 'Connection complete',
+  '账号': 'Account',
+  '授权方式': 'Auth method',
+  '返回工作区': 'Back to workspace',
+  '设备授权': 'Device flow',
+  '网页授权': 'Web OAuth',
+  '访问令牌（PAT）': 'Access Token (PAT)',
+  '加载仓库列表失败': 'Failed to load repositories',
+  '加载分支列表失败': 'Failed to load branches',
+  '验证授权信息失败': 'Failed to verify authorization',
+  '无法发起网页授权': 'Could not start web authorization',
+  '请输入有效的个人访问令牌（PAT）': 'Enter a valid Personal Access Token (PAT)',
+  '请输入有效的 owner/repo 或平台完整仓库地址': 'Enter a valid owner/repo or full repository URL',
+  '无法验证该仓库': 'Could not verify this repository',
+  '请输入仓库名称': 'Enter a repository name',
+  '创建仓库失败': 'Failed to create repository',
+  '完成连接失败': 'Failed to complete connection',
+  'AtomGit OAuth 授权范围覆盖账号下可访问仓库，不等同于单仓库服务端权限隔离。': 'AtomGit OAuth grants access to repositories visible to your account rather than isolating a single repository server-side.',
+  '实验性只读模式：AtomGit 官方 REST API 目前仅提供单文件写入接口，不支持批量原子提交与分支级 HEAD 锁定。为避免产生半成品提交或覆盖他人修改，网页端已禁用多文件推送；如需完整提交与推送，请在桌面端使用“本地 Git”。': 'Experimental read-only mode: the AtomGit REST API only provides single-file writes without batch atomic commits or branch HEAD locking. Multi-file push is disabled on web to avoid partial commits or overwrites; use Local Git on desktop for full commit and push support.',
+  'AtomGit 登录授权已失效，请重新连接（本地草稿与暂存修改已保留）': 'AtomGit authorization expired. Reconnect to continue (local drafts and staged changes are preserved).',
+  'AtomGit 凭据无效或已过期，请重新授权（本地草稿已保留）': 'AtomGit credentials are invalid or expired. Reauthorize to continue (local drafts are preserved).',
+  'AtomGit 拒绝访问，请确认账号或令牌权限': 'AtomGit denied access. Check your account or token permissions.',
+  '找不到 AtomGit 仓库、分支或文件，请检查地址与权限': 'Could not find the AtomGit repository, branch or file. Check the address and permissions.',
+  '该 AtomGit 文件暂不支持直接缓存': 'This AtomGit file cannot be cached directly yet.',
+  'AtomGit 官方 REST API 暂不支持批量原子提交。为保护数据一致性，网页端已将 AtomGit 设为只读模式（可浏览、搜索、查看历史与本地草稿）；如需提交推送，请在桌面端使用“本地 Git”。': 'AtomGit REST API does not support batch atomic commits yet. Web mode is read-only (browse, search, history and local drafts); use Local Git on desktop to commit and push.',
+  'AtomGit 官方 REST API 暂不支持批量原子提交。为保护数据一致性，网页端已将 AtomGit 设为只读模式；如需提交推送，请在桌面端使用“本地 Git”。': 'AtomGit REST API does not support batch atomic commits yet. Web mode is read-only; use Local Git on desktop to commit and push.',
+  'Gitee OAuth 授权范围（user_info projects）覆盖账号下全部可访问仓库，不等同于单仓库服务端权限隔离；应用内仅操作你选中的仓库。': 'Gitee OAuth (user_info projects) grants access to all accessible repositories rather than isolating a single repository server-side. The app only operates on the repository you select.',
+  'Gitee 通过官方 POST /commits 接口支持单次批量提交，但不提供分支级 expected_head 原子锁；同步前会校验远程 HEAD 并尽量携带文件级版本标识。': 'Gitee supports single batch commits via POST /commits without a branch-level expected_head lock. Sync checks remote HEAD and includes file versions when available.',
+  'Gitee 登录授权已失效，请重新连接（本地草稿与暂存修改已保留）': 'Gitee authorization expired. Reconnect to continue (local drafts and staged changes are preserved).',
+  'Gitee 凭据无效或已过期，请重新授权（本地草稿与暂存修改已保留）': 'Gitee credentials are invalid or expired. Reauthorize to continue (local drafts and staged changes are preserved).',
+  'Gitee 拒绝访问，请确认账号或令牌具备 projects 读写权限': 'Gitee denied access. Check that your account or token has projects read/write permission.',
+  '找不到 Gitee 仓库、分支或文件，请检查地址与权限': 'Could not find the Gitee repository, branch or file. Check the address and permissions.',
+  'Gitee 远程仓库已发生变化，请刷新后再推送': 'The Gitee remote repository changed. Refresh before pushing.',
+  '仓库文件列表过大，Gitee 返回了不完整结果': 'The repository file list is too large; Gitee returned an incomplete result.',
+  '该 Gitee 文件暂不支持直接缓存': 'This Gitee file cannot be cached directly yet.',
+  'GitHub App 遵循最小权限原则（Metadata 只读，Contents 读写），创建新仓库请前往 GitHub 页面完成后刷新列表。': 'GitHub App follows least privilege (read-only Metadata, read/write Contents). Create new repositories on GitHub, then refresh the list.',
+  'GitHub 登录授权已失效，请重新连接（本地草稿与暂存修改已保留）': 'GitHub authorization expired. Reconnect to continue (local drafts and staged changes are preserved).',
+  'GitHub 凭据无效或已过期，请重新授权（本地草稿与暂存修改已保留）': 'GitHub credentials are invalid or expired. Reauthorize to continue (local drafts and staged changes are preserved).',
+  'GitHub 拒绝访问，请确认账号或令牌具有 Contents 读写权限': 'GitHub denied access. Check that your account or token has Contents read/write permission.',
+  '找不到仓库、分支或文件，请检查绑定信息与授权范围': 'Could not find the repository, branch or file. Check the binding and access permissions.',
+  '远程仓库已发生变化，请刷新后再推送': 'The remote repository changed. Refresh before pushing.',
+  '仓库文件列表过大，GitHub 返回了不完整结果': 'The repository file list is too large; GitHub returned an incomplete result.',
+  '该 Markdown 文件暂不支持直接缓存': 'This Markdown file cannot be cached directly yet.',
+  '该历史版本暂不支持直接打开': 'This historical version cannot be opened directly.',
+  '未知作者': 'Unknown author',
+  '没有需要推送的修改': 'No changes to push',
+  '远程分支在缓存后已有新提交。为避免覆盖其他设备的修改，请刷新仓库并重新下载相关文件。': 'The remote branch has new commits since caching. Refresh the repository and re-download affected files to avoid overwriting changes.',
+  '通过桌面端系统 Git 命令直接读写本地仓库，支持 GitHub、Gitee、AtomGit 等任意标准 Git 远程仓库。': 'Reads and writes local repositories using system Git on desktop, supporting GitHub, Gitee, AtomGit and any standard Git remote.',
+  '本地 Git 仅在 markmap++ 桌面版中可用': 'Local Git is only available in the markmap++ desktop app.',
+  '本地工作区': 'Local workspace',
+  '当前部署未配置 OAuth 授权服务，请使用手动访问令牌（PAT）连接或配置授权 Worker。': 'This deployment does not have an OAuth service configured. Connect with a Personal Access Token (PAT) or configure an auth worker.',
+  '当前部署未配置 GitHub App Client ID，请使用手动访问令牌连接。': 'This deployment does not have a GitHub App Client ID configured. Connect with a Personal Access Token.',
+  '缺少刷新令牌，请重新授权连接（本地草稿已保留）': 'Missing refresh token. Reauthorize to continue (local drafts are preserved).',
+  'GitHub 授权已失效，请重新连接': 'GitHub authorization expired. Reconnect to continue.',
+  '登录授权已过期，请重新连接（本地草稿已保留）': 'Authorization expired. Reconnect to continue (local drafts are preserved).',
+  '未找到可刷新的授权凭据，请重新授权连接': 'No refreshable credentials found. Reauthorize to continue.',
+  '授权会话已过期或不存在，请重新发起连接': 'Authorization session expired or missing. Start the connection again.',
+  '授权回调缺少授权码': 'Authorization callback is missing the code parameter.',
+  '授权状态校验失败（可能存在 CSRF 或重放风险），请重试': 'Authorization state check failed (possible CSRF or replay). Please retry.',
+  '授权回调平台与发起会话不匹配，已阻止连接': 'Callback provider did not match the active session. Connection blocked.',
+  '桌面端回调中转地址校验失败，已阻止不安全的重定向': 'Desktop callback relay URL validation failed. Unsafe redirect blocked.',
+  '回调地址校验失败，已阻止不安全的重定向': 'Callback URL validation failed. Unsafe redirect blocked.',
+  '授权响应中缺少 access_token': 'Authorization response is missing access_token.',
+  '授权凭据已丢失，请重新连接（本地草稿已保留）': 'Authorization credentials are missing. Reconnect to continue (local drafts are preserved).',
+  '登录授权已过期，请重新授权连接（本地草稿与暂存修改已保留）': 'Authorization expired. Reauthorize to continue (local drafts and staged changes are preserved).',
+  '设备授权轮询失败': 'Device authorization polling failed',
+  '已取消设备授权': 'Device authorization canceled',
+  '设备授权码已过期，请重新发起授权': 'Device verification code expired. Start authorization again.',
+  '你已在浏览器中拒绝授权': 'Authorization was denied in the browser.',
+  '无法打开本地缓存': 'Could not open local cache',
+  '本地设置操作失败': 'Local settings operation failed',
+  '本地设置操作已取消': 'Local settings operation canceled',
+  '本地缓存操作失败': 'Local cache operation failed',
+  '本地缓存操作已取消': 'Local cache operation canceled',
+  '把阅读体验调到合适状态，再选择适合用途的输出格式。': 'Tune the reading experience, then pick an output format for your needs.',
+  '只读': 'Read-only',
+  '实验性': 'Experimental',
+  '选择仓库位置': 'Choose repository location',
+  '正在渲染 Mermaid…': 'Rendering Mermaid…',
+  '尚未绑定 GitHub 仓库': 'No remote repository connected',
+  '绑定后可浏览 Markdown 文件并在本地暂存修改。': 'Connect a repository to browse Markdown files and stage edits locally.',
+  '不保存': "Don't save",
+  '不保存并退出会丢弃这些标签页中尚未写入磁盘或下载的内容。': 'Closing without saving will discard changes in these tabs that have not been written to disk or downloaded.',
+  '继续编辑': 'Keep editing',
+  '不保存并退出': 'Quit without saving',
+  '关闭 markmap++？': 'Quit markmap++?',
+  '纯黑': 'Pure black',
+  '无法读取图片资源': 'Could not load image asset',
+  '未命名': 'Untitled',
+  'Mermaid 图表语法无法渲染': 'Mermaid diagram syntax could not be rendered',
+  'Mermaid SVG 尚未准备好': 'Mermaid SVG is not ready yet',
+  '仓库与 Agent': 'Repository & Agent',
+  '暂无提交': 'No commits yet',
+  '切换分支': 'Switch branch',
+  '查看 commit 阶段时不能放弃当前分支修改': 'Cannot discard current branch changes while viewing a commit snapshot',
+  '已拉取并同步': 'Fetched and synced',
+  '向前滚动标签页': 'Scroll tabs left',
+  '向后滚动标签页': 'Scroll tabs right',
+  'GitHub 仓库': 'GitHub repository',
+  '下载 Mermaid 副本': 'Download Mermaid copy',
+  '下载 Markdown 副本': 'Download Markdown copy',
+  '发布当前分支到远程': 'Publish current branch to remote',
+  '授权完成但获取令牌失败': 'Authorization finished, but failed to retrieve token',
+  '无法读取本地 GitHub 配置': 'Could not read local GitHub configuration',
+  '目标分支已切换或正在查看历史版本。': 'The target branch switched or you are viewing a historical version.',
+  '原文已变化，请重新生成 Diff。': 'Source text changed. Regenerate the diff.',
+  '请先绑定并刷新 GitHub 仓库': 'Connect and refresh a GitHub repository first',
+  '请先绑定 GitHub 仓库': 'Connect a GitHub repository first',
+  '读取仓库笔记失败': 'Failed to read repository notes',
+  '连接仓库失败': 'Failed to connect repository',
+  '网页端不能直接打开本地文件夹，请使用桌面应用。': 'Web browsers cannot open local folders directly. Use the desktop app.',
+  '打开本地文件夹失败': 'Failed to open local folder',
+  '复制本地文件失败': 'Failed to copy local file',
+  '重命名失败': 'Rename failed',
+  '移动本地文件失败': 'Failed to move local file',
+  '文档文件名需要以 .md、.markdown、.mmd 或 .mermaid 结尾': 'Document filenames must end in .md, .markdown, .mmd or .mermaid',
+  '删除本地文件失败': 'Failed to delete local file',
+  '放弃文件修改失败': 'Failed to discard file changes',
+  '编辑器原文已变化，请重新生成 Diff。': 'Editor content changed. Regenerate the diff.',
+  '写入本地仓库失败': 'Failed to write to local repository',
+  '当前文件或原文已变化，请重新生成 Diff。': 'The current file or source text changed. Regenerate the diff.',
+  '目标分支已切换。': 'The target branch switched.',
+  '保存 Markdown 失败': 'Failed to save Markdown',
+  '自动保存 Markdown 失败': 'Failed to auto-save Markdown',
+  '创建本地提交失败': 'Failed to create local commit',
+  '推送本地仓库失败': 'Failed to push local repository',
+  '下载文件失败': 'Failed to download file',
+  '已复制所选文字': 'Copied selected text',
+  '另存失败': 'Save as failed',
+  '名称无效，文档文件必须以 .md、.markdown、.mmd 或 .mermaid 结尾': 'Invalid name. Document files must end in .md, .markdown, .mmd or .mermaid',
+  '请先打开本地文件夹': 'Open a local folder first',
+  '请先绑定 Git 仓库': 'Connect a Git repository first',
+  '当前平台处于只读模式，已禁用多文件推送以保护数据一致性。': 'This platform is read-only; multi-file push is disabled to preserve data consistency.',
+  '推送失败': 'Push failed',
+  '下载历史文件失败': 'Failed to download historical file',
+  '继续使用该工作区对话可能出现问题。当前设备没有找到对应的远程仓库配置。': 'Continuing this workspace conversation may cause issues. No matching remote repository configuration was found on this device.',
+  '继续使用该工作区对话可能出现问题。当前设备没有找到根目录完全匹配的本地文件夹。': 'Continuing this workspace conversation may cause issues. No local folder with an exact matching root directory was found on this device.',
+  '继续使用该工作区对话可能出现问题。独立文件在当前设备上没有找到完全匹配的来源。': 'Continuing this workspace conversation may cause issues. No matching standalone file source was found on this device.',
+  '下划线（HTML 扩展）': 'Underline (HTML extension)',
+  '反向链接': 'Backlinks',
+  '出站链接': 'Outgoing links',
+  '还没有其他笔记链接到这里。': 'No other notes link here yet.',
+  '这篇笔记还没有仓库内链接。': 'This note has no repository links yet.',
+  '关闭笔记链接': 'Close note links',
+  '导入对话失败': 'Could not import conversations',
+  '导入配置失败': 'Could not import settings',
+  '继续使用该工作区对话可能出现问题。': 'Continuing this workspace conversation may cause issues.',
+  '继续使用该工作区对话可能出现问题。当前应用找不到与它完全匹配的工作区。': 'Continuing this workspace conversation may cause issues. No exact matching workspace was found in this app.',
+  '新对话': 'New conversation',
+  '应用提案失败': 'Failed to apply proposal',
+  '结合这些笔记和你的知识，找出三个值得继续探索的关联。': 'Using these notes and your knowledge, identify three connections worth exploring further.',
+  '检查当前笔记的逻辑缺口，补充我可能忽略的背景知识。': 'Check the current note for logic gaps and add background context I might have missed.',
+  '整理当前笔记的结构，保留原意并提升可读性。': 'Reorganize the current note structure while preserving its meaning and improving readability.',
+  'Base URL 必须是有效的 HTTP(S) 服务地址，且不能包含凭据、查询参数或片段。': 'Base URL must be a valid HTTP(S) URL without credentials, query parameters or fragments.',
+  '请先选择或填写模型名称。': 'Select or enter a model name first.',
+  '请先填写 Base URL。': 'Enter a Base URL first.',
+  '请先在 AI 配置中填写 API 密钥。': 'Enter an API key in AI settings first.',
+  '当前模型的 API 格式无法在此应用使用。': 'This model’s API format is not supported in this app.',
+  '检查了实时工作区状态': 'Checked live workspace status',
+  '空关键词': 'empty keyword',
+  '读取了仓库 Git 历史': 'Read repository Git history',
+  '模型请求失败。': 'Model request failed.',
+  '模型输出达到上限。请提高输出 Token 上限或缩小任务范围。': 'Model output hit the token limit. Increase max tokens or narrow the task.',
+  '已生成待审核的笔记修改方案。': 'Generated note change proposals for review.',
+  '没有收到模型回复。': 'No response received from the model.',
+  '模型未完整结束工具调用，请重试。': 'The model did not finish the tool call cleanly. Please retry.',
+  '该工具在当前范围不可用。': 'This tool is unavailable in the current scope.',
+  '这项读取的结果已在本轮返回。请使用已有结果继续。': 'This read result was already returned in this turn. Continue using the existing result.',
+  '工具调用失败。': 'Tool call failed.',
+  'Agent 已达到工具轮数上限。请缩小任务范围后重试。': 'Agent reached the tool-step limit. Narrow the task and try again.',
+  '连接失败。': 'Connection failed.',
+  '无': 'None',
 }
 
 const agentTranslations: Record<string, string> = {
@@ -1116,8 +1353,12 @@ export function detectLocale(): Locale {
   return navigator.language.toLowerCase().startsWith('zh') ? 'zh-CN' : 'en-US'
 }
 
-export function translate(locale: Locale, source: string) {
+function translateExact(locale: Locale, source: string) {
   return locale === 'en-US' ? translations[source] || agentTranslations[source] || source : source
+}
+
+export function translate(locale: Locale, source: string) {
+  return translateUiText(locale, source)
 }
 
 const originalText = new WeakMap<Text, { source: string; localized: string }>()
@@ -1128,7 +1369,7 @@ function translateUiText(locale: Locale, value: string) {
   const trailing = value.match(/\s*$/)?.[0] || ''
   const core = value.slice(leading.length, value.length - trailing.length || undefined)
   if (!core) return value
-  let translated = translate(locale, core)
+  let translated = translateExact(locale, core)
   if (locale === 'en-US') {
     translated = translated
       .replace(/^(\d+) 个打开的文档$/, '$1 open documents')
@@ -1137,6 +1378,8 @@ function translateUiText(locale: Locale, value: string) {
       .replace(/^(\d+) 行$/, '$1 lines')
       .replace(/^(\d+) 字符$/, '$1 characters')
       .replace(/^第 (\d+) 行$/, 'Line $1')
+      .replace(/^第 (\d+) 行 · (.+)$/, 'Line $1 · $2')
+      .replace(/^跳转到第 (\d+) 行$/, 'Jump to line $1')
       .replace(/^查看第 (\d+) 条：/, 'View tip $1: ')
       .replace(/^关闭 (.+)$/, 'Close $1')
       .replace(/^导出 (.+)$/, 'Export $1')
@@ -1149,15 +1392,31 @@ function translateUiText(locale: Locale, value: string) {
       .replace(/^1 个文档$/, '1 document')
       .replace(/^(\d+) 个文档$/, '$1 documents')
       .replace(/^(\d+) 个修改$/, '$1 changes')
+      .replace(/^(\d+) 个 Markdown$/, '$1 Markdown file(s)')
+      .replace(/^已索引 (\d+) \/ (\d+) 篇笔记$/, 'Indexed $1 / $2 notes')
       .replace(/^已读取 (\d+)\/(\d+) 个 Markdown 文件$/, '$1/$2 Markdown files loaded')
+      .replace(/^已读取 (\d+) 个 Markdown 文件，AI 现在可编辑整个仓库。$/, 'Loaded $1 Markdown file(s). AI can now edit the full repository.')
+      .replace(/^尚未读取 (.+)，请先将该笔记加载到本地。$/, '$1 has not been loaded yet. Load it locally first.')
       .replace(/^(\d+) 项待处理$/, '$1 pending')
       .replace(/^(\d+) 个本地修改待提交$/, '$1 local changes pending')
+      .replace(/^(\d+) 个文件有未保存的修改$/, '$1 file(s) have unsaved changes')
+      .replace(/^(\d+) 个文件已暂存但未推送$/, '$1 file(s) staged but not pushed')
       .replace(/^折叠 (\d+) 行未修改内容$/, 'Collapse $1 unchanged lines')
       .replace(/^已导出 (\d+) 条对话历史。$/, 'Exported $1 conversation(s).')
       .replace(/^已导入 (\d+) 条对话，并与现有历史合并。$/, 'Imported $1 conversation(s) and merged them with existing history.')
       .replace(/^已获取 (\d+) 个模型。$/, 'Fetched $1 model(s).')
+      .replace(/^已按 GitHub 要求调整轮询间隔为 (\d+) 秒…$/, 'Adjusted polling interval to $1s per GitHub request…')
+      .replace(/^已创建私有仓库 (.+)$/, 'Created private repository $1')
+      .replace(/^当前部署未配置 (.+) 的公开 Client ID，请使用手动访问令牌连接。$/, 'This deployment does not have a public Client ID configured for $1. Connect with a Personal Access Token.')
+      .replace(/^(.+) 请求过于频繁或触发限流，请在约 (\d+) 秒后重试$/, '$1 rate limit reached. Retry in about $2s.')
+      .replace(/^(.+) 请求过于频繁或触发限流$/, '$1 rate limit reached.')
+      .replace(/^(.+) 凭据无效或已过期，请重新授权（本地草稿与暂存修改已保留）$/, '$1 credentials are invalid or expired. Reauthorize to continue (local drafts and staged changes are preserved).')
+      .replace(/^(.+) 应用授权已被撤销或该仓库未在授权范围内（本地草稿已保留）$/, '$1 app authorization was revoked or this repository is out of scope (local drafts are preserved).')
+      .replace(/^(.+) 拒绝访问，请确认账号或令牌具备仓库读写权限$/, '$1 denied access. Check that your account or token has repository read/write permission.')
+      .replace(/^找不到 (.+) 仓库、分支或文件，请检查地址与授权范围$/, 'Could not find the $1 repository, branch or file. Check the address and access scope.')
+      .replace(/^(.+) 服务暂时不可用（(\d+)）$/, '$1 service temporarily unavailable ($2)')
+      .replace(/^(.+) 请求失败$/, '$1 request failed')
       .replace(/^远端有 (\d+) 个新提交 · 请先同步$/, '$1 new remote commit(s) · sync first')
-      .replace(/^((?:\d+) 个本地提交待推送)$/, '$1')
       .replace(/^(\d+) 个本地提交待推送$/, '$1 local commit(s) ready to push')
       .replace(/^推送 (\d+) 个本地提交$/, 'Push $1 local commit(s)')
       .replace(/^自动生成说明并提交 (\d+) 个 Markdown 变更$/, 'Auto-generate a message and commit $1 Markdown change(s)')
@@ -1169,6 +1428,9 @@ function translateUiText(locale: Locale, value: string) {
       .replace(/^已复制 (.+)$/, 'Copied $1')
       .replace(/^已下载 (.+) 的副本$/, 'Downloaded a copy of $1')
       .replace(/^已切换到分支 (.+)$/, 'Switched to branch $1')
+      .replace(/^已切换到 (.+)$/, 'Switched to $1')
+      .replace(/^已切换授权方式，本地缓存与草稿已保留（(.+)）$/, 'Switched auth method; local cache and drafts were preserved ($1)')
+      .replace(/^已连接 (.+)$/, 'Connected to $1')
       .replace(/^已创建本地提交 (.+)$/, 'Created local commit $1')
       .replace(/^已暂存到 (.+)，点击仓库页“同步”后推送$/, 'Staged at $1. Click Sync in the repository view to push.')
       .replace(/^已同步远端更新，本地编辑内容保持不变$/, 'Remote updates synced; local edits were preserved')
@@ -1177,14 +1439,46 @@ function translateUiText(locale: Locale, value: string) {
       .replace(/^已提交并推送本地仓库$/, 'Committed and pushed the local repository')
       .replace(/^已放弃所有未提交的 Markdown 修改$/, 'Discarded all uncommitted Markdown changes')
       .replace(/^已放弃本地修改，并恢复到远程最新 commit$/, 'Discarded local changes and restored the latest remote commit')
+      .replace(/^已放弃 (.+) 的修改$/, 'Discarded changes in $1')
+      .replace(/^已重命名为 (.+)$/, 'Renamed to $1')
+      .replace(/^已移动 (.+)$/, 'Moved $1')
+      .replace(/^已删除 (.+)$/, 'Deleted $1')
+      .replace(/^已保存 (.+)$/, 'Saved $1')
+      .replace(/^已推送到 (.+)$/, 'Pushed to $1')
+      .replace(/^已推送：(.+)$/, 'Pushed: $1')
+      .replace(/^已链接到 (.+)$/, 'Linked to $1')
       .replace(/^已添加$/, 'Added')
       .replace(/^已重命名$/, 'Renamed')
       .replace(/^已移动$/, 'Moved')
       .replace(/^已删除$/, 'Deleted')
       .replace(/^已标记删除，点击同步后写入仓库$/, 'Marked for deletion; click Sync to write to the repository')
       .replace(/^远端领先 (\d+) 个提交，先同步后才能提交$/, 'Remote is ahead by $1 commit(s); sync before committing')
-      .replace(/^已读取 (\d+)\/(\d+) 个 Markdown 文件$/, '$1/$2 Markdown file(s) loaded')
-      .replace(/^折叠 (\d+) 行未修改内容$/, 'Collapse $1 unchanged lines')
+      .replace(/^查看 commit ([0-9a-f]+) · 文件打开后为独立缓存$/, 'Viewing commit $1 · opened files use an independent cache')
+      .replace(/^正在查看 commit ([0-9a-f]+) 的文件状态$/, 'Viewing file state at commit $1')
+      .replace(/^查看分支与提交历史 · 本地 ↑(\d+) ↓(\d+)$/, 'View branches and commit history · local ↑$1 ↓$2')
+      .replace(/^查看分支与提交历史$/, 'View branches and commit history')
+      .replace(/^笔记链接 · (\d+) 个反向链接$/, 'Note links · $1 backlink(s)')
+      .replace(/^打开笔记链接面板，(\d+) 个反向链接$/, 'Open note links panel, $1 backlink(s)')
+      .replace(/^移动到 (.+)$/, 'Move to $1')
+      .replace(/^为“(.+)”添加链接$/, 'Add link for “$1”')
+      .replace(/^收起 (.+) 的标题$/, 'Collapse headings for $1')
+      .replace(/^展开 (.+) 的标题$/, 'Expand headings for $1')
+      .replace(/^保存对“(.+)”的修改？$/, 'Save changes to “$1”?')
+      .replace(/^当前仓库还有 (\d+) 个未提交的本地修改。移除绑定不会删除本地缓存，但建议先同步或确认继续？$/, 'This repository still has $1 uncommitted local change(s). Unbinding keeps your local cache—continue anyway?')
+      .replace(/^确定删除“(.+)”吗？此操作会修改磁盘中的文件。$/, 'Delete “$1”? This modifies files on disk.')
+      .replace(/^确定删除“(.+)”吗？修改将在下次同步时推送。$/, 'Delete “$1”? The change will be pushed on the next sync.')
+      .replace(/^放弃“(.+)”的未提交修改？$/, 'Discard uncommitted changes in “$1”?')
+      .replace(/^放弃“(.+)”的本地修改？$/, 'Discard local changes in “$1”?')
+      .replace(/^找不到仓库笔记：(.+)$/, 'Repository note not found: $1')
+      .replace(/^请输入 (Mermaid|Markdown) 文件名$/, 'Enter a $1 filename')
+      .replace(/^“(.+)”已存在，请换一个文件名$/, '“$1” already exists. Choose a different filename.')
+      .replace(/^目标位置已存在 (.+)$/, '$1 already exists at the destination.')
+      .replace(/^已复制到本地暂存区，并更新 (\d+) 处笔记链接$/, 'Copied to local staging and updated $1 note link(s)')
+      .replace(/^已移动到本地暂存区，并更新 (\d+) 处笔记链接$/, 'Moved to local staging and updated $1 note link(s)')
+      .replace(/^已复制到本地暂存区$/, 'Copied to local staging')
+      .replace(/^已移动到本地暂存区$/, 'Moved to local staging')
+      .replace(/^待提交内容已变化：(.+)$/, 'Pending content changed: $1')
+      .replace(/^(.+)（可在仓库设置中点击“切换授权方式”重新授权，所有本地草稿已保留）$/, '$1 (Click “Switch authorization method” in Repository settings to reauthorize; all local drafts are preserved.)')
       .replace(/^已应用 (.+)。$/, 'Applied $1.')
       .replace(/^已提交 Git 修改：(.+)$/, 'Committed Git changes: $1')
       .replace(/^已思考（用时 (\d+)s）$/, 'Thought for $1s')
@@ -1194,8 +1488,19 @@ function translateUiText(locale: Locale, value: string) {
       .replace(/^(.+) · (\d+) 个本地修改待提交$/, '$1 · $2 local changes pending')
       .replace(/^有 (\d+) 个文件应用失败，已暂停自动提交。$/, '$1 file(s) failed to apply; automatic commit paused.')
       .replace(/^已生成 (\d+) 个待审核文件修改，请在回答气泡里确认。$/, 'Generated $1 file change proposal(s). Review them in the answer bubble.')
+      .replace(/^已生成 (\d+) 个待审核文件修改。$/, 'Generated $1 file change proposal(s) for review.')
       .replace(/^已按自动执行许可应用 (\d+) 个文件修改。$/, 'Applied $1 file change(s) with automatic execution enabled.')
       .replace(/^已应用 (\d+) 个文件，(\d+) 个失败，可在 Diff 记录中重试。$/, 'Applied $1 file(s); $2 failed. Retry them in the diff history.')
+      .replace(/^列出了笔记（(.+)）$/, 'Listed notes ($1)')
+      .replace(/^列出了笔记$/, 'Listed notes')
+      .replace(/^读取了 (.+) 的 Git 历史$/, 'Read Git history for $1')
+      .replace(/^读取了 (.+)$/, 'Read $1')
+      .replace(/^搜索了“(.+)”$/, 'Searched for “$1”')
+      .replace(/^提出了 (.+) 的新建方案$/, 'Proposed creating $1')
+      .replace(/^提出了 (.+) 的修改方案$/, 'Proposed editing $1')
+      .replace(/^调用了 (.+)$/, 'Called $1')
+      .replace(/^Mermaid 语法错误：(.+)$/, 'Mermaid syntax error: $1')
+      .replace(/^Mermaid 语法错误$/, 'Mermaid syntax error')
       .replace(/^AI 配置：(.+)$/, 'AI settings: $1')
       .replace(/^Frontmatter 正在控制：(.+?)。代码配置优先于此面板。$/, 'Controlled by Frontmatter: $1. Code settings take priority over this panel.')
       .replace(/^(.+) · 代码$/, '$1 · code')
@@ -1210,7 +1515,7 @@ function translateUiText(locale: Locale, value: string) {
 
 function isContentNode(node: Node) {
   const element = node.parentElement
-  return Boolean(element?.closest('.code-editor, .markdown-editor, #markmap-preview, .agent-markdown, .locale-toggle, textarea, input'))
+  return Boolean(element?.closest('.code-editor, .markdown-editor, .ProseMirror, #markmap-preview, .agent-markdown, .locale-toggle, textarea, input'))
 }
 
 export function syncUiLocale(locale: Locale) {
@@ -1232,7 +1537,7 @@ export function syncUiLocale(locale: Locale) {
     if (!(root instanceof Element)) return
     const elements = [root, ...Array.from(root.querySelectorAll<HTMLElement>('*'))]
     elements.forEach((element) => {
-      if (element.closest('.markdown-editor, #markmap-preview, .agent-markdown')) return
+      if (element.closest('.markdown-editor, .ProseMirror, #markmap-preview, .agent-markdown')) return
       const attributes = ['title', 'aria-label', 'placeholder']
       const htmlElement = element as HTMLElement
       const stored = originalAttributes.get(htmlElement) || new Map<string, { source: string; localized: string }>()

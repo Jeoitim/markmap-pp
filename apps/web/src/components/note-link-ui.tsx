@@ -367,6 +367,7 @@ function FileGlyph() {
 }
 
 export function RepositoryLinkPicker({ selectionText, paths, indexes, onChoose, onCreate, onClose }: RepositoryLinkPickerProps) {
+  const { t } = useI18n()
   const [query, setQuery] = useState('')
   const [newPath, setNewPath] = useState('')
   const [creating, setCreating] = useState(false)
@@ -425,11 +426,11 @@ export function RepositoryLinkPicker({ selectionText, paths, indexes, onChoose, 
   }
   return <div className="link-picker-backdrop" onMouseDown={onClose}>
     <div ref={dialogRef} className="link-picker-dialog" role="dialog" aria-modal="true" aria-labelledby="link-picker-title" onMouseDown={(event) => event.stopPropagation()}>
-      <header><div><strong id="link-picker-title">链接到仓库笔记</strong><small>从文件树选择，需要时再展开标题</small></div><button onClick={onClose} aria-label="关闭链接选择器">×</button></header>
-      <div className="link-picker-selection" title={selectionText}>为“{selectionText}”添加链接</div>
-      <input className="link-picker-search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="搜索文件，或查找标题…" aria-label="搜索仓库笔记" />
-      <div className="link-picker-tree" role="tree" aria-label="仓库 Markdown 文件树">
-        <div className="link-picker-tree-root"><FolderGlyph /><span>仓库根目录</span><small>{paths.length} 个 Markdown</small></div>
+      <header><div><strong id="link-picker-title">{t('链接到仓库笔记')}</strong><small>{t('从文件树选择，需要时再展开标题')}</small></div><button onClick={onClose} aria-label={t('关闭链接选择器')}>×</button></header>
+      <div className="link-picker-selection" title={selectionText}>{t(`为“${selectionText}”添加链接`)}</div>
+      <input className="link-picker-search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder={t('搜索文件，或查找标题…')} aria-label={t('搜索仓库笔记')} />
+      <div className="link-picker-tree" role="tree" aria-label={t('仓库 Markdown 文件树')}>
+        <div className="link-picker-tree-root"><FolderGlyph /><span>{t('仓库根目录')}</span><small>{t(`${paths.length} 个 Markdown`)}</small></div>
         {treeRows.length ? treeRows.map((row) => {
           if (row.type === 'folder') {
             const expanded = Boolean(query.trim()) || !collapsedFolders.has(row.path)
@@ -438,12 +439,12 @@ export function RepositoryLinkPicker({ selectionText, paths, indexes, onChoose, 
           if (row.type === 'heading') return <button type="button" className="link-tree-row heading" role="treeitem" key={`${row.path}#${row.heading.slug}`} style={{ paddingLeft: 42 + row.depth * 18 + Math.max(0, row.heading.level - 1) * 8 }} onClick={() => onChoose({ path: row.path, heading: row.heading })}><span className="link-heading-level">H{row.heading.level}</span><span>{row.name}</span></button>
           const expanded = expandedFiles.has(row.path) || Boolean(query.trim() && row.headings.some((heading) => heading.text.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase())))
           return <div className="link-tree-file-row" role="treeitem" aria-expanded={row.headings.length ? expanded : undefined} key={`file:${row.path}`} style={{ paddingLeft: 10 + row.depth * 18 }}>
-            {row.headings.length ? <button type="button" className="link-tree-toggle" onClick={() => setExpandedFiles((current) => { const next = new Set(current); if (next.has(row.path)) next.delete(row.path); else next.add(row.path); return next })} aria-label={`${expanded ? '收起' : '展开'} ${row.name} 的标题`}><TreeChevron expanded={expanded} /></button> : <span className="link-tree-spacer" />}
-            <button type="button" className="link-tree-file-target" onClick={() => onChoose({ path: row.path })}><FileGlyph /><span><strong>{row.name}</strong><small>{pathParent(row.path) || '仓库根目录'}</small></span><em>链接文件</em></button>
+            {row.headings.length ? <button type="button" className="link-tree-toggle" onClick={() => setExpandedFiles((current) => { const next = new Set(current); if (next.has(row.path)) next.delete(row.path); else next.add(row.path); return next })} aria-label={t(`${expanded ? '收起' : '展开'} ${row.name} 的标题`)}><TreeChevron expanded={expanded} /></button> : <span className="link-tree-spacer" />}
+            <button type="button" className="link-tree-file-target" onClick={() => onChoose({ path: row.path })}><FileGlyph /><span><strong>{row.name}</strong><small>{pathParent(row.path) || t('仓库根目录')}</small></span><em>{t('链接文件')}</em></button>
           </div>
-        }) : <div className="link-picker-empty">没有匹配的 Markdown 文件或标题</div>}
+        }) : <div className="link-picker-empty">{t('没有匹配的 Markdown 文件或标题')}</div>}
       </div>
-      <footer><label><span>新建笔记并链接</span><span><input value={newPath} onChange={(event) => setNewPath(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') void create() }} placeholder="例如 doc/新笔记.md" /><button disabled={!newPath.trim() || creating} onClick={() => void create()}>{creating ? '创建中…' : '创建'}</button></span></label></footer>
+      <footer><label><span>{t('新建笔记并链接')}</span><span><input value={newPath} onChange={(event) => setNewPath(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') void create() }} placeholder={t('例如 doc/新笔记.md')} /><button disabled={!newPath.trim() || creating} onClick={() => void create()}>{t(creating ? '创建中…' : '创建')}</button></span></label></footer>
     </div>
   </div>
 }
@@ -478,11 +479,12 @@ interface NoteLinksPanelProps {
 }
 
 export function NoteLinksPanel(props: NoteLinksPanelProps) {
-  return <aside className={`note-links-panel ${props.embedded ? 'embedded' : ''}`} aria-label="笔记链接">
-    {!props.embedded && <header><div><strong>笔记链接</strong><small title={props.activePath}>{props.activePath}</small></div><button onClick={props.onClose} aria-label="关闭笔记链接">×</button></header>}
+  const { t } = useI18n()
+  return <aside className={`note-links-panel ${props.embedded ? 'embedded' : ''}`} aria-label={t('笔记链接')}>
+    {!props.embedded && <header><div><strong>{t('笔记链接')}</strong><small title={props.activePath}>{props.activePath}</small></div><button onClick={props.onClose} aria-label={t('关闭笔记链接')}>×</button></header>}
     {props.embedded && <div className="note-links-active-path" title={props.activePath}>{props.activePath}</div>}
-    <div className="note-links-coverage"><span>已索引 {props.indexedCount} / {props.totalCount} 篇笔记</span>{props.indexedCount < props.totalCount && <button disabled={props.loading} onClick={props.onIndexAll}>{props.loading ? '索引中…' : '索引全部'}</button>}</div>
-    <section><h3>反向链接 <b>{props.backlinks.length}</b></h3>{props.backlinks.length ? props.backlinks.map((entry, index) => <button key={`${entry.sourcePath}:${entry.line}:${index}`} onClick={() => props.onOpenBacklink(entry)}><span><strong>{entry.sourcePath}</strong><small>第 {entry.line} 行 · {entry.label}</small></span><em>↗</em></button>) : <p>还没有其他笔记链接到这里。</p>}</section>
-    <section><h3>出站链接 <b>{props.outgoing.length}</b></h3>{props.outgoing.length ? props.outgoing.map((entry, index) => <button className={entry.broken ? 'broken' : ''} key={`${entry.href}:${entry.line}:${index}`} onClick={() => props.onOpenOutgoing(entry)}><span><strong>{entry.label}</strong><small>{entry.broken ? entry.reason : entry.href}</small></span><em>{entry.broken ? '!' : '↗'}</em></button>) : <p>这篇笔记还没有仓库内链接。</p>}</section>
+    <div className="note-links-coverage"><span>{t(`已索引 ${props.indexedCount} / ${props.totalCount} 篇笔记`)}</span>{props.indexedCount < props.totalCount && <button disabled={props.loading} onClick={props.onIndexAll}>{t(props.loading ? '索引中…' : '索引全部')}</button>}</div>
+    <section><h3>{t('反向链接')} <b>{props.backlinks.length}</b></h3>{props.backlinks.length ? props.backlinks.map((entry, index) => <button key={`${entry.sourcePath}:${entry.line}:${index}`} onClick={() => props.onOpenBacklink(entry)}><span><strong>{entry.sourcePath}</strong><small>{t(`第 ${entry.line} 行 · ${entry.label}`)}</small></span><em>↗</em></button>) : <p>{t('还没有其他笔记链接到这里。')}</p>}</section>
+    <section><h3>{t('出站链接')} <b>{props.outgoing.length}</b></h3>{props.outgoing.length ? props.outgoing.map((entry, index) => <button className={entry.broken ? 'broken' : ''} key={`${entry.href}:${entry.line}:${index}`} onClick={() => props.onOpenOutgoing(entry)}><span><strong>{entry.label}</strong><small>{entry.broken ? entry.reason : entry.href}</small></span><em>{entry.broken ? '!' : '↗'}</em></button>) : <p>{t('这篇笔记还没有仓库内链接。')}</p>}</section>
   </aside>
 }
