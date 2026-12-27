@@ -26,6 +26,10 @@ PDF, SVG, PNG, JPEG and HTML are available. PDF opens the print dialog on the we
 
 In Mermaid document mode, the export panel offers the `.mmd` source plus SVG, PNG, JPEG and PDF. Mermaid PDF uses the current diagram size. Mermaid code-block previews only change the on-screen view; Markmap exports keep the original code block.
 
+## Large bitmap export guard
+
+Before allocating a canvas, PNG and JPEG exports validate the requested dimensions against conservative cross-browser limits: **16,384 px max edge** and **16,777,216 max total pixels** (~64 MiB single RGBA buffer). When the scaled output exceeds either limit, the export automatically downscales proportionally and displays the actual scale and pixel dimensions. Decode, CORS-taint, context or memory errors surface clear messages without producing empty files. Both mind-map and standalone Mermaid bitmap exports share this guard; SVG, PDF, HTML and Markdown remain unrestricted.
+
 ## Before exporting
 
 - Choose Markdown or Mermaid source when the result must remain editable.

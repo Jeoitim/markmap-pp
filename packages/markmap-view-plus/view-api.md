@@ -20,7 +20,8 @@
 
 | 属性 | 类型 | 说明 |
 |------|------|------|
-| `options` | `IMarkmapOptions` | 当前配置项（含默认值） |
+| `options` | `IMarkmapOptions` | 当前配置项（含默认值，新增 `layout: 'tree' \| 'two-sided'`） |
+| `diagnostics` | `IMarkmapDiagnostics` | 可选诊断计数器（默认 `enabled: false`，零额外开销） |
 | `state` | `IMarkmapState` | 运行时状态，包含 `id`、`data`、`rect`、`highlight` |
 | `svg` | `ID3SVGElement` | 根 SVG 的 D3 selection |
 | `styleNode` | `d3.Selection<HTMLStyleElement, ...>` | 注入样式的 `<style>` 节点 |
@@ -129,6 +130,15 @@ transition<T, U, P, Q>(sel: d3.Selection<T, U, P, Q>): d3.Transition<T, U, P, Q>
 ```
 
 为 D3 selection 附加持续时长为 `options.duration` 的过渡动画。
+
+### `getNodeSide(node)` / `invalidateMeasureCache()` / `interruptTransitions()` / `resetDiagnostics()`
+
+- `getNodeSide(node): 'left' | 'right'`：返回节点在当前布局中位于根节点左侧还是右侧（单侧模式恒为 `'right'`）。
+- `invalidateMeasureCache(): void`：清空节点 DOM 尺寸缓存并递增样式代次（字体或异步图片加载后调用）。
+- `interruptTransitions(): void`：立即中断进行中的视口与节点过渡动画，便于导出已落位几何。
+- `resetDiagnostics(): void`：重置 `diagnostics` 计数器。
+
+`renderData(originData?, update?)` 支持在 `update` 中传入 `{ mode?: 'update' | 'replace', anchorNode?: INode }`；显式 `toggleNode` 会自动传入 `anchorNode` 以保持锚点屏幕坐标不变。
 
 ### 折叠 / 展开
 

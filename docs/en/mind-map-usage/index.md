@@ -57,6 +57,8 @@ Use the document-mode button in the editor status bar to switch between Markdown
 Preview settings support:
 
 - Node font size.
+- **Layout mode**: **Single-sided tree** (default, expanding right) or **Two-sided mind map** (balances top-level branches by full-subtree leaf count without swapping sides on fold, including in exported offline HTML). Frontmatter `options.layout` overrides the panel preference.
+- Fold/expand viewport anchoring keeps the toggled node pinned on screen across non-1× zoom scales and rapid toggles; dragging or zooming immediately yields viewport control back to the user.
 - Noto Sans SC, Noto Serif SC, LXGW WenKai, Inter Variable and JetBrains Mono Variable.
 - Variable font weight where supported.
 - Showing or hiding the grid background.

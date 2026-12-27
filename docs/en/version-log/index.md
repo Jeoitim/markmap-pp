@@ -8,6 +8,15 @@ outline: deep
 
 This page records the main changes that have reached a released or stable baseline. For the current package and download links, see [Web and desktop apps](/en/app/).
 
+## 1.3.3
+
+Completed a rendering quality, interaction continuity, two-sided layout and bitmap-export safety update while preserving the existing D3 SVG/foreignObject, KaTeX, Mermaid, theme and bidirectional sync architecture:
+
+- **Safe large PNG/JPEG bitmap exports**: extracted unified sizing and rasterization helpers (`bitmap-export.ts`) that validate dimensions before canvas allocation (default caps: `16,384 px` max edge, `16,777,216` max pixels) across both mind-map and standalone Mermaid bitmap paths without double-scaling. Oversized exports automatically downscale proportionally and show the effective scale and pixel dimensions; failures surface clear localized errors without creating empty files. SVG, PDF, HTML and Markdown remain unrestricted.
+- **Render scheduling & performance**: batched all `foreignObject` DOM reads into a single read-only pass, added a content-and-style `MeasureCache` independent of shifting node IDs, and introduced a single rAF `CoalescedScheduler` that filters no-op `ResizeObserver` events and defers relayout while editing. Pan and zoom trigger zero layouts (`relayoutCalls = 0`) and only update transforms and active overlays; graphs with `>= 600` visible nodes bypass per-node transitions for responsiveness.
+- **Anchored fold/expand transitions**: explicit fold/expand captures the clicked node's live visual coordinates and compensates viewport translation in lockstep with node animations (verified in Chromium: `0 px` steady-state drift, `0.017–0.071 px` max mid-transition drift, `0 px` under `prefers-reduced-motion`). User drag/wheel immediately interrupts anchoring, and mid-animation exports flush to settled geometry.
+- **Balanced two-sided mind map layout**: added `layout: 'tree' | 'two-sided'` (default `'tree'`, with Frontmatter `options.layout` override precedence). Top-level branches split by full-subtree leaf count (ignoring fold state; ties favor the right side), mirroring left-side coordinates, links, fold circles and `+` overlays without flipping text. Folding never swaps branch sides, and exported offline interactive HTML preserves full two-sided collapse, zoom and fit behavior.
+
 ## 1.3.2
 
 Aligned pure-editor bottom bars, added independent per-region typography settings, completed localization across the Git repository wizard and UI, and fixed sidebar split-handle layering:
