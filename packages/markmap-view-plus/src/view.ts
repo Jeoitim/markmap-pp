@@ -25,6 +25,7 @@ import { defaultOptions, isMacintosh } from './constants';
 import css from './style.css?inline';
 import {
   ID3SVGElement,
+  IMarkmapDiagnostics,
   IMarkmapOptions,
   IMarkmapState,
   IMarkmapUpdateOptions,
@@ -75,6 +76,31 @@ export class Markmap {
   private _replaceRevealUntil = 0;
 
   private _deferredRelayoutTimer?: ReturnType<typeof setTimeout>;
+
+  /** Opt-in diagnostics counters (disabled by default; zero runtime overhead). */
+  diagnostics: IMarkmapDiagnostics = {
+    enabled: false,
+    renderDataCalls: 0,
+    relayoutCalls: 0,
+    domMeasureCount: 0,
+    cacheHits: 0,
+    cacheMisses: 0,
+    transitionCount: 0,
+    zoomEvents: 0,
+    lastVisibleNodes: 0,
+  };
+
+  /** Reset all diagnostics counters. */
+  resetDiagnostics(): void {
+    this.diagnostics.renderDataCalls = 0;
+    this.diagnostics.relayoutCalls = 0;
+    this.diagnostics.domMeasureCount = 0;
+    this.diagnostics.cacheHits = 0;
+    this.diagnostics.cacheMisses = 0;
+    this.diagnostics.transitionCount = 0;
+    this.diagnostics.zoomEvents = 0;
+    this.diagnostics.lastVisibleNodes = 0;
+  }
 
   /** Manages add / edit / delete overlays and node mutations. */
   private _actions: ActionManager;
@@ -218,6 +244,7 @@ export class Markmap {
 
   handleZoom = (e: any) => {
     const { transform } = e;
+    if (this.diagnostics.enabled) this.diagnostics.zoomEvents += 1;
     this.g.attr('transform', transform);
     this._actions.repositionOverlays();
   };
@@ -308,7 +335,9 @@ export class Markmap {
 
   private _relayout() {
     if (!this.state.data) return;
+    if (this.diagnostics.enabled) this.diagnostics.relayoutCalls += 1;
 
+    const diag = this.diagnostics;
     this.g
       .selectAll<SVGGElement, INode>(childSelector<SVGGElement>(SELECTOR_NODE))
       .selectAll<SVGForeignObjectElement, INode>(
@@ -316,6 +345,10 @@ export class Markmap {
       )
       .each(function (d) {
         const el = this.firstChild?.firstChild as HTMLDivElement;
+        if (diag.enabled) {
+          diag.domMeasureCount += 1;
+          diag.cacheMisses += 1;
+        }
         const newSize: [number, number] = [el.scrollWidth, el.scrollHeight];
         d.state.size = newSize;
       });
@@ -503,6 +536,7 @@ export class Markmap {
   }
 
   async renderData(originData?: INode, update?: IMarkmapUpdateOptions) {
+    if (this.diagnostics.enabled) this.diagnostics.renderDataCalls += 1;
     // Retarget motion from its current visual state during rapid edits instead
     // of queueing transitions that make cards and connectors flicker.
     this.g.selectAll('*').interrupt();
@@ -541,6 +575,7 @@ export class Markmap {
       if (parent) parentMap[item.state.id] = parent.state.id;
       nodes.push(item);
     });
+    if (this.diagnostics.enabled) this.diagnostics.lastVisibleNodes = nodes.length;
 
     const originMap: Record<number, number> = {};
     const sourceRectMap: Record<
@@ -1022,6 +1057,7 @@ export class Markmap {
     sel: d3.Selection<T, U, P, Q>,
     requestedDuration = this.options.duration,
   ): d3.Transition<T, U, P, Q> {
+    if (this.diagnostics.enabled) this.diagnostics.transitionCount += 1;
     const reduceMotion =
       typeof window !== 'undefined' &&
       window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;

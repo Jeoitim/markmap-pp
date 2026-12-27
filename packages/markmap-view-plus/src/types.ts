@@ -1,5 +1,17 @@
 import { INode, IPureNode } from 'markmap-common';
 
+export interface IMarkmapDiagnostics {
+  enabled: boolean;
+  renderDataCalls: number;
+  relayoutCalls: number;
+  domMeasureCount: number;
+  cacheHits: number;
+  cacheMisses: number;
+  transitionCount: number;
+  zoomEvents: number;
+  lastVisibleNodes: number;
+}
+
 export interface IMarkmapState {
   id: string;
   data?: INode;

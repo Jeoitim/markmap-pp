@@ -37,6 +37,7 @@
     "lint": "eslint",
     "lint:fix": "eslint --fix",
     "test": "vitest --run",
+    "test:web": "vitest --run --project markmap-plus-plus-web",
     "clean": "pnpm -r clean",
     "clean:node_modules": "del-cli node_modules apps/*/node_modules packages/*/node_modules",
     "build:types": "pnpm -r build:types",

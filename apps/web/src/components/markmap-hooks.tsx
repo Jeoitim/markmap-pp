@@ -1777,6 +1777,7 @@ export default function MarkmapHooks() {
   const imageRelayoutTimerRef = useRef<number | null>(null)
   const suppressRepositoryClickRef = useRef(false)
   const markmapRenderRef = useRef<Promise<void> | null>(null)
+  const markmapRenderSeqRef = useRef(0)
   const markmapMermaidImagesRef = useRef(new Map<string, MermaidDiagram>())
   const repositoryTouchGestureRef = useRef<{
     target: RepositoryTarget
@@ -4782,6 +4783,58 @@ export default function MarkmapHooks() {
   }, [markdown])
 
   useEffect(() => {
+    if (typeof window === 'undefined') return
+    const params = new URLSearchParams(window.location.search)
+    if (params.get('markmapBench') !== '1') return
+    const bridge = {
+      isReady: () => Boolean(mmRef.current && svgRef.current),
+      setMarkdown: (next: string, opts?: { immediate?: boolean }) => {
+        markdownRef.current = next
+        setMarkdown(next)
+        if (opts?.immediate) setRenderedMarkdown(next)
+      },
+      waitForRender: async (minSeq?: number) => {
+        const deadline = performance.now() + 30000
+        if (typeof minSeq === 'number') {
+          while (markmapRenderSeqRef.current < minSeq && performance.now() < deadline) {
+            await new Promise((r) => setTimeout(r, 16))
+          }
+        }
+        const p = markmapRenderRef.current
+        if (p) await p
+      },
+      getRenderSeq: () => markmapRenderSeqRef.current,
+      getMarkmap: () => mmRef.current,
+      getDiagnostics: () => mmRef.current ? { ...mmRef.current.diagnostics } : null,
+      resetDiagnostics: () => {
+        const mm = mmRef.current
+        if (!mm) return
+        mm.diagnostics.enabled = true
+        mm.resetDiagnostics()
+      },
+      setSettings: (patch: Partial<AppSettings>) => setSettings((current) => ({ ...current, ...patch })),
+      getSettings: () => settings,
+      setTransform: (x: number, y: number, k: number) => {
+        const mm = mmRef.current
+        const svg = svgRef.current
+        if (!mm || !svg) return
+        mm.handleZoom({ transform: { x, y, k, toString: () => `translate(${x},${y}) scale(${k})` } })
+      },
+      toggleBranchByIndex: async (index = 0, recursive = false) => {
+        const mm = mmRef.current
+        const root = mm?.getData()
+        if (!mm || !root) return false
+        const branch = (root.children || []).filter((child) => child.children?.length)[index]
+        if (!branch) return false
+        await mm.toggleNode(branch, recursive)
+        return true
+      },
+    };
+    (window as unknown as Record<string, unknown>).__MARKMAP_BENCH__ = bridge
+    return () => { delete (window as unknown as Record<string, unknown>).__MARKMAP_BENCH__ }
+  }, [settings])
+
+  useEffect(() => {
     if (activePanel !== 'help') return
     const moveWithKeyboard = (event: KeyboardEvent) => {
       if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
@@ -4973,6 +5026,7 @@ export default function MarkmapHooks() {
         if (!disposed && updateMode === 'replace' && width > 0 && height > 0) void mm.fit()
       }
     }
+    markmapRenderSeqRef.current += 1
     markmapRenderRef.current = render()
     return () => {
       disposed = true
