@@ -842,10 +842,14 @@ export class Markmap {
         (d) => d.state.key,
       );
     // Remove circles whose parent node no longer has children (e.g. after deleting the last child)
-    this.transition(mmCircle.exit<INode>())
-      .attr('r', 0)
-      .attr('stroke-width', 0)
-      .remove();
+    if (replacing) {
+      mmCircle.exit<INode>().remove();
+    } else {
+      this.transition(mmCircle.exit<INode>())
+        .attr('r', 0)
+        .attr('stroke-width', 0)
+        .remove();
+    }
     const mmCircleEnter = mmCircle
       .enter()
       .append('circle')
