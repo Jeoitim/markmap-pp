@@ -1294,7 +1294,7 @@ function loadSettings(): AppSettings {
       workspaceMode,
       previewFont,
       markmapNodeStyle: migrateMarkmapNodeStyle(stored),
-      markmapLayout: stored.markmapLayout === 'two-sided' || stored.markmapLayout === 'tree' ? stored.markmapLayout : defaultSettings.markmapLayout,
+      markmapLayout: stored.markmapLayout === 'two-sided' || stored.markmapLayout === 'org-chart' || stored.markmapLayout === 'tree' ? stored.markmapLayout : defaultSettings.markmapLayout,
       mermaidEnhancedTheme: typeof stored.mermaidEnhancedTheme === 'boolean' ? stored.mermaidEnhancedTheme : defaultSettings.mermaidEnhancedTheme,
       mermaidVerticalTimeline: typeof stored.mermaidVerticalTimeline === 'boolean' ? stored.mermaidVerticalTimeline : defaultSettings.mermaidVerticalTimeline,
       mermaidTimelineWidth: normalizeMermaidTimelineWidth(stored.mermaidTimelineWidth),
@@ -5392,6 +5392,9 @@ ${documentRenderConfig.style}
       content.querySelectorAll('table, th, td').forEach((element) => appendInlineStyle(element, `background-color:transparent !important`))
       content.querySelectorAll('th').forEach((element) => appendInlineStyle(element, `color:${textColor} !important`))
     })
+    const isOrgChart = documentNode.documentElement.getAttribute('data-layout') === 'org-chart'
+    const nodeStyleAttr = documentNode.documentElement.getAttribute('data-node-style') || ''
+    const isClassic = nodeStyleAttr === 'classic'
     const exportNodes = Array.from(documentNode.querySelectorAll('g.markmap-node[data-path]')).map((element) => {
       const transform = element.getAttribute('transform') || 'translate(0, 0)'
       const match = transform.match(/translate\(\s*(-?[\d.]+)[,\s]+(-?[\d.]+)/)
@@ -5401,32 +5404,72 @@ ${documentRenderConfig.style}
       if (foreignObject && extraHeight) foreignObject.setAttribute('height', String(height))
       const line = element.querySelector(':scope > line')
       const card = element.querySelector<SVGRectElement>(':scope > .markmap-node-card')
+      const nodeCenterAnchor = nodeStyleAttr === 'cards' || nodeStyleAttr === 'minimal' || Boolean(card) || !line
       if (line && extraHeight) {
         line.setAttribute('y1', String(height + .6875))
         line.setAttribute('y2', String(height + .6875))
       }
       if (card && extraHeight) card.setAttribute('height', String(height))
+      if (extraHeight) {
+        element.querySelectorAll(':scope > circle').forEach((circle) => {
+          const nextCy = isOrgChart
+            ? height + (isClassic ? .6875 : 0) + 4
+            : nodeCenterAnchor
+              ? height / 2
+              : height + .6875
+          circle.setAttribute('cy', String(nextCy))
+        })
+      }
       return { element, path: element.getAttribute('data-path') || '', x: match ? Number(match[1]) : 0, baseY: match ? Number(match[2]) : 0, height, extraHeight }
     })
     const exportNodeByPath = new Map(exportNodes.map((node) => [node.path, node]))
     const exportPositions = new Map<string, number>()
-    let exportVerticalOffset = 0
-    exportNodes.slice().sort((a, b) => a.baseY - b.baseY).forEach((node) => {
-      const nextY = node.baseY + exportVerticalOffset
-      exportPositions.set(node.path, nextY)
-      node.element.setAttribute('transform', `translate(${node.x}, ${nextY})`)
-      exportVerticalOffset += node.extraHeight
-    })
+    if (isOrgChart) {
+      // Shift org-chart nodes row-by-row by the tallest table expansion in prior rows
+      // so siblings remain horizontally aligned.
+      const rows = new Map<number, typeof exportNodes>()
+      exportNodes.forEach((node) => {
+        const rowKey = Math.round(node.baseY)
+        const list = rows.get(rowKey) || []
+        list.push(node)
+        rows.set(rowKey, list)
+      })
+      let rowOffset = 0
+      Array.from(rows.entries()).sort((a, b) => a[0] - b[0]).forEach(([, rowNodes]) => {
+        rowNodes.forEach((node) => {
+          const nextY = node.baseY + rowOffset
+          exportPositions.set(node.path, nextY)
+          node.element.setAttribute('transform', `translate(${node.x}, ${nextY})`)
+        })
+        rowOffset += Math.max(0, ...rowNodes.map((node) => node.extraHeight))
+      })
+    } else {
+      let exportVerticalOffset = 0
+      exportNodes.slice().sort((a, b) => a.baseY - b.baseY).forEach((node) => {
+        const nextY = node.baseY + exportVerticalOffset
+        exportPositions.set(node.path, nextY)
+        node.element.setAttribute('transform', `translate(${node.x}, ${nextY})`)
+        exportVerticalOffset += node.extraHeight
+      })
+    }
     documentNode.querySelectorAll<SVGPathElement>('.markmap-link[data-path]').forEach((link) => {
       const path = link.getAttribute('data-path') || ''
       const node = exportNodeByPath.get(path)
       const parent = exportNodeByPath.get(path.split('.').slice(0, -1).join('.'))
       const numbers = link.getAttribute('d')?.match(/-?[\d.]+/g)?.map(Number) || []
       if (!node || !parent || numbers.length < 8) return
-      const nodeStyleAttr = documentNode.documentElement.getAttribute('data-node-style') || ''
+      if (isOrgChart) {
+        const sx = numbers[0]
+        const sy = (exportPositions.get(parent.path) ?? parent.baseY) + parent.height + (isClassic ? .6875 : 0)
+        const tx = numbers[6]
+        const ty = exportPositions.get(node.path) ?? node.baseY
+        const midY = (sy + ty) / 2
+        link.setAttribute('d', `M${sx},${sy}C${sx},${midY},${tx},${midY},${tx},${ty}`)
+        return
+      }
       const centerAnchor = nodeStyleAttr === 'cards' || nodeStyleAttr === 'minimal' || Boolean(parent.element.querySelector(':scope > .markmap-node-card')) || !parent.element.querySelector(':scope > line')
-      const startY = (exportPositions.get(parent.path) || parent.baseY) + (centerAnchor ? parent.height / 2 : parent.height + .6875)
-      const endY = (exportPositions.get(node.path) || node.baseY) + (centerAnchor ? node.height / 2 : node.height + .6875)
+      const startY = (exportPositions.get(parent.path) ?? parent.baseY) + (centerAnchor ? parent.height / 2 : parent.height + .6875)
+      const endY = (exportPositions.get(node.path) ?? node.baseY) + (centerAnchor ? node.height / 2 : node.height + .6875)
       link.setAttribute('d', `M${numbers[0]},${startY}C${numbers[2]},${startY},${numbers[4]},${endY},${numbers[6]},${endY}`)
     })
     const liveInputs = Array.from(svgRef.current?.querySelectorAll<HTMLInputElement>('foreignObject input[type="checkbox"]') || [])
@@ -5459,19 +5502,23 @@ ${documentRenderConfig.style}
   if (!svg) return;
   const view = (svg.getAttribute('viewBox') || '0 0 100 100').split(/\\s+/).map(Number);
   const state = { x: view[0], y: view[1], width: view[2], height: view[3], base: view.slice() };
+  const isOrgChart = svg.getAttribute('data-layout') === 'org-chart';
   const nodeStyleAttr = svg.getAttribute('data-node-style') || '';
+  const isClassic = nodeStyleAttr === 'classic';
   const nodes = Array.from(svg.querySelectorAll('g.markmap-node[data-path]')).map((element) => {
     const transform = element.getAttribute('transform') || 'translate(0, 0)';
     const match = transform.match(/translate\\(\\s*(-?[\\d.]+)[,\\s]+(-?[\\d.]+)/);
     const foreignObject = element.querySelector('foreignObject');
     const card = element.querySelector(':scope > .markmap-node-card');
     const line = element.querySelector(':scope > line');
+    const foX = Number(foreignObject?.getAttribute('x') || 0);
+    const foW = Number(foreignObject?.getAttribute('width') || 80);
     return {
       element,
       path: element.getAttribute('data-path'),
       x: match ? Number(match[1]) : 0,
       baseY: match ? Number(match[2]) : 0,
-      width: Number(card?.getAttribute('width') || foreignObject?.getAttribute('width') || 80),
+      width: Number(card?.getAttribute('width') || (foW + foX * 2)),
       height: Number(card?.getAttribute('height') || foreignObject?.getAttribute('height') || 30),
       card: Boolean(card),
       centerAnchor: nodeStyleAttr === 'cards' || nodeStyleAttr === 'minimal' || Boolean(card) || !line,
@@ -5489,8 +5536,16 @@ ${documentRenderConfig.style}
       parent.children.push(node);
     }
   });
-  nodes.forEach((node) => node.children.sort((a, b) => a.baseY - b.baseY));
+  nodes.forEach((node) => node.children.sort((a, b) => isOrgChart ? a.x - b.x : a.baseY - b.baseY));
   const root = nodeByPath.get('1') || nodes.find((node) => !node.parent) || null;
+  let orgLevelGap = 44;
+  if (isOrgChart) {
+    const sample = nodes.find((node) => node.parent);
+    if (sample && sample.parent) {
+      const measured = sample.baseY - (sample.parent.baseY + sample.parent.height);
+      if (Number.isFinite(measured) && measured > 12) orgLevelGap = measured;
+    }
+  }
   const links = Array.from(svg.querySelectorAll('.markmap-link[data-path]')).map((element) => ({
     element,
     path: element.getAttribute('data-path'),
@@ -5537,6 +5592,48 @@ ${documentRenderConfig.style}
   const visibleChildren = (node) => (isCollapsed(node) ? [] : node.children);
   const calculateLayout = () => {
     const positions = new Map();
+    if (isOrgChart) {
+      const siblingGap = nodeStyleAttr === 'cards' ? 26 : 20;
+      const subtreeWidth = new Map();
+      const measure = (node) => {
+        const children = visibleChildren(node);
+        if (!children.length) {
+          subtreeWidth.set(node.path, node.width);
+          return node.width;
+        }
+        const totalChildren = children.reduce((sum, child) => sum + measure(child), 0) + siblingGap * (children.length - 1);
+        const w = Math.max(node.width, totalChildren);
+        subtreeWidth.set(node.path, w);
+        return w;
+      };
+      const place = (node, centerX, topY) => {
+        positions.set(node.path, { x: centerX - node.width / 2, y: topY });
+        const children = visibleChildren(node);
+        if (!children.length) return;
+        const totalChildren = children.reduce((sum, child) => sum + subtreeWidth.get(child.path), 0) + siblingGap * (children.length - 1);
+        let cursorX = centerX - totalChildren / 2;
+        const childY = topY + node.height + orgLevelGap;
+        children.forEach((child) => {
+          const cw = subtreeWidth.get(child.path);
+          place(child, cursorX + cw / 2, childY);
+          cursorX += cw + siblingGap;
+        });
+      };
+      if (root) {
+        measure(root);
+        place(root, root.x + root.width / 2, root.baseY);
+      } else {
+        const topNodes = nodes.filter((node) => !node.parent);
+        let cursorX = 0;
+        topNodes.forEach((node) => {
+          const w = measure(node);
+          place(node, cursorX + w / 2, node.baseY);
+          cursorX += w + siblingGap;
+        });
+      }
+      return positions;
+    }
+    const yPositions = new Map();
     const verticalGap = nodes.some((node) => node.card) ? 10 : 6;
     const layoutSide = (branchRoots) => {
       const leaves = [];
@@ -5544,7 +5641,7 @@ ${documentRenderConfig.style}
       const place = (node) => {
         const children = visibleChildren(node);
         if (!children.length) {
-          positions.set(node.path, cursor.value);
+          yPositions.set(node.path, cursor.value);
           leaves.push(node);
           cursor.value += node.height + verticalGap;
           return;
@@ -5552,16 +5649,16 @@ ${documentRenderConfig.style}
         children.forEach(place);
         const first = children[0];
         const last = children[children.length - 1];
-        const firstCenter = positions.get(first.path) + first.height / 2;
-        const lastCenter = positions.get(last.path) + last.height / 2;
-        positions.set(node.path, (firstCenter + lastCenter) / 2 - node.height / 2);
+        const firstCenter = yPositions.get(first.path) + first.height / 2;
+        const lastCenter = yPositions.get(last.path) + last.height / 2;
+        yPositions.set(node.path, (firstCenter + lastCenter) / 2 - node.height / 2);
       };
       branchRoots.forEach(place);
       if (root && leaves.length) {
-        const contentTop = Math.min(...leaves.map((node) => positions.get(node.path)));
-        const contentBottom = Math.max(...leaves.map((node) => positions.get(node.path) + node.height));
+        const contentTop = Math.min(...leaves.map((node) => yPositions.get(node.path)));
+        const contentBottom = Math.max(...leaves.map((node) => yPositions.get(node.path) + node.height));
         const offset = root.baseY + root.height / 2 - (contentTop + contentBottom) / 2;
-        const visit = (n) => { positions.set(n.path, positions.get(n.path) + offset); visibleChildren(n).forEach(visit); };
+        const visit = (n) => { yPositions.set(n.path, yPositions.get(n.path) + offset); visibleChildren(n).forEach(visit); };
         branchRoots.forEach(visit);
       }
     };
@@ -5572,10 +5669,14 @@ ${documentRenderConfig.style}
         if (rightBranches.length) layoutSide(rightBranches);
         if (leftBranches.length) layoutSide(leftBranches);
       }
-      positions.set(root.path, root.baseY);
+      yPositions.set(root.path, root.baseY);
     } else {
       layoutSide(nodes.filter((node) => !node.parent));
     }
+    yPositions.forEach((y, path) => {
+      const node = nodeByPath.get(path);
+      if (node) positions.set(path, { x: node.x, y });
+    });
     return positions;
   };
   const transitionDuration = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 0 : 260;
@@ -5593,11 +5694,19 @@ ${documentRenderConfig.style}
     const node = nodeByPath.get(link.path);
     const parent = node?.parent;
     if (!node || !parent) return null;
-    const parentY = positions.get(parent.path);
-    const nodeY = positions.get(node.path);
-    if (!Number.isFinite(parentY) || !Number.isFinite(nodeY)) return null;
-    const startY = parentY + (parent.centerAnchor ? parent.height / 2 : parent.height + .6875);
-    const endY = nodeY + (node.centerAnchor ? node.height / 2 : node.height + .6875);
+    const parentPos = positions.get(parent.path);
+    const nodePos = positions.get(node.path);
+    if (!parentPos || !nodePos || !Number.isFinite(parentPos.y) || !Number.isFinite(nodePos.y)) return null;
+    if (isOrgChart) {
+      const sx = parentPos.x + parent.width / 2;
+      const sy = parentPos.y + parent.height + (isClassic ? .6875 : 0);
+      const tx = nodePos.x + node.width / 2;
+      const ty = nodePos.y;
+      const midY = (sy + ty) / 2;
+      return [sx, sy, sx, midY, tx, midY, tx, ty];
+    }
+    const startY = parentPos.y + (parent.centerAnchor ? parent.height / 2 : parent.height + .6875);
+    const endY = nodePos.y + (node.centerAnchor ? node.height / 2 : node.height + .6875);
     const numbers = link.numbers;
     return [numbers[0], startY, numbers[2], startY, numbers[4], endY, numbers[6], endY];
   };
@@ -5605,12 +5714,13 @@ ${documentRenderConfig.style}
   const applyLayout = (animate = false) => {
     const positions = calculateLayout();
     const nodeAnimations = nodes.map((node) => {
-      const hidden = isHidden(node) || !Number.isFinite(positions.get(node.path));
+      const targetPos = positions.get(node.path);
+      const hidden = isHidden(node) || !targetPos;
       const current = readTransform(node.element, node.x, node.baseY);
       const opacity = readOpacity(node.element);
-      const targetY = hidden ? current.y : positions.get(node.path);
       const slideDir = node.side === 'left' ? -1 : 1;
-      const targetX = hidden && opacity > .01 ? current.x - 10 * slideDir : (hidden ? current.x : node.x);
+      const targetX = hidden ? (isOrgChart ? current.x : (opacity > .01 ? current.x - 10 * slideDir : current.x)) : targetPos.x;
+      const targetY = hidden ? (isOrgChart && opacity > .01 ? current.y - 10 : current.y) : targetPos.y;
       return { node, hidden, from: { ...current, opacity }, to: { x: targetX, y: targetY, opacity: hidden ? 0 : 1 } };
     });
     const linkAnimations = links.map((link) => {
@@ -6664,7 +6774,7 @@ ${documentRenderConfig.style}
                   {documentRenderConfig.optionKeys.length > 0 && <div className="settings-note code-options-note"><Icon name="check" /><span>{locale === 'en-US' ? `${t('Frontmatter 正在控制：')}${documentRenderConfig.optionKeys.join(', ')}${t('。代码配置优先于此面板。')}` : `Frontmatter 正在控制：${documentRenderConfig.optionKeys.join('、')}。代码配置优先于此面板。`}</span></div>}
                   <div className="preferences-section-heading"><strong>{t('思维导图显示')}</strong><small>{t('调整节点文字、层级颜色和布局表现。')}</small></div>
                   <div className={`field ${documentRenderConfig.theme !== undefined ? 'code-controlled' : ''}`}><span>{t('节点样式')}{documentRenderConfig.theme !== undefined && <b>{t('由代码控制')}</b>}</span><GlassSelect ariaLabel={t('节点样式')} value={effectiveMarkmapNodeStyle} disabled={documentRenderConfig.theme !== undefined} options={[{ value: 'cards', label: t('卡片（Cards）') }, { value: 'classic', label: t('经典（Classic）') }, { value: 'minimal', label: t('极简（Minimal）') }]} onChange={(value) => updateSettings('markmapNodeStyle', value === 'classic' || value === 'minimal' ? value : 'cards')} /><small>{t('独立于 12 套社区配色主题的节点形态；Frontmatter 中的 theme 会覆盖此设置。')}</small></div>
-                  <div className={`field ${documentRenderConfig.layout !== undefined ? 'code-controlled' : ''}`}><span>{t('布局模式')}{documentRenderConfig.layout !== undefined && <b>{t('由代码控制')}</b>}</span><GlassSelect ariaLabel={t('布局模式')} value={effectiveMarkmapLayout} disabled={documentRenderConfig.layout !== undefined} options={[{ value: 'tree', label: t('单侧树形') }, { value: 'two-sided', label: t('双侧导图') }]} onChange={(value) => updateSettings('markmapLayout', value === 'two-sided' ? 'two-sided' : 'tree')} /><small>{t('选择单侧向右展开或以根节点为中心的双侧平衡布局；Frontmatter 中的 options.layout 会覆盖此设置。')}</small></div>
+                  <div className={`field ${documentRenderConfig.layout !== undefined ? 'code-controlled' : ''}`}><span>{t('布局模式')}{documentRenderConfig.layout !== undefined && <b>{t('由代码控制')}</b>}</span><GlassSelect ariaLabel={t('布局模式')} value={effectiveMarkmapLayout} disabled={documentRenderConfig.layout !== undefined} options={[{ value: 'tree', label: t('单侧树形') }, { value: 'two-sided', label: t('双侧导图') }, { value: 'org-chart', label: t('组织结构图（自上而下）') }]} onChange={(value) => updateSettings('markmapLayout', value === 'two-sided' || value === 'org-chart' ? value : 'tree')} /><small>{t('选择单侧向右展开、双侧平衡布局或自上而下组织结构图；Frontmatter 中的 layout 会覆盖此设置。')}</small></div>
                   <div className="font-samples"><small>{t('字体预览')}{(codeFont.controlsFamily || codeFont.controlsSize || codeFont.controlsWeight) && ` · ${t('代码配置')}`}</small><span style={fontPreviewStyle}>{t('思维导图')} Mind Map 0123</span></div>
                   <div className={`field ${codeFont.controlsFamily ? 'code-controlled' : ''}`}><span>{t('字体')}{codeFont.controlsFamily && <b>{t('由代码控制')}</b>}</span><GlassSelect ariaLabel={t('字体')} value={settings.previewFont} disabled={codeFont.controlsFamily} options={Object.entries(previewFonts).map(([value, font]) => ({ value, label: font.label }))} onChange={(value) => updateSettings('previewFont', value as PreviewFont)} /></div>
                   <label className={`field ${codeFont.controlsSize ? 'code-controlled' : ''}`}><span>{t('节点字号')} <b>{codeFont.controlsSize ? `${effectiveFontSizeCss} · ${t('代码')}` : `${settings.previewFontSize}px`}</b></span><input type="range" min="12" max="28" value={settings.previewFontSize} disabled={codeFont.controlsSize} onChange={(event) => updateSettings('previewFontSize', Number(event.target.value))} /><small>{t('适应画布后，文字显示大小基本不变；字号主要影响节点排版和换行，通常无需调整。')}</small></label>

@@ -295,4 +295,92 @@ describe('computeMindmapLayout', () => {
         Math.round(baseOpts.spacingHorizontal / 2),
     );
   });
+
+  it('lays out org-chart top-down with centered parents, zero overlaps, and accurate bounds', () => {
+    const root = assignDepth(
+      makeNode(
+        'CEO',
+        [
+          makeNode(
+            'VP Eng',
+            [
+              makeNode('Frontend Lead', [makeNode('FE 1'), makeNode('FE 2')], [120, 30]),
+              makeNode('Backend Lead', [makeNode('BE 1')], [140, 38]),
+            ],
+            [110, 32],
+          ),
+          makeNode('VP Design', [makeNode('UX Research', [], [130, 34])], [105, 30]),
+          makeNode('VP Ops', [], [90, 28]),
+        ],
+        [140, 42],
+      ),
+    );
+
+    const { rect, effectiveLayout } = computeMindmapLayout(root, {
+      ...baseOpts,
+      layout: 'org-chart',
+    });
+
+    expect(effectiveLayout).toBe('org-chart');
+
+    const visible: INode[] = [];
+    const walk = (n: INode) => {
+      visible.push(n);
+      if (!n.payload?.fold) n.children.forEach(walk);
+    };
+    walk(root);
+
+    // Every child sits strictly below its parent with a positive vertical gap
+    const checkDepth = (parent: INode) => {
+      if (parent.payload?.fold) return;
+      for (const child of parent.children) {
+        expect(child.state.rect.y).toBeGreaterThan(
+          parent.state.rect.y + parent.state.rect.height + 20,
+        );
+        checkDepth(child);
+      }
+    };
+    checkDepth(root);
+
+    // Bounds tightly enclose all visible nodes
+    for (const node of visible) {
+      expect(node.state.rect.x).toBeGreaterThanOrEqual(rect.x1 - 0.01);
+      expect(node.state.rect.y).toBeGreaterThanOrEqual(rect.y1 - 0.01);
+      expect(node.state.rect.x + node.state.rect.width).toBeLessThanOrEqual(rect.x2 + 0.01);
+      expect(node.state.rect.y + node.state.rect.height).toBeLessThanOrEqual(rect.y2 + 0.01);
+    }
+
+    // Zero pairwise overlaps across all visible nodes
+    for (let i = 0; i < visible.length; i += 1) {
+      for (let j = i + 1; j < visible.length; j += 1) {
+        expect(rectsOverlap(visible[i].state.rect, visible[j].state.rect)).toBe(false);
+      }
+    }
+
+    // Siblings under VP Eng are ordered left-to-right and share the same row y
+    const vpEng = root.children[0];
+    expect(vpEng.children[0].state.rect.y).toBeCloseTo(vpEng.children[1].state.rect.y, 2);
+    expect(vpEng.children[0].state.rect.x + vpEng.children[0].state.rect.width).toBeLessThan(
+      vpEng.children[1].state.rect.x,
+    );
+  });
+
+  it('keeps org-chart effectiveLayout for single-child and folded branches', () => {
+    const single = assignDepth(makeNode('root', [makeNode('only')]));
+    const singleRes = computeMindmapLayout(single, { ...baseOpts, layout: 'org-chart' });
+    expect(singleRes.effectiveLayout).toBe('org-chart');
+    expect(single.children[0].state.rect.y).toBeGreaterThan(
+      single.state.rect.y + single.state.rect.height,
+    );
+
+    const folded = assignDepth(
+      makeNode('root', [makeNode('a', [makeNode('hidden')], [100, 28], { fold: 1 })]),
+    );
+    const foldedRes = computeMindmapLayout(folded, { ...baseOpts, layout: 'org-chart' });
+    expect(foldedRes.effectiveLayout).toBe('org-chart');
+    expect(foldedRes.rect.y2).toBeCloseTo(
+      folded.children[0].state.rect.y + folded.children[0].state.rect.height,
+      2,
+    );
+  });
 });

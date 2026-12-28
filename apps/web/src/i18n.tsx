@@ -164,6 +164,8 @@ const translations: Record<string, string> = {
   '布局模式': 'Layout mode',
   '单侧树形': 'Single-sided tree',
   '双侧导图': 'Two-sided mind map',
+  '组织结构图（自上而下）': 'Org chart (top-down)',
+  '选择单侧向右展开、双侧平衡布局或自上而下组织结构图；Frontmatter 中的 layout 会覆盖此设置。': 'Choose a right-expanding tree, balanced two-sided map, or top-down org chart. Frontmatter layout overrides this setting.',
   '选择单侧向右展开或以根节点为中心的双侧平衡布局；Frontmatter 中的 options.layout 会覆盖此设置。': 'Choose a right-expanding tree or a balanced two-sided mind map centered on the root. Frontmatter options.layout overrides this setting.',
   '使用跟随社区主题的圆角节点、描边和连线；关闭后恢复 Markmap 原生样式。': 'Use rounded nodes, borders and connectors matched to the community theme; turn off to restore native Markmap styling.',
   '单独设置语法高亮': 'Customize syntax highlighting',

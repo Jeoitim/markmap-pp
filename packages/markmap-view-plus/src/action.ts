@@ -1,7 +1,13 @@
 import { select, zoomTransform } from 'd3';
 import type * as d3 from 'd3';
 import { INode, walkTree } from 'markmap-common';
-import { ID3SVGElement, IMarkmapOptions, IMarkmapSide, IMarkmapState } from './types';
+import {
+  ID3SVGElement,
+  IMarkmapLayout,
+  IMarkmapOptions,
+  IMarkmapSide,
+  IMarkmapState,
+} from './types';
 import { childSelector, simpleHash } from './util';
 
 const SELECTOR_NODE = 'g.markmap-node';
@@ -19,6 +25,7 @@ export interface IMarkmapActionContext {
   findElement: (node: INode) => { data: INode; g: SVGGElement } | undefined;
   notifyEditFinished?: () => void;
   getNodeSide?: (node: INode) => IMarkmapSide;
+  getEffectiveLayout?: () => IMarkmapLayout;
 }
 
 /**
@@ -93,7 +100,7 @@ export class ActionManager {
     wrap: HTMLElement,
     targetEl: Element,
     opts?: {
-      anchor?: 'br' | 'r' | 'bl' | 'l';
+      anchor?: 'br' | 'r' | 'bl' | 'l' | 'bc';
       dx?: number;
       dy?: number;
       minW?: number;
@@ -124,6 +131,9 @@ export class ActionManager {
     } else if (opts?.anchor === 'l') {
       left = targetRect.left - rootRect.left + dx;
       top = targetRect.top - rootRect.top + dy;
+    } else if (opts?.anchor === 'bc') {
+      left = targetRect.left - rootRect.left + targetRect.width / 2 + dx;
+      top = targetRect.bottom - rootRect.top + dy;
     }
     wrap.style.left = `${left}px`;
     wrap.style.top = `${top}px`;
@@ -407,6 +417,22 @@ export class ActionManager {
 
   // ── Public API ───────────────────────────────────────────────────────────
 
+  private _getAddAnchor(node: INode, scale: number) {
+    if (this.ctx.getEffectiveLayout?.() === 'org-chart') {
+      return {
+        anchor: 'bc' as const,
+        dx: 0,
+        dy: Math.round(14 * scale),
+      };
+    }
+    const isLeft = this.ctx.getNodeSide?.(node) === 'left';
+    return {
+      anchor: (isLeft ? 'bl' : 'br') as 'bl' | 'br',
+      dx: isLeft ? -Math.round(14 * scale) : Math.round(14 * scale),
+      dy: 0,
+    };
+  }
+
   /** Reposition all active overlays after zoom / pan. */
   repositionOverlays() {
     if (this.addUI) {
@@ -425,12 +451,11 @@ export class ActionManager {
           svg.setAttribute('height', `${btnSize}`);
         }
 
-        const isLeft = this.ctx.getNodeSide?.(this.addUI.node) === 'left';
-        this._positionOverlayToEl(this.addUI.wrap, contentEl, {
-          anchor: isLeft ? 'bl' : 'br',
-          dx: isLeft ? -Math.round(14 * scale) : Math.round(14 * scale),
-          dy: 0,
-        });
+        this._positionOverlayToEl(
+          this.addUI.wrap,
+          contentEl,
+          this._getAddAnchor(this.addUI.node, scale),
+        );
       }
     }
     if (this.addInputUI) {
@@ -481,14 +506,13 @@ export class ActionManager {
 
     // Same node: just reposition (e.g. after a zoom).
     if (this.addUI?.node === node) {
-      const isLeft = this.ctx.getNodeSide?.(node) === 'left';
       const svgEl = this.ctx.svg.node() as SVGSVGElement | null;
       const scale = svgEl ? zoomTransform(svgEl).k : 1;
-      this._positionOverlayToEl(this.addUI.wrap, contentEl, {
-        anchor: isLeft ? 'bl' : 'br',
-        dx: isLeft ? -Math.round(14 * scale) : Math.round(14 * scale),
-        dy: 0,
-      });
+      this._positionOverlayToEl(
+        this.addUI.wrap,
+        contentEl,
+        this._getAddAnchor(node, scale),
+      );
       return;
     }
 
@@ -532,12 +556,7 @@ export class ActionManager {
     wrap.style.transform = 'translate(-50%, -50%)';
     wrap.appendChild(btn);
     overlayRoot.appendChild(wrap);
-    const isLeft = this.ctx.getNodeSide?.(node) === 'left';
-    this._positionOverlayToEl(wrap, contentEl, {
-      anchor: isLeft ? 'bl' : 'br',
-      dx: isLeft ? -Math.round(14 * scale) : Math.round(14 * scale),
-      dy: 0,
-    });
+    this._positionOverlayToEl(wrap, contentEl, this._getAddAnchor(node, scale));
 
     const onDocDown = (ev: MouseEvent) => {
       const t = ev.target as Node | null;

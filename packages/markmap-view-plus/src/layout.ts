@@ -130,12 +130,57 @@ function markSubtreeSide(
  * - `'two-sided'`: balances top-level branches by full-subtree leaf count,
  *   runs `d3-flextree` independently for right and left sides anchored at the
  *   same root `(0, 0)`, and mirrors left-side x-coordinates without flipping text.
+ * - `'org-chart'`: top-down vertical `d3-flextree` layout where parents sit
+ *   centered above their children with clean horizontal sibling & vertical level gaps.
  */
 export function computeMindmapLayout(
   root: INode,
   opts: ComputeLayoutOptions,
 ): ComputeLayoutResult {
   const sides = new WeakMap<INode, IMarkmapSide>();
+
+  if (opts.layout === 'org-chart') {
+    markSubtreeSide(root, 'right', sides);
+    const levelGap = Math.max(40, Math.round(opts.spacingHorizontal * 0.65));
+    const siblingGap = Math.max(20, opts.spacingVertical * 2 + 6);
+    const cousinGap = Math.max(32, opts.spacingVertical * 3 + 12);
+    const layout = flextree<INode>({})
+      .children((d) => (!d.payload?.fold ? d.children : undefined))
+      .nodeSize((node) => {
+        const [width, height] = node.data.state.size;
+        const boxWidth = width + (width ? opts.paddingX * 2 : 0);
+        return [boxWidth, height + levelGap];
+      })
+      .spacing((a, b) => (a.parent === b.parent ? siblingGap : cousinGap));
+    const tree = layout.hierarchy(root);
+    layout(tree);
+    const fnodes = tree.descendants();
+    fnodes.forEach((fnode) => {
+      const node = fnode.data;
+      node.state.rect = {
+        x: fnode.x - fnode.xSize / 2,
+        y: fnode.y,
+        width: fnode.xSize,
+        height: fnode.ySize - levelGap,
+      };
+    });
+    const rect: MindmapBounds = {
+      x1: min(fnodes, (fnode) => fnode.data.state.rect.x) ?? 0,
+      y1: min(fnodes, (fnode) => fnode.data.state.rect.y) ?? 0,
+      x2:
+        max(
+          fnodes,
+          (fnode) => fnode.data.state.rect.x + fnode.data.state.rect.width,
+        ) ?? 0,
+      y2:
+        max(
+          fnodes,
+          (fnode) => fnode.data.state.rect.y + fnode.data.state.rect.height,
+        ) ?? 0,
+    };
+    return { rect, sides, effectiveLayout: 'org-chart' };
+  }
+
   const requestedTwoSided = opts.layout === 'two-sided';
   const canSplit =
     requestedTwoSided && !root.payload?.fold && (root.children || []).length > 1;

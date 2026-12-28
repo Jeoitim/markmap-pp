@@ -2,6 +2,7 @@ import type * as d3 from 'd3';
 import {
   easeCubicOut,
   linkHorizontal,
+  linkVertical,
   minIndex,
   select,
   zoom,
@@ -22,6 +23,7 @@ import css from './style.css?inline';
 import {
   ID3SVGElement,
   IMarkmapDiagnostics,
+  IMarkmapLayout,
   IMarkmapOptions,
   IMarkmapSide,
   IMarkmapState,
@@ -52,6 +54,7 @@ const SELECTOR_LINK = 'path.markmap-link';
 const SELECTOR_HIGHLIGHT = 'g.markmap-highlight';
 
 const linkShape = linkHorizontal();
+const linkShapeVertical = linkVertical();
 
 function minBy(numbers: number[], by: (v: number) => number): number {
   const index = minIndex(numbers, by);
@@ -149,6 +152,7 @@ export class Markmap {
   private _renderedHtmlCache = new WeakMap<Element, string>();
   private _nodeElementMap = new Map<INode, SVGGElement>();
   private _nodeSides = new WeakMap<INode, IMarkmapSide>();
+  private _effectiveLayout: IMarkmapLayout = 'tree';
   private _elementNodeMap = new WeakMap<Element, INode>();
   private _lastStyleText = '';
   private _lastSvgClass = '';
@@ -173,6 +177,11 @@ export class Markmap {
   /** Returns which side of the root a node belongs to ('right' in single-sided tree mode). */
   getNodeSide(node: INode): IMarkmapSide {
     return this._nodeSides.get(node) || 'right';
+  }
+
+  /** Returns the active resolved layout after fallbacks (e.g. single-child two-sided -> tree). */
+  getEffectiveLayout(): IMarkmapLayout {
+    return this._effectiveLayout;
   }
 
   /** Reset all diagnostics counters. */
@@ -504,7 +513,7 @@ export class Markmap {
     const { lineWidth, paddingX, spacingHorizontal, spacingVertical, layout } =
       this.options;
     const safeLayout =
-      layout === 'two-sided' ? 'two-sided' : 'tree';
+      layout === 'two-sided' || layout === 'org-chart' ? layout : 'tree';
     const result = computeMindmapLayout(this.state.data, {
       layout: safeLayout,
       lineWidth,
@@ -513,6 +522,7 @@ export class Markmap {
       spacingVertical,
     });
     this._nodeSides = result.sides;
+    this._effectiveLayout = result.effectiveLayout;
     this.state.rect = result.rect;
     this.svg.attr('data-layout', result.effectiveLayout);
   }
@@ -969,6 +979,7 @@ export class Markmap {
       >(childSelector<SVGPathElement>(SELECTOR_LINK))
       .data(links, (d) => d.target.state.key);
     const mmPathExit = mmPath.exit<{ source: INode; target: INode }>();
+    const isOrgChartInit = this._effectiveLayout === 'org-chart';
     const mmPathEnter = mmPath
       .enter()
       .insert('path', 'g')
@@ -977,6 +988,13 @@ export class Markmap {
       .attr('data-path', (d) => d.target.state.path)
       .attr('d', (d) => {
         const originRect = getOriginSourceRect(d.target);
+        if (isOrgChartInit) {
+          const pathOrigin: [number, number] = [
+            originRect.x + originRect.width / 2,
+            originRect.y + originRect.height,
+          ];
+          return linkShapeVertical({ source: pathOrigin, target: pathOrigin });
+        }
         const pathOrigin: [number, number] = [
           originRect.x + originRect.width,
           originRect.y +
@@ -1075,11 +1093,22 @@ export class Markmap {
       .attr('width', (d) => d.width)
       .attr('height', (d) => d.height);
 
+    const isOrgChart = this._effectiveLayout === 'org-chart';
     mmGMerge.attr('data-side', (d) =>
       d === rootNode ? 'root' : this.getNodeSide(d),
     );
     mmGEnter
       .attr('transform', (d) => {
+        if (isOrgChart) {
+          if (!replacing) {
+            return `translate(${d.state.rect.x},${d.state.rect.y - 12})`;
+          }
+          const parent = nodeMap[parentMap[d.state.id]];
+          const offsetY = parent
+            ? Math.min(24, 10 + Math.max(0, d.state.depth - 1) * 4)
+            : 0;
+          return `translate(${d.state.rect.x},${d.state.rect.y - offsetY})`;
+        }
         const dir = d !== rootNode && this.getNodeSide(d) === 'left' ? -1 : 1;
         if (!replacing) {
           return `translate(${d.state.rect.x - 12 * dir},${d.state.rect.y})`;
@@ -1099,9 +1128,10 @@ export class Markmap {
       .style('opacity', 0);
     this.transition(mmGExit)
       .style('opacity', 0)
-      .attr(
-        'transform',
-        (d) => `translate(${d.state.rect.x - (d !== rootNode && this.getNodeSide(d) === 'left' ? -10 : 10)},${d.state.rect.y})`,
+      .attr('transform', (d) =>
+        isOrgChart
+          ? `translate(${d.state.rect.x},${d.state.rect.y - 10})`
+          : `translate(${d.state.rect.x - (d !== rootNode && this.getNodeSide(d) === 'left' ? -10 : 10)},${d.state.rect.y})`,
       )
       .remove();
 
@@ -1167,14 +1197,20 @@ export class Markmap {
     const circleStrokeWidth = nodeStyle === 'minimal' ? 1.25 : 1.5;
     this.transition(mmCircleMerge)
       .attr('cx', (d) =>
-        d !== rootNode && this.getNodeSide(d) === 'left'
-          ? -4
-          : d.state.rect.width + 4,
+        isOrgChart
+          ? d.state.rect.width / 2
+          : d !== rootNode && this.getNodeSide(d) === 'left'
+            ? -4
+            : d.state.rect.width + 4,
       )
       .attr('cy', (d) =>
-        centerAnchor
-          ? d.state.rect.height / 2
-          : d.state.rect.height + lineWidth(d) / 2,
+        isOrgChart
+          ? d.state.rect.height +
+            (nodeStyle === 'classic' ? lineWidth(d) / 2 : 0) +
+            4
+          : centerAnchor
+            ? d.state.rect.height / 2
+            : d.state.rect.height + lineWidth(d) / 2,
       )
       .attr('r', circleRadius)
       .attr('stroke-width', circleStrokeWidth);
@@ -1194,6 +1230,19 @@ export class Markmap {
     const getLinkPath = (d: { source: INode; target: INode }) => {
       const origSource = d.source;
       const origTarget = d.target;
+      if (isOrgChart) {
+        const source: [number, number] = [
+          origSource.state.rect.x + origSource.state.rect.width / 2,
+          origSource.state.rect.y +
+            origSource.state.rect.height +
+            (nodeStyle === 'classic' ? lineWidth(origSource) / 2 : 0),
+        ];
+        const target: [number, number] = [
+          origTarget.state.rect.x + origTarget.state.rect.width / 2,
+          origTarget.state.rect.y,
+        ];
+        return linkShapeVertical({ source, target });
+      }
       const isLeft = this.getNodeSide(origTarget) === 'left';
       const source: [number, number] = [
         isLeft
