@@ -8,6 +8,15 @@ outline: deep
 
 This page records the main changes that have reached a released or stable baseline. For the current package and download links, see [Web and desktop apps](/en/app/).
 
+## 1.3.4
+
+Aligned Markmap 1.x Frontmatter syntax, decoupled orthogonal tri-state node styles, added top-down org-chart layout, and upgraded fold/expand and tab-switch animations while keeping the existing D3 SVG/foreignObject, editable nodes, bidirectional sync, 12 community color themes, and KaTeX/Mermaid architecture:
+
+- **Markmap 1.x Frontmatter alignment & direct editing from Preferences**: unified `markmap:` and `options:` block parsing (`options:` takes precedence) supporting `layout` (`'tree' | 'two-sided' | 'org-chart'`, safely falling back invalid values to `'tree'`), `theme` (`'classic' | 'cards' | 'minimal'`, preserving `card -> cards`), 0-based `foldLevel` (mapped accurately to internal 1-based `initialExpandLevel`), and document-scoped `colorScheme` (`'light' | 'dark' | 'auto'` without mutating global preferences). All legacy options and magic comments (`<!-- markmap: fold -->` / `<!-- markmap: foldAll -->`) stay 100% compatible. Frontmatter-declared options remain interactive in Preferences with a “Document” badge and write edits directly back to the editor YAML.
+- **Orthogonal tri-state node styles & polished cards**: upgraded the legacy boolean toggle to **Cards / Classic / Minimal** (auto-migrating existing `localStorage` preferences), orthogonal to all 12 community themes. Fixed horizontal `<foreignObject>` padding symmetry (`0 px` diff), removed inner double-frame hover/selected borders, refined Root / L1 / L2 / Leaf hierarchy, and added the Minimal preset (no cards, no underlines, thin soft connectors, small collapse dots) across live view and exports.
+- **Top-down `org-chart` layout**: extended `d3-flextree` layout for top-down org charts with `d3.linkVertical()` connectors, bottom-center fold dots, bottom-center `+` overlays, full editing/shortcuts and fold viewport anchoring, plus SVG/PNG/JPEG/PDF export support (including row-grouped table height adjustment) and offline interactive HTML collapse/zoom/fit.
+- **Smooth fold/expand & GPU-composited tab-switch animations**: eliminated spurious `ResizeObserver` expand interruptions, switched to parent-anchored collapse/expand motion with bounded soft blur-fade dissolves, and replaced heavy tab-switch tree cloning/dash animations with synchronous layout, instant `fit`, and a single GPU-composited WAAPI reveal.
+
 ## 1.3.3
 
 Completed a rendering quality, interaction continuity, two-sided layout and bitmap-export safety update while preserving the existing D3 SVG/foreignObject, KaTeX, Mermaid, theme and bidirectional sync architecture:

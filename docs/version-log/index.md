@@ -8,6 +8,15 @@ outline: deep
 
 这里记录已经发布或进入稳定基线的主要变化。日常修复会随对应版本一起归档；当前安装包版本与下载入口请查看[Web 与桌面 App](/app/)。
 
+## 1.3.4
+
+对齐上游 Markmap 1.x Frontmatter 语法、重构正交三态节点样式体系、新增自上而下组织结构图布局，并升级流畅折叠展开与标签页切换动画（完整保留既有 D3 SVG/foreignObject、可编辑节点、双向同步、12 套社区配色主题及 KaTeX/Mermaid 架构）：
+
+- **Markmap 1.x Frontmatter 完全对齐与可视化双向修改**：统一解析 `markmap:` 与 `options:` 块（`options:` 优先），支持 `layout`（`'tree' | 'two-sided' | 'org-chart'`，非法值安全回退 `'tree'`）、`theme`（`'classic' | 'cards' | 'minimal'`，兼容 `card -> cards`）、`foldLevel`（0-based 深度自动换算为内部 1-based `initialExpandLevel`，避免 off-by-one）及文档级 `colorScheme`（`'light' | 'dark' | 'auto'`，仅影响当前文档预览，不污染全局偏好）；既有选项与魔法注释 `<!-- markmap: fold -->` / `<!-- markmap: foldAll -->` 保持 100% 兼容。在偏好设置中修改已由 Frontmatter 声明的选项时不再禁用置灰，而是标注“文档配置”并直接同步改写编辑器 YAML Frontmatter。
+- **正交三态节点样式与卡片打磨**：将旧版增强主题布尔开关升级为 **卡片（Cards）/ 经典（Classic）/ 极简（Minimal）** 三选一（自动迁移旧版 `localStorage`），与 12 套社区主题正交组合。修正卡片 `<foreignObject>` 左右内边距偏移（实现 `0 px` 对称），消除悬停/选中时的内层胶囊双层框，强化 Root / 一级分支 / 二级分支 / 叶子的视觉层级区分；新增无卡片、无下划线、细柔和连线与小折叠圈的极简模式，并完整适配全部导出格式。
+- **组织结构图（`org-chart`）自上而下布局**：基于 `d3-flextree` 新增纵向布局，适配 `d3.linkVertical()` 底部至顶部连线、底部中点折叠圈、底部居中 `+` 添加按钮、双击编辑与快捷键及视口锚定；全链路适配 SVG/PNG/JPEG/PDF（含按行分组表格高度修正）与离线交互式 HTML 的折叠重排、缩放与适应画布。
+- **流畅折叠展开与 GPU 合成器标签页切换动画**：修复未测量节点与亚像素 `ResizeObserver` 回调导致的展开中断问题，改为父节点锚定收拢/展开过渡并附带有限规模轻柔模糊渐显；标签页切换移除整树克隆与逐路径描边测量，改为同步落位 + 即时 `fit` + 单次 WAAPI 合成器渐显动画。
+
 ## 1.3.3
 
 完成 Markmap++ 渲染器质量、交互连续性、双侧布局与位图导出保护升级（保留现有 D3 SVG/foreignObject、KaTeX、Mermaid、主题与双向同步架构）：
