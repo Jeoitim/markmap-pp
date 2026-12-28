@@ -4,6 +4,8 @@ import { initializeNodeTree } from 'markmap-view-plus'
 import {
   buildDocumentRenderConfig,
   migrateMarkmapNodeStyle,
+  patchMarkdownFrontmatterOption,
+  patchMarkdownFrontmatterStyleBackground,
   resolveFrontmatterOptions,
 } from './markmap-frontmatter'
 
@@ -146,5 +148,90 @@ describe('Markmap 1.x frontmatter alignment', () => {
     expect(migrateMarkmapNodeStyle({ markmapNodeStyle: 'minimal', markmapEnhancedTheme: true })).toBe('minimal')
     expect(migrateMarkmapNodeStyle({ markmapNodeStyle: 'card' })).toBe('cards')
     expect(migrateMarkmapNodeStyle({})).toBe('cards')
+  })
+
+  it('patches options: and markmap: blocks in-place while preserving comments, CRLF, and round-trip parsing', () => {
+    const md = [
+      '---',
+      'title: Demo',
+      'markmap:',
+      '  # keep comment',
+      '  layout: two-sided',
+      '  nodeStyle: card',
+      '  colorFreezeLevel: 2',
+      '  font: "400 16px sans-serif"',
+      '  initialExpandLevel: 2',
+      '  showGrid: false',
+      '---',
+      '# Root',
+      '## Child',
+    ].join('\r\n')
+
+    const p1 = patchMarkdownFrontmatterOption(md, 'layout', 'org-chart')
+    expect(p1).toContain('# keep comment')
+    expect(p1).toContain('\r\n')
+    expect(p1).toContain('layout: org-chart')
+
+    const p2 = patchMarkdownFrontmatterOption(p1, 'theme', 'minimal')
+    expect(p2).not.toContain('nodeStyle:')
+    expect(p2).toContain('theme: minimal')
+
+    const p3 = patchMarkdownFrontmatterOption(p2, 'showGrid', true)
+    const p4 = patchMarkdownFrontmatterOption(p3, 'colorFreezeLevel', 4)
+    const p5 = patchMarkdownFrontmatterOption(p4, 'fontSize', 20)
+    expect(p5).not.toContain('  font:')
+    const p6 = patchMarkdownFrontmatterOption(p5, 'foldLevel', 1)
+    expect(p6).not.toContain('initialExpandLevel:')
+    const p7 = patchMarkdownFrontmatterOption(p6, 'colorScheme', 'dark')
+
+    const parsed = buildDocumentRenderConfig(p7, transformer, (h) => h)
+    expect(parsed.layout).toBe('org-chart')
+    expect(parsed.theme).toBe('minimal')
+    expect(parsed.showGrid).toBe(true)
+    expect(parsed.colorFreezeLevel).toBe(4)
+    expect(parsed.font.size).toBe('20px')
+    expect(parsed.foldLevel).toBe(1)
+    expect(parsed.jsonOptions.initialExpandLevel).toBe(2)
+    expect(parsed.colorScheme).toBe('dark')
+    expect(parsed.root.content).toBe('Root')
+  })
+
+  it('prefers editing options: block when present and handles inline empty blocks and missing frontmatter', () => {
+    const withOptions = [
+      '---',
+      'markmap:',
+      '  layout: tree',
+      'options:',
+      '  layout: two-sided',
+      '---',
+      '# Title',
+    ].join('\n')
+    const patched = patchMarkdownFrontmatterOption(withOptions, 'layout', 'org-chart')
+    expect(patched).toContain('markmap:\n  layout: tree')
+    expect(patched).toContain('options:\n  layout: org-chart')
+    expect(buildDocumentRenderConfig(patched, transformer, (h) => h).layout).toBe('org-chart')
+
+    const emptyBlock = '---\nmarkmap: {}\n---\n# Title'
+    const expanded = patchMarkdownFrontmatterOption(emptyBlock, 'theme', 'cards')
+    expect(buildDocumentRenderConfig(expanded, transformer, (h) => h).theme).toBe('cards')
+
+    const noFm = '# Plain Doc\n- Item'
+    const created = patchMarkdownFrontmatterOption(noFm, 'layout', 'org-chart')
+    expect(buildDocumentRenderConfig(created, transformer, (h) => h).layout).toBe('org-chart')
+  })
+
+  it('patches background color inside frontmatter style rule', () => {
+    const md = [
+      '---',
+      'style: |',
+      '  #${id} {',
+      '    background-color: #112233;',
+      '  }',
+      '---',
+      '# Root',
+    ].join('\n')
+    const patched = patchMarkdownFrontmatterStyleBackground(md, '#ffeedd')
+    expect(patched).toContain('background-color: #ffeedd;')
+    expect(patched).not.toContain('#112233')
   })
 })

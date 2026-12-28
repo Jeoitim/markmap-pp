@@ -5,7 +5,15 @@ import katex from 'katex'
 import { Transformer } from 'markmap-plus'
 import { defaultOptions, deriveOptions, Markmap, toMarkdown } from 'markmap-view-plus'
 import type { IMarkmapLayout, IMarkmapNodeStyle, IMarkmapOptions } from 'markmap-view-plus'
-import { buildDocumentRenderConfig, cssDeclaration, MARKMAP_PREVIEW_ID, migrateMarkmapNodeStyle } from './markmap-frontmatter'
+import {
+  buildDocumentRenderConfig,
+  cssDeclaration,
+  MARKMAP_PREVIEW_ID,
+  migrateMarkmapNodeStyle,
+  patchMarkdownFrontmatterOption,
+  patchMarkdownFrontmatterStyleBackground,
+  type FrontmatterEditableKey,
+} from './markmap-frontmatter'
 import type { IPureNode } from 'markmap-common'
 import type { Diagnostic } from '@codemirror/lint'
 import katexStyles from 'katex/dist/katex.min.css?inline'
@@ -2048,6 +2056,23 @@ export default function MarkmapHooks() {
   const previewBackgroundColor = userPreviewBackground || previewThemeBackground
   const previewBackgroundOverride = previewSchemeDark ? settings.darkThemeBackgroundOverride : settings.lightThemeBackgroundOverride
   const previewBackgroundControlsDisabled = Boolean(userPreviewBackground) || !previewBackgroundOverride
+  const markdownPreviewBgEditable = documentMode === 'markdown' && Boolean(userPreviewBackground)
+  const effectivePreviewBgDisabled = markdownPreviewBgEditable ? false : previewBackgroundControlsDisabled
+  const effectivePreviewFontKey: PreviewFont = (() => {
+    if (!codeFont.controlsFamily || !codeFont.family) return settings.previewFont
+    const raw = codeFont.family.trim().toLowerCase()
+    const matched = (Object.entries(previewFonts) as Array<[PreviewFont, { label: string; family: string }]>)
+      .find(([key, font]) => key.toLowerCase() === raw || font.family.toLowerCase() === raw || font.family.toLowerCase().includes(raw.replace(/["']/g, '')))
+    return matched ? matched[0] : settings.previewFont
+  })()
+  const effectivePreviewFontSizeNum = (() => {
+    const parsed = Number.parseFloat(effectiveFontSizeCss)
+    return Number.isFinite(parsed) ? Math.min(28, Math.max(12, Math.round(parsed))) : settings.previewFontSize
+  })()
+  const effectivePreviewFontWeightNum = (() => {
+    const parsed = Number.parseFloat(effectiveFontWeightCss)
+    return Number.isFinite(parsed) ? Math.min(700, Math.max(300, Math.round(parsed / 50) * 50)) : settings.previewWeight
+  })()
   const previewDarkMode = userPreviewBackground || previewBackgroundOverride ? shouldUseDarkTheme(previewBackgroundColor) : previewSchemeDark
   const configuredPreviewTextColor = cssDeclaration(documentRenderConfig.style, '--markmap-text-color')
   const configuredPreviewCodeBackground = cssDeclaration(documentRenderConfig.style, '--markmap-code-bg')
@@ -2584,7 +2609,7 @@ export default function MarkmapHooks() {
     const current = markdownRef.current
     if (value === current) return
     const now = Date.now()
-    const groupedTyping = source === 'editor' && lastEditRef.current.source === 'editor' && now - lastEditRef.current.time < 700
+    const groupedTyping = (source === 'editor' || source === 'frontmatter-setting') && lastEditRef.current.source === source && now - lastEditRef.current.time < 700
     if (!groupedTyping) {
       historyRef.current = [...historyRef.current.slice(-49), current]
       redoHistoryRef.current = []
@@ -2596,6 +2621,16 @@ export default function MarkmapHooks() {
     setSaveState('saving')
     setMarkdown(value)
   }, [])
+  const updateFrontmatterOption = useCallback((key: FrontmatterEditableKey, value: string | number | boolean) => {
+    const next = patchMarkdownFrontmatterOption(markdownRef.current, key, value)
+    updateMarkdown(next, 'frontmatter-setting')
+    setRenderedMarkdown(next)
+  }, [updateMarkdown])
+  const updateFrontmatterStyleBackground = useCallback((color: string) => {
+    const next = patchMarkdownFrontmatterStyleBackground(markdownRef.current, color)
+    updateMarkdown(next, 'frontmatter-setting')
+    setRenderedMarkdown(next)
+  }, [updateMarkdown])
   const changeDocumentEditorMode = useCallback((mode: DocumentEditorMode) => {
     if (mode === 'visual' && documentMode !== 'markdown') return
     if (mode === documentEditorMode) return
@@ -4733,6 +4768,7 @@ export default function MarkmapHooks() {
     if (params.get('markmapBench') !== '1') return
     const bridge = {
       isReady: () => Boolean(mmRef.current && svgRef.current),
+      getMarkdown: () => markdownRef.current,
       setMarkdown: (next: string, opts?: { immediate?: boolean }) => {
         markdownRef.current = next
         setMarkdown(next)
@@ -6774,20 +6810,22 @@ ${documentRenderConfig.style}
                    <div className={`export-color-presets preview-background-presets ${previewBackgroundControlsDisabled ? 'code-controlled' : ''}`} aria-label={t('Mermaid 预览背景颜色预设')}>{exportBackgroundPresets.map(([color, label, preset]) => <button type="button" key={`${preset || 'custom'}:${color}`} className={previewBackgroundColor === color ? 'active' : ''} title={t(label)} aria-label={`${t('Mermaid 预览背景色：')}${t(label)}`} disabled={previewBackgroundControlsDisabled} onClick={() => updatePreviewBackground(color)}><span style={{ background: color }} /></button>)}</div>
                    <label className="switch-field"><span><strong>{t('点阵背景')}</strong><small>{t('辅助观察 Mermaid 画布范围')}</small></span><input type="checkbox" checked={settings.showGrid} onChange={(event) => updateSettings('showGrid', event.target.checked)} /></label>
                 </> : <>
-                  {documentRenderConfig.optionKeys.length > 0 && <div className="settings-note code-options-note"><Icon name="check" /><span>{locale === 'en-US' ? `${t('Frontmatter 正在控制：')}${documentRenderConfig.optionKeys.join(', ')}${t('。代码配置优先于此面板。')}` : `Frontmatter 正在控制：${documentRenderConfig.optionKeys.join('、')}。代码配置优先于此面板。`}</span></div>}
+                  {documentRenderConfig.optionKeys.length > 0 && <div className="settings-note code-options-note"><Icon name="check" /><span>{locale === 'en-US' ? `${t('Frontmatter 正在控制：')}${documentRenderConfig.optionKeys.join(', ')}${t('。修改下方对应选项会直接更新编辑器中的 Frontmatter。')}` : `Frontmatter 正在控制：${documentRenderConfig.optionKeys.join('、')}。修改下方对应选项会直接更新编辑器中的 Frontmatter。`}</span></div>}
                   <div className="preferences-section-heading"><strong>{t('思维导图显示')}</strong><small>{t('调整节点文字、层级颜色和布局表现。')}</small></div>
-                  <div className={`field ${documentRenderConfig.theme !== undefined ? 'code-controlled' : ''}`}><span>{t('节点样式')}{documentRenderConfig.theme !== undefined && <b>{t('由代码控制')}</b>}</span><GlassSelect ariaLabel={t('节点样式')} value={effectiveMarkmapNodeStyle} disabled={documentRenderConfig.theme !== undefined} options={[{ value: 'cards', label: t('卡片（Cards）') }, { value: 'classic', label: t('经典（Classic）') }, { value: 'minimal', label: t('极简（Minimal）') }]} onChange={(value) => updateSettings('markmapNodeStyle', value === 'classic' || value === 'minimal' ? value : 'cards')} /><small>{t('独立于 12 套社区配色主题的节点形态；Frontmatter 中的 theme 会覆盖此设置。')}</small></div>
-                  <div className={`field ${documentRenderConfig.layout !== undefined ? 'code-controlled' : ''}`}><span>{t('布局模式')}{documentRenderConfig.layout !== undefined && <b>{t('由代码控制')}</b>}</span><GlassSelect ariaLabel={t('布局模式')} value={effectiveMarkmapLayout} disabled={documentRenderConfig.layout !== undefined} options={[{ value: 'tree', label: t('单侧树形') }, { value: 'two-sided', label: t('双侧导图') }, { value: 'org-chart', label: t('组织结构图（自上而下）') }]} onChange={(value) => updateSettings('markmapLayout', value === 'two-sided' || value === 'org-chart' ? value : 'tree')} /><small>{t('选择单侧向右展开、双侧平衡布局或自上而下组织结构图；Frontmatter 中的 layout 会覆盖此设置。')}</small></div>
-                  <div className="font-samples"><small>{t('字体预览')}{(codeFont.controlsFamily || codeFont.controlsSize || codeFont.controlsWeight) && ` · ${t('代码配置')}`}</small><span style={fontPreviewStyle}>{t('思维导图')} Mind Map 0123</span></div>
-                  <div className={`field ${codeFont.controlsFamily ? 'code-controlled' : ''}`}><span>{t('字体')}{codeFont.controlsFamily && <b>{t('由代码控制')}</b>}</span><GlassSelect ariaLabel={t('字体')} value={settings.previewFont} disabled={codeFont.controlsFamily} options={Object.entries(previewFonts).map(([value, font]) => ({ value, label: font.label }))} onChange={(value) => updateSettings('previewFont', value as PreviewFont)} /></div>
-                  <label className={`field ${codeFont.controlsSize ? 'code-controlled' : ''}`}><span>{t('节点字号')} <b>{codeFont.controlsSize ? `${effectiveFontSizeCss} · ${t('代码')}` : `${settings.previewFontSize}px`}</b></span><input type="range" min="12" max="28" value={settings.previewFontSize} disabled={codeFont.controlsSize} onChange={(event) => updateSettings('previewFontSize', Number(event.target.value))} /><small>{t('适应画布后，文字显示大小基本不变；字号主要影响节点排版和换行，通常无需调整。')}</small></label>
-                  <label className={`field ${codeFont.controlsWeight ? 'code-controlled' : ''}`}><span>{t('字重')} <b>{codeFont.controlsWeight ? `${effectiveFontWeightCss} · ${t('代码')}` : settings.previewWeight}</b></span><input type="range" min="300" max="700" step="50" value={settings.previewWeight} disabled={codeFont.controlsWeight} onChange={(event) => updateSettings('previewWeight', Number(event.target.value))} /></label>
-                   <label className={`field ${documentRenderConfig.colorFreezeLevel !== undefined ? 'code-controlled' : ''}`}><span>{t('颜色层级')} <b>{documentRenderConfig.colorFreezeLevel !== undefined ? `${effectiveColorFreezeLevel} · ${t('代码')}` : effectiveColorFreezeLevel}</b></span><input type="range" min="0" max="6" step="1" value={effectiveColorFreezeLevel} disabled={documentRenderConfig.colorFreezeLevel !== undefined} onChange={(event) => updateSettings('colorFreezeLevel', Number(event.target.value))} /><small>{t('从指定层级开始继承分支颜色，0 表示不锁定')}</small></label>
+                  <div className={`field ${documentRenderConfig.theme !== undefined ? 'frontmatter-linked' : ''}`}><span>{t('节点样式')}{documentRenderConfig.theme !== undefined && <b>{t('文档配置')}</b>}</span><GlassSelect ariaLabel={t('节点样式')} value={effectiveMarkmapNodeStyle} options={[{ value: 'cards', label: t('卡片（Cards）') }, { value: 'classic', label: t('经典（Classic）') }, { value: 'minimal', label: t('极简（Minimal）') }]} onChange={(value) => { const next = value === 'classic' || value === 'minimal' ? value : 'cards'; if (documentRenderConfig.theme !== undefined) updateFrontmatterOption('theme', next); else updateSettings('markmapNodeStyle', next) }} /><small>{t('独立于 12 套社区配色主题的节点形态；Frontmatter 中的 theme 会覆盖此设置。')}</small></div>
+                  <div className={`field ${documentRenderConfig.layout !== undefined ? 'frontmatter-linked' : ''}`}><span>{t('布局模式')}{documentRenderConfig.layout !== undefined && <b>{t('文档配置')}</b>}</span><GlassSelect ariaLabel={t('布局模式')} value={effectiveMarkmapLayout} options={[{ value: 'tree', label: t('单侧树形') }, { value: 'two-sided', label: t('双侧导图') }, { value: 'org-chart', label: t('组织结构图（自上而下）') }]} onChange={(value) => { const next = value === 'two-sided' || value === 'org-chart' ? value : 'tree'; if (documentRenderConfig.layout !== undefined) updateFrontmatterOption('layout', next); else updateSettings('markmapLayout', next) }} /><small>{t('选择单侧向右展开、双侧平衡布局或自上而下组织结构图；Frontmatter 中的 layout 会覆盖此设置。')}</small></div>
+                  {documentRenderConfig.colorScheme !== undefined && <div className="field frontmatter-linked"><span>{t('文档明暗模式')}<b>{t('文档配置')}</b></span><GlassSelect ariaLabel={t('文档明暗模式')} value={documentRenderConfig.colorScheme} options={[{ value: 'auto', label: t('自动（跟随界面）') }, { value: 'light', label: t('浅色（仅本文档）') }, { value: 'dark', label: t('深色（仅本文档）') }]} onChange={(value) => updateFrontmatterOption('colorScheme', value === 'light' || value === 'dark' ? value : 'auto')} /><small>{t('仅覆盖当前文档的预览明暗，不影响全局界面；修改会直接写回 Frontmatter。')}</small></div>}
+                  {documentRenderConfig.foldLevel !== undefined && <label className="field frontmatter-linked"><span>{t('默认折叠层级')} <b>{documentRenderConfig.foldLevel < 0 ? t('全部展开') : documentRenderConfig.foldLevel === 0 ? `0 · ${t('仅根节点')}` : documentRenderConfig.foldLevel} · {t('文档配置')}</b></span><input type="range" min="-1" max="5" step="1" value={Math.min(5, Math.max(-1, documentRenderConfig.foldLevel))} onChange={(event) => updateFrontmatterOption('foldLevel', Number(event.target.value))} /><small>{t('0 表示仅显示根节点，-1 表示全部展开；修改会直接写回 Frontmatter。')}</small></label>}
+                  <div className="font-samples"><small>{t('字体预览')}{(codeFont.controlsFamily || codeFont.controlsSize || codeFont.controlsWeight) && ` · ${t('文档配置')}`}</small><span style={fontPreviewStyle}>{t('思维导图')} Mind Map 0123</span></div>
+                  <div className={`field ${codeFont.controlsFamily ? 'frontmatter-linked' : ''}`}><span>{t('字体')}{codeFont.controlsFamily && <b>{t('文档配置')}</b>}</span><GlassSelect ariaLabel={t('字体')} value={effectivePreviewFontKey} options={Object.entries(previewFonts).map(([value, font]) => ({ value, label: font.label }))} onChange={(value) => { const next = value as PreviewFont; if (codeFont.controlsFamily) updateFrontmatterOption('fontFamily', previewFonts[next].family); else updateSettings('previewFont', next) }} /></div>
+                  <label className={`field ${codeFont.controlsSize ? 'frontmatter-linked' : ''}`}><span>{t('节点字号')} <b>{codeFont.controlsSize ? `${effectiveFontSizeCss} · ${t('文档配置')}` : `${settings.previewFontSize}px`}</b></span><input type="range" min="12" max="28" value={effectivePreviewFontSizeNum} onChange={(event) => { const next = Number(event.target.value); if (codeFont.controlsSize) updateFrontmatterOption('fontSize', next); else updateSettings('previewFontSize', next) }} /><small>{t('适应画布后，文字显示大小基本不变；字号主要影响节点排版和换行，通常无需调整。')}</small></label>
+                  <label className={`field ${codeFont.controlsWeight ? 'frontmatter-linked' : ''}`}><span>{t('字重')} <b>{codeFont.controlsWeight ? `${effectiveFontWeightCss} · ${t('文档配置')}` : settings.previewWeight}</b></span><input type="range" min="300" max="700" step="50" value={effectivePreviewFontWeightNum} onChange={(event) => { const next = Number(event.target.value); if (codeFont.controlsWeight) updateFrontmatterOption('fontWeight', next); else updateSettings('previewWeight', next) }} /></label>
+                   <label className={`field ${documentRenderConfig.colorFreezeLevel !== undefined ? 'frontmatter-linked' : ''}`}><span>{t('颜色层级')} <b>{documentRenderConfig.colorFreezeLevel !== undefined ? `${effectiveColorFreezeLevel} · ${t('文档配置')}` : effectiveColorFreezeLevel}</b></span><input type="range" min="0" max="6" step="1" value={effectiveColorFreezeLevel} onChange={(event) => { const next = Number(event.target.value); if (documentRenderConfig.colorFreezeLevel !== undefined) updateFrontmatterOption('colorFreezeLevel', next); else updateSettings('colorFreezeLevel', next) }} /><small>{t('从指定层级开始继承分支颜色，0 表示不锁定')}</small></label>
                    <div className="preferences-section-heading"><strong>{t('画布与交互')}</strong><small>{t('控制背景、点阵辅助和节点定位。')}</small></div>
-                   <label className={`switch-field ${userPreviewBackground ? 'code-controlled' : ''}`}><span><strong>{t('单独设置画布背景')}</strong><small>{userPreviewBackground ? t('由 Markdown style 控制') : t('关闭时跟随主题预设；打开后颜色由 WCAG 自动匹配文字明暗。')}</small></span><input type="checkbox" checked={previewBackgroundOverride} disabled={Boolean(userPreviewBackground)} onChange={(event) => updateThemeBackgroundOverride(dark ? 'dark' : 'light', event.target.checked)} /></label>
-                   <label className={`export-color-field preview-background-field ${previewBackgroundControlsDisabled ? 'code-controlled' : ''}`}><span>{t('画布背景')} <small>{userPreviewBackground ? t('由 Markdown style 控制') : previewBackgroundOverride ? t('WCAG 自动主题') : t('跟随主题预设')}</small></span><span className="export-color-control"><input type="color" value={previewBackgroundColor} disabled={previewBackgroundControlsDisabled} onChange={(event) => updatePreviewBackground(event.target.value)} /><code>{previewBackgroundColor.toUpperCase()}</code></span></label>
-                   <div className={`export-color-presets preview-background-presets ${previewBackgroundControlsDisabled ? 'code-controlled' : ''}`} aria-label={t('预览背景颜色预设')}>{exportBackgroundPresets.map(([color, label, preset]) => <button type="button" key={`${preset || 'custom'}:${color}`} className={previewBackgroundColor === color ? 'active' : ''} title={t(label)} aria-label={`${t('预览背景色：')}${t(label)}`} disabled={previewBackgroundControlsDisabled} onClick={() => updatePreviewBackground(color)}><span style={{ background: color }} /></button>)}</div>
-                  <label className={`switch-field ${documentRenderConfig.showGrid !== undefined ? 'code-controlled' : ''}`}><span><strong>{t('点阵背景')}</strong><small>{documentRenderConfig.showGrid !== undefined ? t('由 Frontmatter 代码控制') : t('辅助观察画布移动与缩放')}</small></span><input type="checkbox" checked={effectiveShowGrid} disabled={documentRenderConfig.showGrid !== undefined} onChange={(event) => updateSettings('showGrid', event.target.checked)} /></label>
+                   <label className={`switch-field ${userPreviewBackground ? 'frontmatter-linked' : ''}`}><span><strong>{t('单独设置画布背景')}</strong><small>{userPreviewBackground ? t('由 Markdown style 控制（可直接修改）') : t('关闭时跟随主题预设；打开后颜色由 WCAG 自动匹配文字明暗。')}</small></span><input type="checkbox" checked={previewBackgroundOverride} disabled={Boolean(userPreviewBackground)} onChange={(event) => updateThemeBackgroundOverride(dark ? 'dark' : 'light', event.target.checked)} /></label>
+                   <label className={`export-color-field preview-background-field ${markdownPreviewBgEditable ? 'frontmatter-linked' : effectivePreviewBgDisabled ? 'code-controlled' : ''}`}><span>{t('画布背景')} <small>{userPreviewBackground ? t('由 Markdown style 控制（可直接修改）') : previewBackgroundOverride ? t('WCAG 自动主题') : t('跟随主题预设')}</small></span><span className="export-color-control"><input type="color" value={previewBackgroundColor} disabled={effectivePreviewBgDisabled} onChange={(event) => { if (markdownPreviewBgEditable) updateFrontmatterStyleBackground(event.target.value); else updatePreviewBackground(event.target.value) }} /><code>{previewBackgroundColor.toUpperCase()}</code></span></label>
+                   <div className={`export-color-presets preview-background-presets ${markdownPreviewBgEditable ? 'frontmatter-linked' : effectivePreviewBgDisabled ? 'code-controlled' : ''}`} aria-label={t('预览背景颜色预设')}>{exportBackgroundPresets.map(([color, label, preset]) => <button type="button" key={`${preset || 'custom'}:${color}`} className={previewBackgroundColor === color ? 'active' : ''} title={t(label)} aria-label={`${t('预览背景色：')}${t(label)}`} disabled={effectivePreviewBgDisabled} onClick={() => { if (markdownPreviewBgEditable) updateFrontmatterStyleBackground(color); else updatePreviewBackground(color) }}><span style={{ background: color }} /></button>)}</div>
+                  <label className={`switch-field ${documentRenderConfig.showGrid !== undefined ? 'frontmatter-linked' : ''}`}><span><strong>{t('点阵背景')}</strong><small>{documentRenderConfig.showGrid !== undefined ? t('由 Frontmatter 控制（修改将同步写回）') : t('辅助观察画布移动与缩放')}</small></span><input type="checkbox" checked={effectiveShowGrid} onChange={(event) => { if (documentRenderConfig.showGrid !== undefined) updateFrontmatterOption('showGrid', event.target.checked); else updateSettings('showGrid', event.target.checked) }} /></label>
                   <label className="switch-field"><span><strong>{t('点击预览节点定位')}</strong><small>{t('点击右侧思维导图节点时，编辑器自动跳转到对应的 Markdown 内容。')}</small></span><input type="checkbox" checked={settings.previewNodeNavigation} onChange={(event) => updateSettings('previewNodeNavigation', event.target.checked)} /></label>
                   <div className="preferences-section-heading"><strong>{t('扩展预览')}</strong><small>{t('控制 Markdown 中 Mermaid 代码块的预览方式。')}</small></div>
                   <label className="switch-field experimental-setting"><span><strong>{t('Mermaid 代码块预览')} <b>{t('实验性')}</b></strong><small>{t('将 Mermaid 代码块显示为节点内的 SVG 图片，双击可全屏查看。导出思维导图时会包含图片。')}</small></span><input type="checkbox" checked={settings.previewMermaid} onChange={(event) => updateSettings('previewMermaid', event.target.checked)} /></label>

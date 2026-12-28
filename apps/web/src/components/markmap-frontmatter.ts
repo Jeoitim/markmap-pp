@@ -263,3 +263,238 @@ export function migrateMarkmapNodeStyle(stored: {
   }
   return 'cards'
 }
+
+export type FrontmatterEditableKey =
+  | 'layout'
+  | 'theme'
+  | 'colorFreezeLevel'
+  | 'showGrid'
+  | 'fontFamily'
+  | 'fontSize'
+  | 'fontWeight'
+  | 'colorScheme'
+  | 'foldLevel'
+
+const FRONTMATTER_KEY_ALIASES: Partial<Record<FrontmatterEditableKey, readonly string[]>> = {
+  theme: ['nodeStyle'],
+  fontFamily: ['font'],
+  fontSize: ['font'],
+  fontWeight: ['font'],
+  foldLevel: ['initialExpandLevel'],
+}
+
+function formatYamlScalar(value: string | number | boolean): string {
+  if (typeof value === 'boolean') return value ? 'true' : 'false'
+  if (typeof value === 'number') return Number.isFinite(value) ? String(value) : '0'
+  if (/^[a-zA-Z0-9_-]+$/.test(value)) return value
+  return JSON.stringify(value)
+}
+
+interface TopLevelBlock {
+  name: 'options' | 'markmap'
+  headerIndex: number
+  endIndex: number
+  inlineEmpty: boolean
+  indent: string
+}
+
+function findTopLevelBlock(lines: string[], name: 'options' | 'markmap'): TopLevelBlock | null {
+  const headerRe = new RegExp(`^${name}\\s*:\\s*(\\{\\s*\\})?\\s*(?:#.*)?$`)
+  for (let i = 0; i < lines.length; i += 1) {
+    const match = lines[i].match(headerRe)
+    if (!match) continue
+    const inlineEmpty = Boolean(match[1])
+    let endIndex = i + 1
+    let indent = '  '
+    if (!inlineEmpty) {
+      let foundChild = false
+      while (endIndex < lines.length) {
+        const line = lines[endIndex]
+        if (!line.trim() || /^\s*#/.test(line)) {
+          endIndex += 1
+          continue
+        }
+        const leadMatch = line.match(/^([ \t]+)/)
+        if (!leadMatch) break
+        if (!foundChild) {
+          indent = leadMatch[1]
+          foundChild = true
+        }
+        endIndex += 1
+      }
+      // Trim trailing blank lines from the block range so new keys sit tightly inside the block.
+      while (endIndex > i + 1 && !lines[endIndex - 1].trim()) {
+        endIndex -= 1
+      }
+    }
+    return { name, headerIndex: i, endIndex, inlineEmpty, indent }
+  }
+  return null
+}
+
+function blockContainsKey(lines: string[], block: TopLevelBlock | null, key: string): boolean {
+  if (!block || block.inlineEmpty) return false
+  const keyRe = new RegExp(`^\\s+${key}\\s*:`)
+  for (let i = block.headerIndex + 1; i < block.endIndex; i += 1) {
+    if (keyRe.test(lines[i])) return true
+  }
+  return false
+}
+
+function stripConflictingFontFromStyle(lines: string[], key: FrontmatterEditableKey): string[] {
+  if (key !== 'fontFamily' && key !== 'fontSize' && key !== 'fontWeight') return lines
+  const propMap: Record<'fontFamily' | 'fontSize' | 'fontWeight', string> = {
+    fontFamily: 'font-family',
+    fontSize: 'font-size',
+    fontWeight: 'font-weight',
+  }
+  const targetProp = propMap[key]
+  let inStyle = false
+  return lines.map((line) => {
+    if (/^style\s*:\s*/.test(line)) {
+      inStyle = true
+      return line
+    }
+    if (inStyle && line.trim() && !/^[ \t]/.test(line)) {
+      inStyle = false
+    }
+    if (!inStyle) return line
+    let next = line.replace(/(?:--markmap-font|font)\s*:\s*[^;}]+;?\s*/gi, '')
+    const specificRe = new RegExp(`${targetProp}\\s*:\\s*[^;}]+;?\\s*`, 'gi')
+    next = next.replace(specificRe, '')
+    return next
+  })
+}
+
+function upsertKeyInBlock(
+  lines: string[],
+  block: TopLevelBlock,
+  key: FrontmatterEditableKey,
+  formattedValue: string,
+): string[] {
+  const next = [...lines]
+  const entry = `${block.indent}${key}: ${formattedValue}`
+  if (block.inlineEmpty) {
+    next[block.headerIndex] = `${block.name}:`
+    next.splice(block.headerIndex + 1, 0, entry)
+    return next
+  }
+
+  const keyRe = new RegExp(`^([ \\t]+)${key}\\s*:.*$`)
+  const nodeStyleRe = /^([ \t]+)nodeStyle\s*:.*$/
+  const fontShorthandRe = /^[ \t]+font\s*:.*$/
+  const expandRe = /^[ \t]+initialExpandLevel\s*:.*$/
+
+  let replaced = false
+  for (let i = block.headerIndex + 1; i < block.endIndex; i += 1) {
+    const line = next[i]
+    const match = line.match(keyRe)
+    if (match) {
+      next[i] = `${match[1]}${key}: ${formattedValue}`
+      replaced = true
+      break
+    }
+    if (key === 'theme' && !replaced) {
+      const aliasMatch = line.match(nodeStyleRe)
+      if (aliasMatch) {
+        next[i] = `${aliasMatch[1]}theme: ${formattedValue}`
+        replaced = true
+        break
+      }
+    }
+  }
+
+  if (!replaced) {
+    next.splice(block.endIndex, 0, entry)
+    block.endIndex += 1
+  }
+
+  // Remove conflicting shorthand/alias lines inside the same block so the updated key wins cleanly.
+  if (key === 'fontFamily' || key === 'fontSize' || key === 'fontWeight') {
+    for (let i = block.endIndex - 1; i > block.headerIndex; i -= 1) {
+      if (fontShorthandRe.test(next[i])) next.splice(i, 1)
+    }
+  } else if (key === 'foldLevel') {
+    for (let i = block.endIndex - 1; i > block.headerIndex; i -= 1) {
+      if (expandRe.test(next[i])) next.splice(i, 1)
+    }
+  }
+
+  return next
+}
+
+/**
+ * Rewrites a single Frontmatter option inside `options:` or `markmap:` while
+ * preserving existing comments, indentation, CRLF/LF endings, `style:` rules,
+ * and Markdown body text.
+ */
+export function patchMarkdownFrontmatterOption(
+  markdown: string,
+  key: FrontmatterEditableKey,
+  value: string | number | boolean,
+): string {
+  const formattedValue = formatYamlScalar(value)
+  const fmMatch = markdown.match(/^---(\r?\n)([\s\S]*?)(\r?\n)---(?=\r?\n|$)/)
+  if (!fmMatch) {
+    const eol = markdown.includes('\r\n') ? '\r\n' : '\n'
+    return `---${eol}markmap:${eol}  ${key}: ${formattedValue}${eol}---${eol}${markdown}`
+  }
+
+  const eol = fmMatch[1]
+  let lines = fmMatch[2].split(/\r?\n/)
+  const optionsBlock = findTopLevelBlock(lines, 'options')
+  const markmapBlock = findTopLevelBlock(lines, 'markmap')
+  const aliases = FRONTMATTER_KEY_ALIASES[key] || []
+
+  const optionsHasKey =
+    blockContainsKey(lines, optionsBlock, key) ||
+    aliases.some((alias) => blockContainsKey(lines, optionsBlock, alias))
+  const markmapHasKey =
+    blockContainsKey(lines, markmapBlock, key) ||
+    aliases.some((alias) => blockContainsKey(lines, markmapBlock, alias))
+
+  let target: TopLevelBlock | null = null
+  if (optionsHasKey && optionsBlock) target = optionsBlock
+  else if (markmapHasKey && markmapBlock) target = markmapBlock
+  else if (optionsBlock) target = optionsBlock
+  else if (markmapBlock) target = markmapBlock
+
+  if (target) {
+    lines = upsertKeyInBlock(lines, target, key, formattedValue)
+  } else {
+    if (lines.length && lines[lines.length - 1].trim()) {
+      lines.push(`markmap:`, `  ${key}: ${formattedValue}`)
+    } else {
+      lines.push(`markmap:`, `  ${key}: ${formattedValue}`)
+    }
+  }
+
+  lines = stripConflictingFontFromStyle(lines, key)
+  const rebuilt = `---${eol}${lines.join(eol)}${fmMatch[3]}---`
+  return rebuilt + markdown.slice(fmMatch[0].length)
+}
+
+/**
+ * Updates `background-color` / `background` inside the `#${id}` / `#markmap-preview`
+ * rule of frontmatter `style:` so canvas background controls stay editable.
+ */
+export function patchMarkdownFrontmatterStyleBackground(
+  markdown: string,
+  color: string,
+): string {
+  const fmMatch = markdown.match(/^---(\r?\n)([\s\S]*?)(\r?\n)---(?=\r?\n|$)/)
+  if (!fmMatch) return markdown
+  const rawFm = fmMatch[2]
+  const ruleRe = /([^{}]*(?:#\$\{id\}|#markmap-preview)[^{}]*\{)([^{}]*)(\})/i
+  const nextFm = rawFm.replace(ruleRe, (full, open: string, body: string, close: string) => {
+    if (/background-color\s*:/i.test(body)) {
+      return `${open}${body.replace(/background-color\s*:\s*[^;]+/i, `background-color: ${color}`)}${close}`
+    }
+    if (/background\s*:/i.test(body)) {
+      return `${open}${body.replace(/background\s*:\s*[^;]+/i, `background: ${color}`)}${close}`
+    }
+    return full
+  })
+  if (nextFm === rawFm) return markdown
+  return `---${fmMatch[1]}${nextFm}${fmMatch[3]}---${markdown.slice(fmMatch[0].length)}`
+}
