@@ -29,7 +29,7 @@ export function createEnhancedMarkmapOptions(options: EnhancedMarkmapThemeOption
     return branchColor(node)
   }
   return {
-    nodeStyle: 'card',
+    nodeStyle: 'cards',
     nodeFill: (node) => mixHex(palette.background, nodeAccent(node), depthAmount(node.state.depth, palette.dark)),
     nodeBorder: (node) => mixHex(nodeAccent(node), options.textColor, palette.dark ? .18 : .08),
     nodeBorderWidth: (node) => node.state.depth <= 1 ? 1.8 : 1.25,

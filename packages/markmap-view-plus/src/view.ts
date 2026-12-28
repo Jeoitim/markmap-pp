@@ -28,7 +28,7 @@ import {
   IMarkmapUpdateOptions,
   IPadding,
 } from './types';
-import { childSelector } from './util';
+import { childSelector, normalizeLayout, normalizeNodeStyle } from './util';
 import { ActionManager } from './action';
 import { computeMindmapLayout } from './layout';
 import {
@@ -66,6 +66,63 @@ function stopPropagation(e: Event) {
  * A global hook to refresh all markmaps when called.
  */
 export const refreshHook = new Hook<[]>();
+
+/**
+ * Initializes runtime state (`id`, `depth`, `path`, `key`, `rect`, `size`),
+ * preloads branch colors, and applies `initialExpandLevel` (1-based: Root is
+ * `depth === 1`) plus magic-comment folding (`fold: 1` / `fold: 2`).
+ * Exported as a pure helper so fold-level conversion is unit-testable in Node.
+ */
+export function initializeNodeTree(
+  node: IPureNode | INode,
+  options: Pick<IMarkmapOptions, 'color' | 'initialExpandLevel'>,
+): INode {
+  let nodeId = 0;
+  const { color, initialExpandLevel } = options;
+
+  let foldRecursively = 0;
+  let depth = 0;
+  walkTree(node as INode, (item, next, parent) => {
+    depth += 1;
+    item.children = item.children?.map((child) => ({ ...child }));
+    nodeId += 1;
+    item.state = {
+      ...item.state,
+      depth,
+      id: nodeId,
+      rect: {
+        x: 0,
+        y: 0,
+        width: 0,
+        height: 0,
+      },
+      size: [0, 0],
+    };
+    item.state.path = [parent?.state?.path, item.state.id]
+      .filter(Boolean)
+      .join('.');
+    // Keep text edits attached to the existing SVG node. The HTML content is
+    // updated below, so including its hash in the join key only creates a
+    // needless enter/exit pair and a visible card flash.
+    item.state.key = item.state.path;
+    color(item); // preload colors
+
+    const isFoldRecursively = item.payload?.fold === 2;
+    if (isFoldRecursively) {
+      foldRecursively += 1;
+    } else if (
+      foldRecursively ||
+      (initialExpandLevel >= 0 && item.state.depth >= initialExpandLevel)
+    ) {
+      item.payload = { ...item.payload, fold: 1 };
+    }
+    next();
+    if (isFoldRecursively) foldRecursively -= 1;
+    depth -= 1;
+  });
+
+  return node as INode;
+}
 
 export class Markmap {
   options = { ...defaultOptions };
@@ -307,7 +364,7 @@ export class Markmap {
       ? 'markmap-collapse-on-hover'
       : '';
     const cardClass =
-      this.options.nodeStyle === 'card' ? 'markmap-node-card-mode' : '';
+      this.options.nodeStyle === 'cards' ? 'markmap-node-card-mode' : '';
     const nextClass = [baseClass, collapseClass, cardClass]
       .filter(Boolean)
       .join(' ');
@@ -374,51 +431,7 @@ export class Markmap {
   };
 
   private _initializeData(node: IPureNode | INode) {
-    let nodeId = 0;
-    const { color, initialExpandLevel } = this.options;
-
-    let foldRecursively = 0;
-    let depth = 0;
-    walkTree(node as INode, (item, next, parent) => {
-      depth += 1;
-      item.children = item.children?.map((child) => ({ ...child }));
-      nodeId += 1;
-      item.state = {
-        ...item.state,
-        depth,
-        id: nodeId,
-        rect: {
-          x: 0,
-          y: 0,
-          width: 0,
-          height: 0,
-        },
-        size: [0, 0],
-      };
-      item.state.path = [parent?.state?.path, item.state.id]
-        .filter(Boolean)
-        .join('.');
-      // Keep text edits attached to the existing SVG node. The HTML content is
-      // updated below, so including its hash in the join key only creates a
-      // needless enter/exit pair and a visible card flash.
-      item.state.key = item.state.path;
-      color(item); // preload colors
-
-      const isFoldRecursively = item.payload?.fold === 2;
-      if (isFoldRecursively) {
-        foldRecursively += 1;
-      } else if (
-        foldRecursively ||
-        (initialExpandLevel >= 0 && item.state.depth >= initialExpandLevel)
-      ) {
-        item.payload = { ...item.payload, fold: 1 };
-      }
-      next();
-      if (isFoldRecursively) foldRecursively -= 1;
-      depth -= 1;
-    });
-
-    return node as INode;
+    return initializeNodeTree(node, this.options);
   }
 
   private _getMeasureStyleSignature(): string {
@@ -525,9 +538,9 @@ export class Markmap {
       ...modePreset,
       ...opts,
     };
-    if (this.options.layout !== 'tree' && this.options.layout !== 'two-sided') {
-      this.options.layout = 'tree';
-    }
+    this.options.layout = normalizeLayout(this.options.layout) ?? 'tree';
+    this.options.nodeStyle =
+      normalizeNodeStyle(this.options.nodeStyle) ?? 'classic';
     if (this.options.zoom) {
       this.svg.call(this.zoom);
     } else {
@@ -761,7 +774,7 @@ export class Markmap {
         childSelector<SVGRectElement>('rect.markmap-node-card'),
       )
       .data(
-        (d) => (nodeStyle === 'card' ? [d] : []),
+        (d) => (nodeStyle === 'cards' ? [d] : []),
         (d) => d.state.key,
       );
     mmCard.exit().remove();
@@ -958,7 +971,7 @@ export class Markmap {
         const pathOrigin: [number, number] = [
           originRect.x + originRect.width,
           originRect.y +
-            (nodeStyle === 'card' ? originRect.height / 2 : originRect.height),
+            (nodeStyle === 'cards' ? originRect.height / 2 : originRect.height),
         ];
         return linkShape({ source: pathOrigin, target: pathOrigin });
       })
@@ -1148,7 +1161,7 @@ export class Markmap {
           : d.state.rect.width + 4,
       )
       .attr('cy', (d) =>
-        nodeStyle === 'card'
+        nodeStyle === 'cards'
           ? d.state.rect.height / 2
           : d.state.rect.height + lineWidth(d) / 2,
       )
@@ -1174,7 +1187,7 @@ export class Markmap {
           ? origSource.state.rect.x
           : origSource.state.rect.x + origSource.state.rect.width,
         origSource.state.rect.y +
-          (nodeStyle === 'card'
+          (nodeStyle === 'cards'
             ? origSource.state.rect.height / 2
             : origSource.state.rect.height + lineWidth(origSource) / 2),
       ];
@@ -1183,7 +1196,7 @@ export class Markmap {
           ? origTarget.state.rect.x + origTarget.state.rect.width
           : origTarget.state.rect.x,
         origTarget.state.rect.y +
-          (nodeStyle === 'card'
+          (nodeStyle === 'cards'
             ? origTarget.state.rect.height / 2
             : origTarget.state.rect.height + lineWidth(origTarget) / 2),
       ];

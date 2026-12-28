@@ -1,7 +1,58 @@
 import { scaleOrdinal } from 'd3';
 import { INode } from 'markmap-common';
 import { defaultOptions, lineWidthFactory } from './constants';
-import { IMarkmapJSONOptions, IMarkmapOptions } from './types';
+import {
+  IMarkmapColorScheme,
+  IMarkmapJSONOptions,
+  IMarkmapLayout,
+  IMarkmapNodeStyle,
+  IMarkmapOptions,
+} from './types';
+
+export function normalizeLayout(value: unknown): IMarkmapLayout | undefined {
+  if (typeof value !== 'string') return undefined;
+  const normalized = value.trim().toLowerCase();
+  if (
+    normalized === 'tree' ||
+    normalized === 'two-sided' ||
+    normalized === 'org-chart'
+  ) {
+    return normalized;
+  }
+  return undefined;
+}
+
+export function normalizeNodeStyle(
+  value: unknown,
+): IMarkmapNodeStyle | undefined {
+  if (typeof value !== 'string') return undefined;
+  const normalized = value.trim().toLowerCase();
+  if (normalized === 'classic') return 'classic';
+  if (normalized === 'cards' || normalized === 'card') return 'cards';
+  if (normalized === 'minimal') return 'minimal';
+  return undefined;
+}
+
+export function normalizeColorScheme(
+  value: unknown,
+): IMarkmapColorScheme | undefined {
+  if (typeof value !== 'string') return undefined;
+  const normalized = value.trim().toLowerCase();
+  if (normalized === 'light' || normalized === 'dark' || normalized === 'auto') {
+    return normalized;
+  }
+  return undefined;
+}
+
+/**
+ * Converts upstream Markmap 1.x 0-based `foldLevel` (Root = 0, Level-1 = 1, ...)
+ * to markmap-view-plus 1-based `initialExpandLevel` (where folding triggers
+ * when `item.state.depth >= initialExpandLevel` and Root has `depth === 1`).
+ */
+export function foldLevelToExpandLevel(foldLevel: number): number {
+  if (!Number.isFinite(foldLevel) || foldLevel < 0) return -1;
+  return Math.floor(foldLevel) + 1;
+}
 
 export function deriveOptions(jsonOptions?: Partial<IMarkmapJSONOptions>) {
   const derivedOptions: Partial<IMarkmapOptions> = {};
@@ -48,8 +99,20 @@ export function deriveOptions(jsonOptions?: Partial<IMarkmapJSONOptions>) {
   ] as const;
   numberKeys.forEach((key) => {
     const value = options[key];
-    if (typeof value === 'number') derivedOptions[key] = value;
+    if (typeof value === 'number' && Number.isFinite(value)) {
+      derivedOptions[key] = value;
+    }
   });
+
+  if (
+    derivedOptions.initialExpandLevel === undefined &&
+    typeof options.foldLevel === 'number' &&
+    Number.isFinite(options.foldLevel)
+  ) {
+    derivedOptions.initialExpandLevel = foldLevelToExpandLevel(
+      options.foldLevel,
+    );
+  }
 
   const booleanKeys = ['zoom', 'pan'] as const;
   booleanKeys.forEach((key) => {
@@ -57,9 +120,13 @@ export function deriveOptions(jsonOptions?: Partial<IMarkmapJSONOptions>) {
     if (value != null) derivedOptions[key] = !!value;
   });
 
-  if (options.layout === 'tree' || options.layout === 'two-sided') {
-    derivedOptions.layout = options.layout;
-  }
+  const layout = normalizeLayout(options.layout);
+  if (layout) derivedOptions.layout = layout;
+
+  const theme = normalizeNodeStyle(
+    options.theme ?? (options as { nodeStyle?: unknown }).nodeStyle,
+  );
+  if (theme) derivedOptions.nodeStyle = theme;
 
   return derivedOptions;
 }

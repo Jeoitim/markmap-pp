@@ -5,7 +5,14 @@ import {
   countSubtreeLeaves,
   partitionTwoSidedBranches,
 } from '../src/layout';
-import { deriveOptions } from '../src/util';
+import {
+  deriveOptions,
+  foldLevelToExpandLevel,
+  normalizeColorScheme,
+  normalizeLayout,
+  normalizeNodeStyle,
+} from '../src/util';
+import { initializeNodeTree } from '../src/view';
 
 let nextId = 1;
 function makeNode(
@@ -56,12 +63,104 @@ function rectsOverlap(
   );
 }
 
-describe('deriveOptions layout validation', () => {
-  it('accepts tree and two-sided and ignores invalid layout values', () => {
+describe('deriveOptions layout, theme, colorScheme, and foldLevel validation', () => {
+  it('accepts tree, two-sided, and org-chart and ignores invalid layout values', () => {
     expect(deriveOptions({ layout: 'tree' }).layout).toBe('tree');
     expect(deriveOptions({ layout: 'two-sided' }).layout).toBe('two-sided');
+    expect(deriveOptions({ layout: 'org-chart' }).layout).toBe('org-chart');
+    expect(deriveOptions({ layout: '  ORG-CHART ' as any }).layout).toBe('org-chart');
     expect(deriveOptions({ layout: 'radial' as any }).layout).toBeUndefined();
     expect(deriveOptions({ layout: '' as any }).layout).toBeUndefined();
+    expect(normalizeLayout('radial')).toBeUndefined();
+  });
+
+  it('normalizes node style themes and preserves card -> cards alias', () => {
+    expect(normalizeNodeStyle('classic')).toBe('classic');
+    expect(normalizeNodeStyle('cards')).toBe('cards');
+    expect(normalizeNodeStyle('card')).toBe('cards');
+    expect(normalizeNodeStyle('minimal')).toBe('minimal');
+    expect(normalizeNodeStyle('  CARD ')).toBe('cards');
+    expect(normalizeNodeStyle('neon')).toBeUndefined();
+    expect(deriveOptions({ theme: 'card' }).nodeStyle).toBe('cards');
+    expect(deriveOptions({ theme: 'minimal' }).nodeStyle).toBe('minimal');
+    expect(deriveOptions({ theme: 'unknown' as any }).nodeStyle).toBeUndefined();
+  });
+
+  it('normalizes colorScheme values', () => {
+    expect(normalizeColorScheme('light')).toBe('light');
+    expect(normalizeColorScheme('dark')).toBe('dark');
+    expect(normalizeColorScheme('auto')).toBe('auto');
+    expect(normalizeColorScheme('sepia')).toBeUndefined();
+  });
+
+  it('converts 0-based foldLevel to 1-based initialExpandLevel without off-by-one', () => {
+    expect(foldLevelToExpandLevel(-1)).toBe(-1);
+    expect(foldLevelToExpandLevel(0)).toBe(1);
+    expect(foldLevelToExpandLevel(1)).toBe(2);
+    expect(foldLevelToExpandLevel(2)).toBe(3);
+    expect(deriveOptions({ foldLevel: 0 }).initialExpandLevel).toBe(1);
+    expect(deriveOptions({ foldLevel: 1 }).initialExpandLevel).toBe(2);
+    expect(deriveOptions({ foldLevel: 2 }).initialExpandLevel).toBe(3);
+    expect(deriveOptions({ foldLevel: -1 }).initialExpandLevel).toBe(-1);
+  });
+
+  it('applies foldLevel 0 / 1 / 2 and magic comments accurately in initializeNodeTree', () => {
+    const buildTree = () => ({
+      content: 'Root',
+      children: [
+        {
+          content: 'L1-A',
+          children: [
+            {
+              content: 'L2-A1',
+              children: [{ content: 'L3-A1a', children: [] }],
+            },
+          ],
+        },
+        {
+          content: 'L1-B',
+          payload: { fold: 2 },
+          children: [
+            {
+              content: 'L2-B1',
+              children: [{ content: 'L3-B1a', children: [] }],
+            },
+          ],
+        },
+      ],
+    });
+    const noopColor = () => '#000';
+
+    // foldLevel 0 -> initialExpandLevel 1: Root (depth=1) is folded
+    const f0 = initializeNodeTree(buildTree(), {
+      color: noopColor,
+      initialExpandLevel: foldLevelToExpandLevel(0),
+    });
+    expect(f0.state.depth).toBe(1);
+    expect(f0.payload?.fold).toBe(1);
+
+    // foldLevel 1 -> initialExpandLevel 2: Root expanded, L1 (depth=2) folded
+    const f1 = initializeNodeTree(buildTree(), {
+      color: noopColor,
+      initialExpandLevel: foldLevelToExpandLevel(1),
+    });
+    expect(f1.payload?.fold).toBeUndefined();
+    expect(f1.children[0].state.depth).toBe(2);
+    expect(f1.children[0].payload?.fold).toBe(1);
+
+    // foldLevel 2 -> initialExpandLevel 3: Root & L1 expanded, L2 (depth=3) folded
+    const f2 = initializeNodeTree(buildTree(), {
+      color: noopColor,
+      initialExpandLevel: foldLevelToExpandLevel(2),
+    });
+    expect(f2.payload?.fold).toBeUndefined();
+    expect(f2.children[0].payload?.fold).toBeUndefined();
+    expect(f2.children[0].children[0].state.depth).toBe(3);
+    expect(f2.children[0].children[0].payload?.fold).toBe(1);
+    // foldAll (fold: 2) on L1-B recursively folds descendants even when foldLevel is 2
+    expect(f2.children[1].payload?.fold).toBe(2);
+    expect(f2.children[1].children[0].payload?.fold).toBe(1);
+    expect(f2.children[1].children[0].children[0].payload?.fold).toBe(1);
   });
 });
 

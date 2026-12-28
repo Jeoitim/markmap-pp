@@ -3,9 +3,9 @@ import { createPortal } from 'react-dom'
 import DOMPurify from 'dompurify'
 import katex from 'katex'
 import { Transformer } from 'markmap-plus'
-import type { IMarkmapJSONOptions } from 'markmap-plus'
 import { defaultOptions, deriveOptions, Markmap, toMarkdown } from 'markmap-view-plus'
 import type { IMarkmapLayout, IMarkmapOptions } from 'markmap-view-plus'
+import { buildDocumentRenderConfig, cssDeclaration, MARKMAP_PREVIEW_ID } from './markmap-frontmatter'
 import type { IPureNode } from 'markmap-common'
 import type { Diagnostic } from '@codemirror/lint'
 import katexStyles from 'katex/dist/katex.min.css?inline'
@@ -91,7 +91,6 @@ const transformer = new Transformer()
 const SETTINGS_KEY = 'markmap-plus-plus:settings'
 const VIRTUAL_FOLDERS_KEY = 'markmap-plus-plus:virtual-folders'
 const DESKTOP_WORKSPACE_KEY = 'markmap-plus-plus:desktop-workspace'
-const MARKMAP_PREVIEW_ID = 'markmap-preview'
 const brandIconUrl = `${import.meta.env.BASE_URL}brand/markmap-plus-plus-icon.png`
 
 type Pane = 'editor' | 'preview'
@@ -535,50 +534,6 @@ const previewFonts: Record<PreviewFont, { label: string; family: string }> = {
   mono: { label: 'JetBrains Mono Variable', family: '"JetBrains Mono Variable", monospace' },
 }
 
-type CodeOptions = Partial<IMarkmapJSONOptions> & {
-  font?: string
-  fontFamily?: string
-  fontSize?: number | string
-  fontWeight?: number | string
-  showGrid?: boolean
-  layout?: IMarkmapLayout
-}
-
-interface CodeFontOptions {
-  shorthand?: string
-  family?: string
-  size?: string
-  weight?: string
-  controlsFamily: boolean
-  controlsSize: boolean
-  controlsWeight: boolean
-}
-
-interface DocumentRenderConfig {
-  root: ReturnType<Transformer['transform']>['root']
-  jsonOptions: CodeOptions
-  optionKeys: string[]
-  style: string
-  colorFreezeLevel?: number
-  showGrid?: boolean
-  layout?: IMarkmapLayout
-  font: CodeFontOptions
-}
-
-function recordValue(value: unknown): Record<string, unknown> {
-  return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {}
-}
-
-function cssDeclaration(style: string, property: string) {
-  const expression = new RegExp(`(?:^|[;{\\s])${property}\\s*:\\s*([^;}]+)`, 'gi')
-  return Array.from(style.matchAll(expression)).at(-1)?.[1]?.trim()
-}
-
-function cssLength(value: unknown) {
-  if (typeof value === 'number') return `${value}px`
-  if (typeof value === 'string' && value.trim()) return /^-?\d+(?:\.\d+)?$/.test(value.trim()) ? `${value.trim()}px` : value.trim()
-}
-
 function nextAnimationFrame() {
   return new Promise<void>((resolve) => window.requestAnimationFrame(() => resolve()))
 }
@@ -653,45 +608,6 @@ async function resolveExportImageSource(source: string) {
     return await readBlobAsDataUrl(await response.blob())
   } catch {
     return source
-  }
-}
-
-function buildDocumentRenderConfig(markdown: string): DocumentRenderConfig {
-  const transformed = transformer.transform(markdown)
-  const sanitizeNode = (value: unknown) => {
-    if (!value || typeof value !== 'object') return
-    const node = value as { content?: unknown; children?: unknown[] }
-    if (typeof node.content === 'string') node.content = DOMPurify.sanitize(node.content)
-    node.children?.forEach(sanitizeNode)
-  }
-  sanitizeNode(transformed.root)
-  const frontmatter = recordValue(transformed.frontmatter)
-  const markmap = recordValue(frontmatter.markmap)
-  const options = { ...markmap, ...recordValue(frontmatter.options) } as CodeOptions
-  const rawStyle = typeof frontmatter.style === 'string' ? frontmatter.style : ''
-  const style = rawStyle.replaceAll('${id}', MARKMAP_PREVIEW_ID)
-  const shorthand = typeof options.font === 'string' ? options.font.trim() : cssDeclaration(style, '--markmap-font') || cssDeclaration(style, 'font')
-  const family = typeof options.fontFamily === 'string' ? options.fontFamily.trim() : cssDeclaration(style, 'font-family')
-  const size = cssLength(options.fontSize) || cssDeclaration(style, 'font-size')
-  const weight = options.fontWeight == null ? cssDeclaration(style, 'font-weight') : String(options.fontWeight)
-  const parsedColorFreezeLevel = Number(options.colorFreezeLevel)
-  return {
-    root: transformed.root,
-    jsonOptions: options,
-    optionKeys: Object.keys(options).filter((key) => !['htmlParser', 'extraCss', 'extraJs'].includes(key)),
-    style,
-    colorFreezeLevel: options.colorFreezeLevel != null && Number.isFinite(parsedColorFreezeLevel) ? parsedColorFreezeLevel : undefined,
-    showGrid: typeof options.showGrid === 'boolean' ? options.showGrid : undefined,
-    layout: options.layout === 'tree' || options.layout === 'two-sided' ? options.layout : undefined,
-    font: {
-      shorthand,
-      family,
-      size,
-      weight,
-      controlsFamily: Boolean(shorthand || family),
-      controlsSize: Boolean(shorthand || size),
-      controlsWeight: Boolean(shorthand || weight),
-    },
   }
 }
 
@@ -2106,7 +2022,7 @@ export default function MarkmapHooks() {
     }
     return entries
   }, [activeRepositoryIndex, repositoryIndexByPath, repositoryPaths])
-  const documentRenderConfig = useMemo(() => buildDocumentRenderConfig(renderedMarkdown), [renderedMarkdown])
+  const documentRenderConfig = useMemo(() => buildDocumentRenderConfig(renderedMarkdown, transformer, (html) => DOMPurify.sanitize(html)), [renderedMarkdown])
   const codeFont = documentRenderConfig.font
   const selectedFontFamily = previewFonts[settings.previewFont].family
   const effectiveFontFamily = resolveFontFamily(codeFont.family, selectedFontFamily)
@@ -2119,38 +2035,42 @@ export default function MarkmapHooks() {
   const userPreviewBackground = documentMode === 'mermaid' ? undefined : readUserPreviewBackground(documentRenderConfig.style)
   const activeThemePreset: MarkdownThemeKey = dark ? settings.darkThemePreset : settings.lightThemePreset
   const editorHighlightTheme: MarkdownThemeKey = settings.editorHighlightTheme === 'follow' ? activeThemePreset : settings.editorHighlightTheme
-  const activeThemePalette = markdownThemePalette[activeThemePreset]
-  const activeThemeBackground = dark ? settings.darkThemeBackground : settings.lightThemeBackground
+  const previewSchemeDark = documentMode === 'markdown' && (documentRenderConfig.colorScheme === 'light' || documentRenderConfig.colorScheme === 'dark')
+    ? documentRenderConfig.colorScheme === 'dark'
+    : dark
+  const previewThemePreset: MarkdownThemeKey = previewSchemeDark ? settings.darkThemePreset : settings.lightThemePreset
+  const previewThemePalette = markdownThemePalette[previewThemePreset]
+  const previewThemeBackground = previewSchemeDark ? settings.darkThemeBackground : settings.lightThemeBackground
   const exportBackgroundColor = settings.exportThemePreset === 'follow'
-    ? (dark ? darkThemePresets[settings.darkThemePreset].background : lightThemePresets[settings.lightThemePreset].background)
+    ? (previewSchemeDark ? darkThemePresets[settings.darkThemePreset].background : lightThemePresets[settings.lightThemePreset].background)
     : settings.exportBackgroundColor
-  const previewBackgroundColor = userPreviewBackground || activeThemeBackground
-  const previewBackgroundOverride = dark ? settings.darkThemeBackgroundOverride : settings.lightThemeBackgroundOverride
+  const previewBackgroundColor = userPreviewBackground || previewThemeBackground
+  const previewBackgroundOverride = previewSchemeDark ? settings.darkThemeBackgroundOverride : settings.lightThemeBackgroundOverride
   const previewBackgroundControlsDisabled = Boolean(userPreviewBackground) || !previewBackgroundOverride
-  const previewDarkMode = userPreviewBackground || previewBackgroundOverride ? shouldUseDarkTheme(previewBackgroundColor) : dark
+  const previewDarkMode = userPreviewBackground || previewBackgroundOverride ? shouldUseDarkTheme(previewBackgroundColor) : previewSchemeDark
   const configuredPreviewTextColor = cssDeclaration(documentRenderConfig.style, '--markmap-text-color')
   const configuredPreviewCodeBackground = cssDeclaration(documentRenderConfig.style, '--markmap-code-bg')
   const configuredPreviewCodeColor = cssDeclaration(documentRenderConfig.style, '--markmap-code-color')
   const configuredPreviewLinkColor = cssDeclaration(documentRenderConfig.style, '--markmap-a-color')
-  const previewTextColor = configuredPreviewTextColor || accessibleColor(previewBackgroundColor, activeThemePalette.foreground || (previewDarkMode ? previewLightText : previewDarkText), 4.5)
-  const previewCodeBackground = configuredPreviewCodeBackground || activeThemePalette.codeBackground || codeBackgroundColor(previewBackgroundColor, previewDarkMode)
+  const previewTextColor = configuredPreviewTextColor || accessibleColor(previewBackgroundColor, previewThemePalette.foreground || (previewDarkMode ? previewLightText : previewDarkText), 4.5)
+  const previewCodeBackground = configuredPreviewCodeBackground || previewThemePalette.codeBackground || codeBackgroundColor(previewBackgroundColor, previewDarkMode)
   const previewCodeColor = configuredPreviewCodeColor || previewTextColor
-  const previewLinkColor = configuredPreviewLinkColor || accessibleLinkColor(previewBackgroundColor, activeThemePalette.link || defaultLinkColor)
+  const previewLinkColor = configuredPreviewLinkColor || accessibleLinkColor(previewBackgroundColor, previewThemePalette.link || defaultLinkColor)
   const previewCircleOpenBackground = cssDeclaration(documentRenderConfig.style, '--markmap-circle-open-bg') || (previewDarkMode ? '#191c22' : '#ffffff')
   const mermaidPreviewRenderOptions = useMemo<MermaidRenderOptions>(() => ({
     enhancedTheme: settings.mermaidEnhancedTheme,
     verticalTimeline: settings.mermaidVerticalTimeline,
-    themeKey: activeThemePreset,
+    themeKey: previewThemePreset,
     backgroundColor: previewBackgroundColor,
     fontFamily: selectedFontFamily,
     fontSize: settings.previewFontSize,
     fontWeight: settings.previewWeight,
     timelineWidth: settings.mermaidTimelineWidth,
-  }), [activeThemePreset, previewBackgroundColor, selectedFontFamily, settings.mermaidEnhancedTheme, settings.mermaidTimelineWidth, settings.mermaidVerticalTimeline, settings.previewFontSize, settings.previewWeight])
+  }), [previewBackgroundColor, previewThemePreset, selectedFontFamily, settings.mermaidEnhancedTheme, settings.mermaidTimelineWidth, settings.mermaidVerticalTimeline, settings.previewFontSize, settings.previewWeight])
   const documentOwnsBranchColors = Array.isArray(documentRenderConfig.jsonOptions.color) && documentRenderConfig.jsonOptions.color.length > 0
   const exportAutoDarkMode = shouldUseDarkTheme(exportBackgroundColor)
   const exportDarkMode = exportTextTheme === 'auto' ? exportAutoDarkMode : exportTextTheme === 'dark'
-  const exportMermaidThemeKey: MarkdownThemeKey = settings.exportThemePreset === 'follow' || settings.exportThemePreset === 'custom' ? activeThemePreset : settings.exportThemePreset
+  const exportMermaidThemeKey: MarkdownThemeKey = settings.exportThemePreset === 'follow' || settings.exportThemePreset === 'custom' ? previewThemePreset : settings.exportThemePreset
   const exportUsesTransparentBackground = exportFormat === 'png' && exportTransparentBackground
   const effectiveMarkmapOptions = useMemo<Partial<IMarkmapOptions>>(() => deriveOptions({
     ...documentRenderConfig.jsonOptions,
@@ -2787,7 +2707,7 @@ export default function MarkmapHooks() {
     return {
       ...baseOptions,
       ...createEnhancedMarkmapOptions({
-        themeKey: activeThemePreset,
+        themeKey: previewThemePreset,
         backgroundColor,
         textColor: previewTextColor,
         branchColor: color,
@@ -2796,7 +2716,7 @@ export default function MarkmapHooks() {
       ...codeOptions,
       color,
     }
-  }, [activeThemePreset, previewTextColor, settings.markmapEnhancedTheme, syncFromMap])
+  }, [previewTextColor, previewThemePreset, settings.markmapEnhancedTheme, syncFromMap])
 
   const undoLastChange = useCallback(() => {
     const previous = historyRef.current.pop()
@@ -5347,7 +5267,7 @@ export default function MarkmapHooks() {
     })
     const tablePadding = clone.querySelectorAll('foreignObject table').length * 20
     const outputHeight = height + tablePadding
-    const exportThemePalette = exportPaletteForBackground(activeThemePreset, settings.exportThemePreset)
+    const exportThemePalette = exportPaletteForBackground(previewThemePreset, settings.exportThemePreset)
     const textColor = extractCssColor(cssDeclaration(documentRenderConfig.style, '--markmap-text-color')) || accessibleColor(backgroundColor, exportThemePalette.foreground || (darkMode ? previewLightText : previewDarkText), 4.5)
     const exportCodeBackground = extractCssColor(cssDeclaration(documentRenderConfig.style, '--markmap-code-bg')) || exportThemePalette.codeBackground || codeBackgroundColor(backgroundColor, darkMode)
     const codeColor = extractCssColor(cssDeclaration(documentRenderConfig.style, '--markmap-code-color')) || accessibleColor(exportCodeBackground, exportThemePalette.code || textColor, 4.5)
@@ -5433,7 +5353,7 @@ ${documentRenderConfig.style}
       const targetContent = foreignObject.firstElementChild?.firstElementChild
       if (liveContent && targetContent) inlineComputedStyles(liveContent, targetContent)
     })
-    const exportThemePalette = exportPaletteForBackground(activeThemePreset, settings.exportThemePreset)
+    const exportThemePalette = exportPaletteForBackground(previewThemePreset, settings.exportThemePreset)
     const textColor = extractCssColor(cssDeclaration(documentRenderConfig.style, '--markmap-text-color')) || accessibleColor(backgroundColor, exportThemePalette.foreground || (darkMode ? previewLightText : previewDarkText), 4.5)
     const exportCodeBackground = extractCssColor(cssDeclaration(documentRenderConfig.style, '--markmap-code-bg')) || exportThemePalette.codeBackground || codeBackgroundColor(backgroundColor, darkMode)
     const codeColor = extractCssColor(cssDeclaration(documentRenderConfig.style, '--markmap-code-color')) || accessibleColor(exportCodeBackground, exportThemePalette.code || textColor, 4.5)
@@ -6443,7 +6363,7 @@ ${documentRenderConfig.style}
                 </div>
                 {renderMarkdownEditorSurface(true)}
                 {showMindmapCanvas && (
-                  <div className="map-canvas offscreen-for-export" aria-hidden="true" style={{ '--preview-background': previewBackgroundColor, '--preview-foreground': previewTextColor } as React.CSSProperties}>
+                  <div className="map-canvas offscreen-for-export" data-color-scheme={previewDarkMode ? 'dark' : 'light'} aria-hidden="true" style={{ '--preview-background': previewBackgroundColor, '--preview-foreground': previewTextColor } as React.CSSProperties}>
                     <svg id={MARKMAP_PREVIEW_ID} ref={svgRef} style={{ '--markmap-font': effectiveMarkmapFont, '--markmap-text-color': previewTextColor, '--markmap-circle-open-bg': previewCircleOpenBackground, '--markmap-code-bg': previewCodeBackground, '--markmap-code-color': previewCodeColor, '--markmap-a-color': previewLinkColor } as React.CSSProperties} />
                   </div>
                 )}
@@ -6458,7 +6378,7 @@ ${documentRenderConfig.style}
                   </div>
                   <StandaloneMermaidPreview key={`${activeTabId}:${previewDarkMode ? 'dark' : 'default'}:${JSON.stringify(mermaidPreviewRenderOptions)}:${renderedMarkdown}`} source={renderedMarkdown} theme={previewDarkMode ? 'dark' : 'default'} renderOptions={mermaidPreviewRenderOptions} onRendered={setStandaloneMermaidViewer} onFitReady={registerStandaloneMermaidFit} />
                 </div>
-              : <div className={effectiveShowGrid ? 'map-canvas' : 'map-canvas no-grid'} onContextMenu={handlePreviewContextMenu} onPointerDown={handlePreviewBlankPointerDown} onClickCapture={handlePreviewClick} onDoubleClickCapture={openMarkmapMermaidImage} onAuxClickCapture={handlePreviewAuxClick} style={{ '--preview-background': previewBackgroundColor, '--preview-foreground': previewTextColor } as React.CSSProperties}>
+              : <div className={effectiveShowGrid ? 'map-canvas' : 'map-canvas no-grid'} data-color-scheme={previewDarkMode ? 'dark' : 'light'} onContextMenu={handlePreviewContextMenu} onPointerDown={handlePreviewBlankPointerDown} onClickCapture={handlePreviewClick} onDoubleClickCapture={openMarkmapMermaidImage} onAuxClickCapture={handlePreviewAuxClick} style={{ '--preview-background': previewBackgroundColor, '--preview-foreground': previewTextColor } as React.CSSProperties}>
                   <div className="preview-floating-tools">
                     <button type="button" className="mobile-pane-switch" onClick={() => setMobilePane('editor')} title={t('返回编辑器')}><Icon name="svg-editor" /><span>{t('编辑器')}</span></button>
                     <button type="button" className="desktop-only-tool" onClick={() => changeWorkspaceMode('editor')} title={t('切换到纯编辑器模式')} aria-label={t('切换到纯编辑器模式')}><Icon name="svg-editor" /></button>

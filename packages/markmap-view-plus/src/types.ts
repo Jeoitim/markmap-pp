@@ -27,17 +27,25 @@ export interface IMarkmapState {
 /**
  * Portable options that can be derived into `IMarkmapOptions`.
  */
-export type IMarkmapLayout = 'tree' | 'two-sided';
+export type IMarkmapLayout = 'tree' | 'two-sided' | 'org-chart';
 
 export type IMarkmapSide = 'left' | 'right';
+
+export type IMarkmapColorScheme = 'light' | 'dark' | 'auto';
+
+export type IMarkmapNodeStyle = 'classic' | 'cards' | 'minimal';
+
+export type IMarkmapNodeStyleInput = IMarkmapNodeStyle | 'card';
 
 export interface IMarkmapJSONOptions {
   color: string[];
   colorFreezeLevel: number;
+  colorScheme?: IMarkmapColorScheme;
   duration: number;
   extraCss: string[];
   extraJs: string[];
   fitRatio: number;
+  foldLevel?: number;
   initialExpandLevel: number;
   layout: IMarkmapLayout;
   maxInitialScale: number;
@@ -47,13 +55,12 @@ export interface IMarkmapJSONOptions {
   pan: boolean;
   spacingHorizontal: number;
   spacingVertical: number;
+  theme?: IMarkmapNodeStyleInput;
   zoom: boolean;
   lineWidth: number | number[];
 }
 
 export type IMarkmapMode = 'display' | 'editable';
-
-export type IMarkmapNodeStyle = 'classic' | 'card';
 
 export type IMarkmapUpdateMode = 'update' | 'replace';
 
