@@ -290,8 +290,8 @@ export class Markmap {
         if (!node) continue;
         // Compare actual layout dimensions with cached node size to ignore
         // no-op ResizeObserver fires immediately after DOM insertion.
-        const w = el.scrollWidth || entry.contentRect.width;
-        const h = el.scrollHeight || entry.contentRect.height;
+        const w = Math.max(el.scrollWidth, el.offsetWidth, entry.contentRect.width);
+        const h = Math.max(el.scrollHeight, el.offsetHeight, entry.contentRect.height);
         if (hasSizeChanged(node.state.size, [w, h], 1)) {
           const html = this._renderedHtmlCache.get(el);
           if (html !== undefined) this._measureCache.markDirty(html);
@@ -365,7 +365,9 @@ export class Markmap {
       : '';
     const cardClass =
       this.options.nodeStyle === 'cards' ? 'markmap-node-card-mode' : '';
-    const nextClass = [baseClass, collapseClass, cardClass]
+    const minimalClass =
+      this.options.nodeStyle === 'minimal' ? 'markmap-node-minimal-mode' : '';
+    const nextClass = [baseClass, collapseClass, cardClass, minimalClass]
       .filter(Boolean)
       .join(' ');
     if (nextClass !== this._lastSvgClass) {
@@ -373,6 +375,7 @@ export class Markmap {
       this.svg.attr('class', nextClass);
       this._measureEpoch += 1;
     }
+    this.svg.attr('data-node-style', this.options.nodeStyle);
     const style = this.getStyleContent();
     if (style !== this._lastStyleText) {
       this._lastStyleText = style;
@@ -486,7 +489,10 @@ export class Markmap {
     // Single uninterrupted read-only DOM measurement batch.
     for (let i = 0; i < measureTargets.length; i += 1) {
       const t = measureTargets[i];
-      const newSize: [number, number] = [t.el.scrollWidth, t.el.scrollHeight];
+      const newSize: [number, number] = [
+        Math.max(t.el.scrollWidth, t.el.offsetWidth),
+        Math.max(t.el.scrollHeight, t.el.offsetHeight),
+      ];
       t.node.state.size = newSize;
       if (t.cacheable) this._measureCache.set(t.html, styleSig, newSize);
       if (diag.enabled) {
@@ -778,22 +784,25 @@ export class Markmap {
         (d) => d.state.key,
       );
     mmCard.exit().remove();
+    const centerAnchor = nodeStyle === 'cards' || nodeStyle === 'minimal';
     const mmCardMerge = mmCard
       .enter()
       .insert('rect', ':first-child')
       .attr('class', 'markmap-node-card')
       .merge(mmCard)
       .attr('data-depth', (d) => d.state.depth)
+      .attr('data-leaf', (d) => (d.children?.length ? 'false' : 'true'))
       .attr('data-accent', (d) => color(d));
 
-    // Update lines under the content
+    // Update lines under the content (classic mode only)
     // 节点底部横线 <line>
     const mmLine = mmGMerge
       .selectAll<SVGLineElement, INode>(childSelector<SVGLineElement>('line'))
       .data(
-        (d) => [d],
+        (d) => (nodeStyle === 'classic' ? [d] : []),
         (d) => d.state.key,
       );
+    mmLine.exit().remove();
     const mmLineEnter = mmLine
       .enter()
       .append('line')
@@ -971,7 +980,7 @@ export class Markmap {
         const pathOrigin: [number, number] = [
           originRect.x + originRect.width,
           originRect.y +
-            (nodeStyle === 'cards' ? originRect.height / 2 : originRect.height),
+            (centerAnchor ? originRect.height / 2 : originRect.height),
         ];
         return linkShape({ source: pathOrigin, target: pathOrigin });
       })
@@ -1154,6 +1163,8 @@ export class Markmap {
     this.transition(mmCircleExit).attr('r', 0).attr('stroke-width', 0);
 
     // 控制折叠圈的位置大小和样式
+    const circleRadius = nodeStyle === 'minimal' ? 4 : 6;
+    const circleStrokeWidth = nodeStyle === 'minimal' ? 1.25 : 1.5;
     this.transition(mmCircleMerge)
       .attr('cx', (d) =>
         d !== rootNode && this.getNodeSide(d) === 'left'
@@ -1161,15 +1172,17 @@ export class Markmap {
           : d.state.rect.width + 4,
       )
       .attr('cy', (d) =>
-        nodeStyle === 'cards'
+        centerAnchor
           ? d.state.rect.height / 2
           : d.state.rect.height + lineWidth(d) / 2,
       )
-      .attr('r', 6)
-      .attr('stroke-width', 1.5);
+      .attr('r', circleRadius)
+      .attr('stroke-width', circleStrokeWidth);
     this.transition(mmFoExit).style('opacity', 0);
     mmFoMerge
-      .attr('width', (d) => Math.max(0, d.state.rect.width - paddingX * 2 + 16))
+      .attr('x', paddingX)
+      .attr('y', 0)
+      .attr('width', (d) => Math.max(0, d.state.rect.width - paddingX * 2))
       .attr('height', (d) => d.state.rect.height);
     this.transition(mmFoMerge).style('opacity', 1);
 
@@ -1187,7 +1200,7 @@ export class Markmap {
           ? origSource.state.rect.x
           : origSource.state.rect.x + origSource.state.rect.width,
         origSource.state.rect.y +
-          (nodeStyle === 'cards'
+          (centerAnchor
             ? origSource.state.rect.height / 2
             : origSource.state.rect.height + lineWidth(origSource) / 2),
       ];
@@ -1196,7 +1209,7 @@ export class Markmap {
           ? origTarget.state.rect.x + origTarget.state.rect.width
           : origTarget.state.rect.x,
         origTarget.state.rect.y +
-          (nodeStyle === 'cards'
+          (centerAnchor
             ? origTarget.state.rect.height / 2
             : origTarget.state.rect.height + lineWidth(origTarget) / 2),
       ];

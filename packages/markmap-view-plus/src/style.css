@@ -21,7 +21,7 @@
 
   &-node-card {
     pointer-events: none;
-    transition: filter 0.2s, opacity 0.2s;
+    transition: filter 0.2s, opacity 0.2s, stroke-width 0.2s;
   }
 
   &-node-card-mode {
@@ -29,16 +29,70 @@
       opacity: 0;
     }
 
+    .markmap-foreign > div > div {
+      padding: 6px 6px;
+      box-sizing: border-box;
+    }
+
+    .markmap-node[data-depth='1'] > foreignObject > div > div {
+      padding: 8px 8px;
+      font-weight: 600;
+    }
+
+    .markmap-node[data-depth='2'] > foreignObject > div > div {
+      font-weight: 500;
+    }
+
     .markmap-node > circle {
       filter: drop-shadow(0 1px 2px rgb(0 0 0 / 0.16));
     }
 
-    .markmap-node-hovered > .markmap-node-card {
-      filter: brightness(1.04) drop-shadow(0 3px 7px rgb(0 0 0 / 0.14));
+    .markmap-node-hovered > foreignObject > div > div,
+    .markmap-selected > foreignObject > div > div,
+    .markmap-selected.markmap-node-hovered > foreignObject > div > div {
+      box-shadow: none;
+      outline: none;
     }
 
-    .markmap-selected > .markmap-node-card {
-      filter: brightness(1.06) drop-shadow(0 4px 9px rgb(0 0 0 / 0.18));
+    .markmap-node-hovered > .markmap-node-card {
+      filter: brightness(1.03) drop-shadow(0 2px 6px rgb(0 0 0 / 0.14));
+      stroke-width: 2px;
+    }
+
+    .markmap-selected > .markmap-node-card,
+    .markmap-selected.markmap-node-hovered > .markmap-node-card {
+      filter: brightness(1.05) drop-shadow(0 3px 10px rgb(0 0 0 / 0.2));
+      stroke-width: 2.4px;
+    }
+  }
+
+  &-node-minimal-mode {
+    .markmap-node > line {
+      opacity: 0;
+    }
+
+    .markmap-foreign > div > div {
+      padding: 3px 5px;
+      box-sizing: border-box;
+    }
+
+    .markmap-node[data-depth='1'] > foreignObject > div > div {
+      font-weight: 600;
+    }
+
+    .markmap-node[data-depth='2'] > foreignObject > div > div {
+      font-weight: 500;
+    }
+
+    .markmap-node-hovered > foreignObject > div > div {
+      border-radius: 6px;
+      box-shadow: inset 0 0 0 1.5px color-mix(in srgb, currentColor 22%, transparent);
+    }
+
+    .markmap-selected > foreignObject > div > div,
+    .markmap-selected.markmap-node-hovered > foreignObject > div > div {
+      border-radius: 6px;
+      box-shadow: inset 0 0 0 1.5px color-mix(in srgb, currentColor 42%, transparent);
     }
   }
 

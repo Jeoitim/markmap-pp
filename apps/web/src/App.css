@@ -741,19 +741,20 @@ svg { flex: 0 0 auto; }
 }
 /* The published markmap-plus stylesheet uses border + padding for hover.
    Restore the measured node box and draw the frame without changing layout. */
-.map-canvas .markmap-node-hovered > foreignObject > div > div,
-.map-canvas .markmap-selected > foreignObject > div > div {
+.map-canvas .markmap:not(.markmap-node-card-mode):not(.markmap-node-minimal-mode) .markmap-node-hovered > foreignObject > div > div,
+.map-canvas .markmap:not(.markmap-node-card-mode):not(.markmap-node-minimal-mode) .markmap-selected > foreignObject > div > div {
   padding: 4px 6px !important;
   border: 0 !important;
   border-radius: 14px;
   outline: 2px solid #d9d9d9;
   outline-offset: -2px;
 }
-.map-canvas .markmap-selected > foreignObject > div > div {
+.map-canvas .markmap:not(.markmap-node-card-mode):not(.markmap-node-minimal-mode) .markmap-selected > foreignObject > div > div {
   outline-color: #b4b4b4;
 }
 .map-canvas .markmap-node-card-mode .markmap-node-hovered > foreignObject > div > div,
 .map-canvas .markmap-node-card-mode .markmap-selected > foreignObject > div > div {
+  border: 0;
   outline: 0;
   box-shadow: none;
 }

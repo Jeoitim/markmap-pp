@@ -4,8 +4,8 @@ import DOMPurify from 'dompurify'
 import katex from 'katex'
 import { Transformer } from 'markmap-plus'
 import { defaultOptions, deriveOptions, Markmap, toMarkdown } from 'markmap-view-plus'
-import type { IMarkmapLayout, IMarkmapOptions } from 'markmap-view-plus'
-import { buildDocumentRenderConfig, cssDeclaration, MARKMAP_PREVIEW_ID } from './markmap-frontmatter'
+import type { IMarkmapLayout, IMarkmapNodeStyle, IMarkmapOptions } from 'markmap-view-plus'
+import { buildDocumentRenderConfig, cssDeclaration, MARKMAP_PREVIEW_ID, migrateMarkmapNodeStyle } from './markmap-frontmatter'
 import type { IPureNode } from 'markmap-common'
 import type { Diagnostic } from '@codemirror/lint'
 import katexStyles from 'katex/dist/katex.min.css?inline'
@@ -21,7 +21,7 @@ import VisualMarkdownEditor, { type VisualBlockShortcutId, type VisualMarkdownEd
 import type { AgentCommitResult, AgentCommitSelection, AgentMutationResult } from './agent-panel'
 import { downloadMermaidSvg, mermaidRenderId, mermaidViewBoxSize, renderMermaidImage, renderMermaidSvg, type MermaidDiagram, type MermaidRenderOptions, type MermaidTheme } from './mermaid-renderer'
 import { DEFAULT_MERMAID_TIMELINE_WIDTH } from './mermaid-enhanced-theme'
-import { createEnhancedMarkmapOptions, postprocessEnhancedMarkmapSvg } from './markmap-enhanced-theme'
+import { createNodeStyleOptions, postprocessNodeStyleSvg } from './markmap-enhanced-theme'
 import { inspectMermaid } from './mermaid-lint'
 import type { AgentSourceFile } from './agent-client'
 import { normalizeWorkspaceLocator, workspaceKeyFor, type AgentWorkspaceRef, type AgentWorkspaceSelectionResult } from './agent-history'
@@ -422,7 +422,7 @@ interface AppSettings {
   colorFreezeLevel: number
   showGrid: boolean
   previewMermaid: boolean
-  markmapEnhancedTheme: boolean
+  markmapNodeStyle: IMarkmapNodeStyle
   markmapLayout: IMarkmapLayout
   mermaidEnhancedTheme: boolean
   mermaidVerticalTimeline: boolean
@@ -472,7 +472,7 @@ const defaultSettings: AppSettings = {
   colorFreezeLevel: 2,
   showGrid: true,
   previewMermaid: false,
-  markmapEnhancedTheme: true,
+  markmapNodeStyle: 'cards',
   markmapLayout: 'tree',
   mermaidEnhancedTheme: true,
   mermaidVerticalTimeline: true,
@@ -1216,7 +1216,7 @@ function normalizeTypographyWeight(value: unknown, fallback: number): number {
 
 function loadSettings(): AppSettings {
   try {
-    const stored = JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}') as Partial<AppSettings> & { previewFont?: string; highlightScheme?: string }
+    const stored = JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}') as Partial<AppSettings> & { previewFont?: string; highlightScheme?: string; markmapEnhancedTheme?: boolean }
     const legacyFonts: Record<string, PreviewFont> = { serif: 'notoSerif' }
     const requestedFont = stored.previewFont ? legacyFonts[stored.previewFont] || stored.previewFont : defaultSettings.previewFont
     const previewFont = normalizePreviewFont(requestedFont, defaultSettings.previewFont)
@@ -1293,7 +1293,7 @@ function loadSettings(): AppSettings {
       editorHighlightTheme,
       workspaceMode,
       previewFont,
-      markmapEnhancedTheme: typeof stored.markmapEnhancedTheme === 'boolean' ? stored.markmapEnhancedTheme : defaultSettings.markmapEnhancedTheme,
+      markmapNodeStyle: migrateMarkmapNodeStyle(stored),
       markmapLayout: stored.markmapLayout === 'two-sided' || stored.markmapLayout === 'tree' ? stored.markmapLayout : defaultSettings.markmapLayout,
       mermaidEnhancedTheme: typeof stored.mermaidEnhancedTheme === 'boolean' ? stored.mermaidEnhancedTheme : defaultSettings.mermaidEnhancedTheme,
       mermaidVerticalTimeline: typeof stored.mermaidVerticalTimeline === 'boolean' ? stored.mermaidVerticalTimeline : defaultSettings.mermaidVerticalTimeline,
@@ -2031,6 +2031,7 @@ export default function MarkmapHooks() {
   const effectiveMarkmapFont = codeFont.shorthand || `${effectiveFontWeightCss} ${effectiveFontSizeCss}/1.35 ${effectiveFontFamily}`
   const effectiveColorFreezeLevel = documentRenderConfig.colorFreezeLevel ?? settings.colorFreezeLevel
   const effectiveShowGrid = documentMode === 'mermaid' ? settings.showGrid : documentRenderConfig.showGrid ?? settings.showGrid
+  const effectiveMarkmapNodeStyle: IMarkmapNodeStyle = documentRenderConfig.theme ?? settings.markmapNodeStyle
   const effectiveMarkmapLayout: IMarkmapLayout = documentRenderConfig.layout ?? settings.markmapLayout
   const userPreviewBackground = documentMode === 'mermaid' ? undefined : readUserPreviewBackground(documentRenderConfig.style)
   const activeThemePreset: MarkdownThemeKey = dark ? settings.darkThemePreset : settings.lightThemePreset
@@ -2178,7 +2179,7 @@ export default function MarkmapHooks() {
         editorHighlightTheme: defaultSettings.editorHighlightTheme,
         workspaceMode: defaultSettings.workspaceMode,
       }
-      if (section === 'preview') return { ...current, previewNodeNavigation: defaultSettings.previewNodeNavigation, previewFontSize: defaultSettings.previewFontSize, previewFont: defaultSettings.previewFont, previewWeight: defaultSettings.previewWeight, colorFreezeLevel: defaultSettings.colorFreezeLevel, showGrid: defaultSettings.showGrid, previewMermaid: defaultSettings.previewMermaid, markmapEnhancedTheme: defaultSettings.markmapEnhancedTheme, markmapLayout: defaultSettings.markmapLayout, mermaidEnhancedTheme: defaultSettings.mermaidEnhancedTheme, mermaidVerticalTimeline: defaultSettings.mermaidVerticalTimeline, mermaidTimelineWidth: defaultSettings.mermaidTimelineWidth }
+      if (section === 'preview') return { ...current, previewNodeNavigation: defaultSettings.previewNodeNavigation, previewFontSize: defaultSettings.previewFontSize, previewFont: defaultSettings.previewFont, previewWeight: defaultSettings.previewWeight, colorFreezeLevel: defaultSettings.colorFreezeLevel, showGrid: defaultSettings.showGrid, previewMermaid: defaultSettings.previewMermaid, markmapNodeStyle: defaultSettings.markmapNodeStyle, markmapLayout: defaultSettings.markmapLayout, mermaidEnhancedTheme: defaultSettings.mermaidEnhancedTheme, mermaidVerticalTimeline: defaultSettings.mermaidVerticalTimeline, mermaidTimelineWidth: defaultSettings.mermaidTimelineWidth }
       if (section === 'appearance') {
         const nextDark = resolveThemeDark(defaultSettings.themeMode)
         return { ...current, themeMode: defaultSettings.themeMode, lightThemePreset: defaultSettings.lightThemePreset, darkThemePreset: defaultSettings.darkThemePreset, lightThemeBackgroundOverride: defaultSettings.lightThemeBackgroundOverride, darkThemeBackgroundOverride: defaultSettings.darkThemeBackgroundOverride, lightThemeBackground: defaultSettings.lightThemeBackground, darkThemeBackground: defaultSettings.darkThemeBackground, previewBackgroundColor: nextDark ? defaultSettings.darkThemeBackground : defaultSettings.lightThemeBackground }
@@ -2703,10 +2704,12 @@ export default function MarkmapHooks() {
       ...codeOptions,
       color,
     }
-    if (!settings.markmapEnhancedTheme || !backgroundColor) return baseOptions
+    const activeNodeStyle: IMarkmapNodeStyle = codeOptions.nodeStyle ?? effectiveMarkmapNodeStyle
+    if (!backgroundColor) return { ...baseOptions, nodeStyle: activeNodeStyle }
     return {
       ...baseOptions,
-      ...createEnhancedMarkmapOptions({
+      ...createNodeStyleOptions({
+        nodeStyle: activeNodeStyle,
         themeKey: previewThemePreset,
         backgroundColor,
         textColor: previewTextColor,
@@ -2714,9 +2717,19 @@ export default function MarkmapHooks() {
         preserveDocumentColors,
       }),
       ...codeOptions,
-      color,
+      nodeStyle: activeNodeStyle,
+      color: activeNodeStyle === 'minimal' && !preserveDocumentColors
+        ? createNodeStyleOptions({
+            nodeStyle: 'minimal',
+            themeKey: previewThemePreset,
+            backgroundColor,
+            textColor: previewTextColor,
+            branchColor: color,
+            preserveDocumentColors,
+          }).color || color
+        : color,
     }
-  }, [previewTextColor, previewThemePreset, settings.markmapEnhancedTheme, syncFromMap])
+  }, [effectiveMarkmapNodeStyle, previewTextColor, previewThemePreset, syncFromMap])
 
   const undoLastChange = useCallback(() => {
     const previous = historyRef.current.pop()
@@ -4744,7 +4757,14 @@ export default function MarkmapHooks() {
         mm.diagnostics.enabled = true
         mm.resetDiagnostics()
       },
-      setSettings: (patch: Partial<AppSettings>) => setSettings((current) => ({ ...current, ...patch })),
+      setSettings: (patch: Partial<AppSettings> & { markmapEnhancedTheme?: boolean }) => setSettings((current) => {
+        const { markmapEnhancedTheme, ...rest } = patch
+        const next: AppSettings = { ...current, ...rest }
+        if (rest.markmapNodeStyle === undefined && typeof markmapEnhancedTheme === 'boolean') {
+          next.markmapNodeStyle = markmapEnhancedTheme ? 'cards' : 'classic'
+        }
+        return next
+      }),
       getSettings: () => settings,
       setTransform: (x: number, y: number, k: number) => {
         const mm = mmRef.current
@@ -5281,7 +5301,8 @@ export default function MarkmapHooks() {
     clone.style.setProperty('--markmap-code-color', codeColor)
     clone.style.setProperty('--markmap-circle-open-bg', darkMode ? '#191c22' : '#ffffff')
     clone.style.setProperty('--markmap-a-color', linkColor)
-    if (settings.markmapEnhancedTheme) postprocessEnhancedMarkmapSvg(clone, {
+    if (effectiveMarkmapNodeStyle !== 'classic') postprocessNodeStyleSvg(clone, {
+      nodeStyle: effectiveMarkmapNodeStyle,
       themeKey: exportMermaidThemeKey,
       backgroundColor,
       textColor,
@@ -5402,9 +5423,10 @@ ${documentRenderConfig.style}
       const parent = exportNodeByPath.get(path.split('.').slice(0, -1).join('.'))
       const numbers = link.getAttribute('d')?.match(/-?[\d.]+/g)?.map(Number) || []
       if (!node || !parent || numbers.length < 8) return
-      const cardMode = Boolean(parent.element.querySelector(':scope > .markmap-node-card'))
-      const startY = (exportPositions.get(parent.path) || parent.baseY) + (cardMode ? parent.height / 2 : parent.height + .6875)
-      const endY = (exportPositions.get(node.path) || node.baseY) + (cardMode ? node.height / 2 : node.height + .6875)
+      const nodeStyleAttr = documentNode.documentElement.getAttribute('data-node-style') || ''
+      const centerAnchor = nodeStyleAttr === 'cards' || nodeStyleAttr === 'minimal' || Boolean(parent.element.querySelector(':scope > .markmap-node-card')) || !parent.element.querySelector(':scope > line')
+      const startY = (exportPositions.get(parent.path) || parent.baseY) + (centerAnchor ? parent.height / 2 : parent.height + .6875)
+      const endY = (exportPositions.get(node.path) || node.baseY) + (centerAnchor ? node.height / 2 : node.height + .6875)
       link.setAttribute('d', `M${numbers[0]},${startY}C${numbers[2]},${startY},${numbers[4]},${endY},${numbers[6]},${endY}`)
     })
     const liveInputs = Array.from(svgRef.current?.querySelectorAll<HTMLInputElement>('foreignObject input[type="checkbox"]') || [])
@@ -5437,11 +5459,13 @@ ${documentRenderConfig.style}
   if (!svg) return;
   const view = (svg.getAttribute('viewBox') || '0 0 100 100').split(/\\s+/).map(Number);
   const state = { x: view[0], y: view[1], width: view[2], height: view[3], base: view.slice() };
+  const nodeStyleAttr = svg.getAttribute('data-node-style') || '';
   const nodes = Array.from(svg.querySelectorAll('g.markmap-node[data-path]')).map((element) => {
     const transform = element.getAttribute('transform') || 'translate(0, 0)';
     const match = transform.match(/translate\\(\\s*(-?[\\d.]+)[,\\s]+(-?[\\d.]+)/);
     const foreignObject = element.querySelector('foreignObject');
     const card = element.querySelector(':scope > .markmap-node-card');
+    const line = element.querySelector(':scope > line');
     return {
       element,
       path: element.getAttribute('data-path'),
@@ -5450,6 +5474,7 @@ ${documentRenderConfig.style}
       width: Number(card?.getAttribute('width') || foreignObject?.getAttribute('width') || 80),
       height: Number(card?.getAttribute('height') || foreignObject?.getAttribute('height') || 30),
       card: Boolean(card),
+      centerAnchor: nodeStyleAttr === 'cards' || nodeStyleAttr === 'minimal' || Boolean(card) || !line,
       side: element.getAttribute('data-side') || 'right',
       parent: null,
       children: [],
@@ -5571,8 +5596,8 @@ ${documentRenderConfig.style}
     const parentY = positions.get(parent.path);
     const nodeY = positions.get(node.path);
     if (!Number.isFinite(parentY) || !Number.isFinite(nodeY)) return null;
-    const startY = parentY + (parent.card ? parent.height / 2 : parent.height + .6875);
-    const endY = nodeY + (node.card ? node.height / 2 : node.height + .6875);
+    const startY = parentY + (parent.centerAnchor ? parent.height / 2 : parent.height + .6875);
+    const endY = nodeY + (node.centerAnchor ? node.height / 2 : node.height + .6875);
     const numbers = link.numbers;
     return [numbers[0], startY, numbers[2], startY, numbers[4], endY, numbers[6], endY];
   };
@@ -6638,7 +6663,7 @@ ${documentRenderConfig.style}
                 </> : <>
                   {documentRenderConfig.optionKeys.length > 0 && <div className="settings-note code-options-note"><Icon name="check" /><span>{locale === 'en-US' ? `${t('Frontmatter 正在控制：')}${documentRenderConfig.optionKeys.join(', ')}${t('。代码配置优先于此面板。')}` : `Frontmatter 正在控制：${documentRenderConfig.optionKeys.join('、')}。代码配置优先于此面板。`}</span></div>}
                   <div className="preferences-section-heading"><strong>{t('思维导图显示')}</strong><small>{t('调整节点文字、层级颜色和布局表现。')}</small></div>
-                  <label className="switch-field"><span><strong>{t('增强思维导图主题')}</strong><small>{t('使用跟随社区主题的圆角节点、描边和连线；关闭后恢复 Markmap 原生样式。')}</small></span><input type="checkbox" checked={settings.markmapEnhancedTheme} onChange={(event) => updateSettings('markmapEnhancedTheme', event.target.checked)} /></label>
+                  <div className={`field ${documentRenderConfig.theme !== undefined ? 'code-controlled' : ''}`}><span>{t('节点样式')}{documentRenderConfig.theme !== undefined && <b>{t('由代码控制')}</b>}</span><GlassSelect ariaLabel={t('节点样式')} value={effectiveMarkmapNodeStyle} disabled={documentRenderConfig.theme !== undefined} options={[{ value: 'cards', label: t('卡片（Cards）') }, { value: 'classic', label: t('经典（Classic）') }, { value: 'minimal', label: t('极简（Minimal）') }]} onChange={(value) => updateSettings('markmapNodeStyle', value === 'classic' || value === 'minimal' ? value : 'cards')} /><small>{t('独立于 12 套社区配色主题的节点形态；Frontmatter 中的 theme 会覆盖此设置。')}</small></div>
                   <div className={`field ${documentRenderConfig.layout !== undefined ? 'code-controlled' : ''}`}><span>{t('布局模式')}{documentRenderConfig.layout !== undefined && <b>{t('由代码控制')}</b>}</span><GlassSelect ariaLabel={t('布局模式')} value={effectiveMarkmapLayout} disabled={documentRenderConfig.layout !== undefined} options={[{ value: 'tree', label: t('单侧树形') }, { value: 'two-sided', label: t('双侧导图') }]} onChange={(value) => updateSettings('markmapLayout', value === 'two-sided' ? 'two-sided' : 'tree')} /><small>{t('选择单侧向右展开或以根节点为中心的双侧平衡布局；Frontmatter 中的 options.layout 会覆盖此设置。')}</small></div>
                   <div className="font-samples"><small>{t('字体预览')}{(codeFont.controlsFamily || codeFont.controlsSize || codeFont.controlsWeight) && ` · ${t('代码配置')}`}</small><span style={fontPreviewStyle}>{t('思维导图')} Mind Map 0123</span></div>
                   <div className={`field ${codeFont.controlsFamily ? 'code-controlled' : ''}`}><span>{t('字体')}{codeFont.controlsFamily && <b>{t('由代码控制')}</b>}</span><GlassSelect ariaLabel={t('字体')} value={settings.previewFont} disabled={codeFont.controlsFamily} options={Object.entries(previewFonts).map(([value, font]) => ({ value, label: font.label }))} onChange={(value) => updateSettings('previewFont', value as PreviewFont)} /></div>
