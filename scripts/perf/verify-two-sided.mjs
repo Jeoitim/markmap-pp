@@ -66,7 +66,7 @@ async function main() {
     const geom = await browser.client.eval(`(async () => {
       const b = window.__MARKMAP_BENCH__;
       let seq = b.getRenderSeq();
-      b.setSettings({ markmapLayout: 'two-sided', markmapEnhancedTheme: true });
+      b.setSettings({ markmapLayout: 'two-sided', markmapNodeStyle: 'cards' });
       b.setMarkdown(${JSON.stringify(TWO_SIDED_MD)}, { immediate: true });
       await b.waitForRender(seq + 1);
       await new Promise((r) => setTimeout(r, 320));
@@ -102,7 +102,7 @@ async function main() {
     const classicDark = await browser.client.eval(`(async () => {
       const b = window.__MARKMAP_BENCH__;
       const seq = b.getRenderSeq();
-      b.setSettings({ markmapEnhancedTheme: false, themeMode: 'dark' });
+      b.setSettings({ markmapNodeStyle: 'classic', themeMode: 'dark' });
       await b.waitForRender(seq + 1);
       await new Promise((r) => setTimeout(r, 250));
       const mm = b.getMarkmap();
@@ -121,7 +121,7 @@ async function main() {
     await browser.client.eval(`(async () => {
       const b = window.__MARKMAP_BENCH__;
       const seq = b.getRenderSeq();
-      b.setSettings({ markmapEnhancedTheme: true, themeMode: 'light' });
+      b.setSettings({ markmapNodeStyle: 'cards', themeMode: 'light' });
       await b.waitForRender(seq + 1);
       await new Promise((r) => setTimeout(r, 260));
     })()`);

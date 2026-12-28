@@ -64,8 +64,10 @@ outline: deep
 预览页支持：
 
 - 调整节点字号。
-- 选择**布局模式**：**单侧树形**（默认向右展开）或**双侧导图**（按完整子树叶节点数平衡分配左右分支，折叠不换边，导出离线 HTML 同样支持）。Frontmatter 中的 `options.layout` 会覆盖面板偏好。
-- 折叠或展开分支时自动锚定当前操作节点的屏幕位置，非 1× 缩放与快速连续点击下仍保持稳定；用户拖拽或缩放会立即接管视口控制。
+- 选择**节点样式**：**卡片（Cards）**、**经典（Classic）**或**极简（Minimal）**，与 12 套社区配色主题正交组合；旧版增强主题开关会自动迁移。Frontmatter 中的 `theme`（兼容旧别名 `card`）会覆盖面板偏好并标注“由代码控制”。
+- 选择**布局模式**：**单侧树形**（默认向右展开）、**双侧导图**（按完整子树叶节点数平衡分配左右分支，折叠不换边）或**组织结构图（自上而下）**（父节点居中、纵向平滑连线与底部折叠圈，均完整支持离线交互式 HTML 导出）。Frontmatter 中的 `layout` 会覆盖面板偏好（非法值安全回退为 `tree`）。
+- 支持 Markmap 1.x Frontmatter 语法（`markmap:` 与 `options:` 块）：`layout`、`theme`、`foldLevel`（0-based 深度，0 为仅显示根节点，自动换算为内部 1-based `initialExpandLevel`）以及 `colorScheme`（`light` / `dark` / `auto`，仅覆盖当前文档预览明暗，不影响全局偏好）。既有 `initialExpandLevel`、`color`、`colorFreezeLevel`、`font`、`showGrid`、`style` 和魔法注释 `<!-- markmap: fold -->` / `<!-- markmap: foldAll -->` 保持 100% 兼容。在偏好设置中修改已由 Frontmatter 声明的选项时，会标注“文档配置”并直接同步改写编辑器中的 Frontmatter。
+- 折叠或展开分支时采用父节点锚定的平滑过渡与轻柔模糊渐显，自动避免展开过程中的意外打断，并保持当前操作节点屏幕位置稳定；切换文档标签页采用单次 GPU 合成器渐显动画，告别大文档切换卡顿。
 - 选择思源黑体、思源宋体、霞鹜文楷、Inter Variable 或 JetBrains Mono Variable。
 - 调整支持字体的可变字重。
 - 显示或隐藏点阵背景。

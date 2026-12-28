@@ -57,8 +57,10 @@ Use the document-mode button in the editor status bar to switch between Markdown
 Preview settings support:
 
 - Node font size.
-- **Layout mode**: **Single-sided tree** (default, expanding right) or **Two-sided mind map** (balances top-level branches by full-subtree leaf count without swapping sides on fold, including in exported offline HTML). Frontmatter `options.layout` overrides the panel preference.
-- Fold/expand viewport anchoring keeps the toggled node pinned on screen across non-1× zoom scales and rapid toggles; dragging or zooming immediately yields viewport control back to the user.
+- **Node style**: **Cards**, **Classic**, or **Minimal**, orthogonal to all 12 community color themes. Legacy enhanced-theme booleans migrate automatically. Frontmatter `theme` (including alias `card`) overrides this setting and displays a “Controlled by code” badge.
+- **Layout mode**: **Single-sided tree** (default, expanding right), **Two-sided mind map** (balances top-level branches by full-subtree leaf count without swapping sides on fold), or **Org chart (top-down)** (centered parents, vertical curves, and bottom-center collapse dots, fully supported in exported offline interactive HTML). Frontmatter `layout` overrides the panel preference and safely falls back invalid values to `tree`.
+- Markmap 1.x Frontmatter alignment across `markmap:` and `options:` blocks: `layout`, `theme`, `foldLevel` (0-based depth where `0` folds the root, mapped to internal 1-based `initialExpandLevel`), and `colorScheme` (`light` / `dark` / `auto`, overriding only the active document preview without mutating global preferences). All legacy options (`initialExpandLevel`, `color`, `colorFreezeLevel`, `font`, `showGrid`, `style`) and magic comments (`<!-- markmap: fold -->` / `<!-- markmap: foldAll -->`) remain 100% compatible. Frontmatter-defined options stay editable in Preferences with a “Document” badge and write changes directly back to the editor Frontmatter.
+- Fold/expand uses smooth parent-anchored transitions with gentle blur-fade dissolves and viewport anchoring without mid-flight interruption; switching document tabs uses a single GPU-composited reveal to keep large maps smooth.
 - Noto Sans SC, Noto Serif SC, LXGW WenKai, Inter Variable and JetBrains Mono Variable.
 - Variable font weight where supported.
 - Showing or hiding the grid background.
