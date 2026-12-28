@@ -69,6 +69,8 @@ export interface IMarkmapUpdateOptions {
   mode?: IMarkmapUpdateMode;
   /** Optional anchor node whose screen position stays pinned during fold/expand. */
   anchorNode?: INode;
+  /** When `true` with `mode: 'replace'`, snaps `fit()` synchronously before reveal. */
+  fit?: boolean;
 }
 
 export interface IMarkmapOptions {

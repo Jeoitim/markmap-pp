@@ -13,6 +13,7 @@
 
   font: var(--markmap-font);
   color: var(--markmap-text-color);
+  transform-origin: center;
 
   &-link {
     fill: none;

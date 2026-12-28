@@ -145,6 +145,8 @@ export class Markmap {
   private _disposeList: (() => void)[] = [];
 
   private _replaceRevealUntil = 0;
+  private _activeTransitionUntil = 0;
+  private _revealAnimation?: Animation;
 
   private _deferredRelayoutTimer?: ReturnType<typeof setTimeout>;
   private _measureCache = new MeasureCache();
@@ -282,8 +284,11 @@ export class Markmap {
       isEditing: () => Boolean(this._actions.editingNode),
       execute: () => {
         if (this._disposed) return;
-        const revealRemaining = this._replaceRevealUntil - performance.now();
-        if (revealRemaining > 0) {
+        const holdUntil = Math.max(
+          this._replaceRevealUntil,
+          this._activeTransitionUntil,
+        );
+        if (holdUntil - performance.now() > 0) {
           this._scheduleRelayoutAfterReveal();
           return;
         }
@@ -297,19 +302,25 @@ export class Markmap {
         const el = entry.target as HTMLElement;
         const node = this._elementNodeMap.get(el);
         if (!node) continue;
-        // Compare actual layout dimensions with cached node size to ignore
-        // no-op ResizeObserver fires immediately after DOM insertion.
-        const w = Math.max(el.scrollWidth, el.offsetWidth, entry.contentRect.width);
-        const h = Math.max(el.scrollHeight, el.offsetHeight, entry.contentRect.height);
-        if (hasSizeChanged(node.state.size, [w, h], 1)) {
+        // Skip freshly entered nodes that `_relayout()` has not measured yet
+        // so initial ResizeObserver fires never abort expand animations.
+        if (node.state.size[0] === 0 && node.state.size[1] === 0) continue;
+        // Compare rounded layout integers (not zoom-scaled contentRect) with a
+        // 2px tolerance so subpixel rounding never triggers a zero-duration abort.
+        const w = Math.round(Math.max(el.scrollWidth, el.offsetWidth));
+        const h = Math.round(Math.max(el.scrollHeight, el.offsetHeight));
+        if (hasSizeChanged(node.state.size, [w, h], 2)) {
           const html = this._renderedHtmlCache.get(el);
           if (html !== undefined) this._measureCache.markDirty(html);
           needsRelayout = true;
         }
       }
       if (!needsRelayout) return;
-      const revealRemaining = this._replaceRevealUntil - performance.now();
-      if (revealRemaining > 0) {
+      const holdUntil = Math.max(
+        this._replaceRevealUntil,
+        this._activeTransitionUntil,
+      );
+      if (holdUntil - performance.now() > 0) {
         this._scheduleRelayoutAfterReveal();
         return;
       }
@@ -322,6 +333,10 @@ export class Markmap {
       () => this._actions.hideAddUI(),
       () => this._scheduler.dispose(),
       () => clearTimeout(this._deferredRelayoutTimer),
+      () => {
+        this._revealAnimation?.cancel();
+        this._revealAnimation = undefined;
+      },
       () => this._observer.disconnect(),
       () => this._nodeElementMap.clear(),
       () => this._measureCache.clear(),
@@ -330,21 +345,24 @@ export class Markmap {
 
   private _scheduleRelayoutAfterReveal() {
     clearTimeout(this._deferredRelayoutTimer);
-    const remaining = Math.max(
-      0,
-      this._replaceRevealUntil - performance.now(),
+    const holdUntil = Math.max(
+      this._replaceRevealUntil,
+      this._activeTransitionUntil,
     );
+    const remaining = Math.max(0, holdUntil - performance.now());
     this._deferredRelayoutTimer = setTimeout(() => {
       this._deferredRelayoutTimer = undefined;
-      // A rapid tab switch may have started a newer reveal while this timer was
-      // waiting. Re-check the active deadline instead of interrupting it with a
-      // stale relayout.
-      if (this._replaceRevealUntil > performance.now()) {
+      // Re-check the active deadline in case a newer transition started while
+      // waiting, avoiding an interrupting relayout mid-animation.
+      if (
+        Math.max(this._replaceRevealUntil, this._activeTransitionUntil) >
+        performance.now()
+      ) {
         this._scheduleRelayoutAfterReveal();
         return;
       }
       this.renderData();
-    }, remaining + 20);
+    }, remaining + 24);
   }
 
   /** Invalidate cached node DOM measurements (e.g. after font or image loads). */
@@ -579,27 +597,16 @@ export class Markmap {
     this.g.interrupt();
     this.g.selectAll('*').interrupt();
     if (replace) {
-      // Unrelated documents have no useful node-to-node correspondence. Keep a
-      // short-lived snapshot at its real coordinates while the next document
-      // reveals, instead of collapsing both documents into the same origin.
+      // Unrelated documents have no useful node-to-node correspondence. Clear
+      // cleanly without cloning the entire SVG/foreignObject tree so tab
+      // switches stay lightweight and stutter-free.
       this._actions.hideAddUI();
+      this._revealAnimation?.cancel();
+      this._revealAnimation = undefined;
       this.svg
         .selectAll<SVGGElement, unknown>('g.markmap-transition-outgoing')
         .interrupt()
         .remove();
-      const scene = this.g.node();
-      if (scene) {
-        const outgoingNode = scene.cloneNode(true) as SVGGElement;
-        outgoingNode.classList.add('markmap-transition-outgoing');
-        outgoingNode.setAttribute('aria-hidden', 'true');
-        scene.parentNode?.insertBefore(outgoingNode, scene);
-        const outgoing = select(outgoingNode)
-          .style('pointer-events', 'none')
-          .style('opacity', 0.62);
-        this.transition(outgoing, Math.min(this.options.duration, 180))
-          .style('opacity', 0)
-          .remove();
-      }
       this.g.style('opacity', 1);
       this.g
         .selectAll<SVGForeignObjectElement, INode>('foreignObject')
@@ -700,12 +707,15 @@ export class Markmap {
     const reduceMotion =
       typeof window !== 'undefined' &&
       window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-    const revealDuration = Math.min(
-      420,
-      Math.max(280, this.options.duration * 0.72),
-    );
+    const revealDuration = 240;
     this._replaceRevealUntil =
-      performance.now() + (replacing && !reduceMotion ? revealDuration + 300 : 0);
+      performance.now() + (replacing && !reduceMotion ? revealDuration + 40 : 0);
+
+    const fullParentMap: Record<number, number> = {};
+    walkTree(rootNode, (item, next, parent) => {
+      if (parent) fullParentMap[item.state.id] = parent.state.id;
+      next();
+    });
 
     const nodeMap: Record<number, INode> = {};
     const parentMap: Record<number, number> = {};
@@ -1014,15 +1024,217 @@ export class Markmap {
     if (this._disposed || this._scheduler.generation !== renderGen) return;
     // Note: d.state.rect is only available after relayout
     this._relayout(nodes);
+    this._scheduler.cancel();
+    const isOrgChart = this._effectiveLayout === 'org-chart';
+    const circleRadius = nodeStyle === 'minimal' ? 4 : 6;
+    const circleStrokeWidth = nodeStyle === 'minimal' ? 1.25 : 1.5;
+
+    const getNodeAnchorPoint = (
+      rect: { x: number; y: number; width: number; height: number },
+      isLeft: boolean,
+      lw: number,
+    ): [number, number] => {
+      if (isOrgChart) {
+        return [
+          rect.x + rect.width / 2,
+          rect.y + rect.height + (nodeStyle === 'classic' ? lw / 2 : 0),
+        ];
+      }
+      return [
+        isLeft ? rect.x : rect.x + rect.width,
+        rect.y + (centerAnchor ? rect.height / 2 : rect.height + lw / 2),
+      ];
+    };
+
+    const getNodeAnchoredTranslate = (
+      nodeRect: { x: number; y: number; width: number; height: number },
+      anchorRect: { x: number; y: number; width: number; height: number },
+      isLeft: boolean,
+    ): string => {
+      if (isOrgChart) {
+        return `translate(${anchorRect.x + anchorRect.width / 2 - nodeRect.width / 2},${anchorRect.y + anchorRect.height - nodeRect.height * 0.25})`;
+      }
+      const startX = isLeft
+        ? anchorRect.x - nodeRect.width * 0.85
+        : anchorRect.x + anchorRect.width - nodeRect.width * 0.15;
+      const startY =
+        anchorRect.y + anchorRect.height / 2 - nodeRect.height / 2;
+      return `translate(${startX},${startY})`;
+    };
+
+    const getCollapseTargetRect = (node: INode) => {
+      let cursorId: number | undefined = fullParentMap[node.state.id];
+      const visited = new Set<number>();
+      while (cursorId !== undefined && !visited.has(cursorId)) {
+        visited.add(cursorId);
+        const visibleAncestor = nodeMap[cursorId];
+        if (visibleAncestor) return visibleAncestor.state.rect;
+        cursorId = fullParentMap[cursorId];
+      }
+      return sourceRectMap[originMap[node.state.id]] || rootNode.state.rect;
+    };
+
+    const getLinkPath = (d: { source: INode; target: INode }) => {
+      const origSource = d.source;
+      const origTarget = d.target;
+      if (isOrgChart) {
+        const source: [number, number] = [
+          origSource.state.rect.x + origSource.state.rect.width / 2,
+          origSource.state.rect.y +
+            origSource.state.rect.height +
+            (nodeStyle === 'classic' ? lineWidth(origSource) / 2 : 0),
+        ];
+        const target: [number, number] = [
+          origTarget.state.rect.x + origTarget.state.rect.width / 2,
+          origTarget.state.rect.y,
+        ];
+        return linkShapeVertical({ source, target });
+      }
+      const isLeft = this.getNodeSide(origTarget) === 'left';
+      const source: [number, number] = [
+        isLeft
+          ? origSource.state.rect.x
+          : origSource.state.rect.x + origSource.state.rect.width,
+        origSource.state.rect.y +
+          (centerAnchor
+            ? origSource.state.rect.height / 2
+            : origSource.state.rect.height + lineWidth(origSource) / 2),
+      ];
+      const target: [number, number] = [
+        isLeft
+          ? origTarget.state.rect.x + origTarget.state.rect.width
+          : origTarget.state.rect.x,
+        origTarget.state.rect.y +
+          (centerAnchor
+            ? origTarget.state.rect.height / 2
+            : origTarget.state.rect.height + lineWidth(origTarget) / 2),
+      ];
+      return linkShape({ source, target });
+    };
+
+    // Tab-switch / full-document replacement: place the entire tree synchronously
+    // and reveal it with ONE GPU-composited WAAPI animation (zero cloning, zero
+    // stroke-dashoffset measurement, zero per-node D3 transition overhead).
+    if (replacing) {
+      this._activeTransitionUntil = 0;
+      mmGExit.remove();
+      mmPathExit.remove();
+      highlightNodes = highlightNodes
+        .data(highlight ? [this._getHighlightRect(highlight)] : [])
+        .join('rect')
+        .attr('x', (d) => d.x)
+        .attr('y', (d) => d.y)
+        .attr('width', (d) => d.width)
+        .attr('height', (d) => d.height);
+      mmGMerge
+        .attr('data-side', (d) =>
+          d === rootNode ? 'root' : this.getNodeSide(d),
+        )
+        .attr(
+          'transform',
+          (d) => `translate(${d.state.rect.x},${d.state.rect.y})`,
+        )
+        .style('opacity', 1)
+        .style('filter', null);
+      mmLineMerge
+        .attr('y1', (d) => d.state.rect.height + lineWidth(d) / 2)
+        .attr('y2', (d) => d.state.rect.height + lineWidth(d) / 2)
+        .attr('x1', -1)
+        .attr('x2', (d) => d.state.rect.width + 2)
+        .attr('stroke', (d) => color(d))
+        .attr('stroke-width', lineWidth);
+      mmCardMerge
+        .attr('x', 0)
+        .attr('y', 0)
+        .attr('width', (d) => d.state.rect.width)
+        .attr('height', (d) => d.state.rect.height)
+        .attr('rx', nodeRadius)
+        .attr('ry', nodeRadius)
+        .attr('fill', nodeFill)
+        .attr('stroke', nodeBorder)
+        .attr('stroke-width', nodeBorderWidth);
+      mmCircleMerge
+        .attr('cx', (d) =>
+          isOrgChart
+            ? d.state.rect.width / 2
+            : d !== rootNode && this.getNodeSide(d) === 'left'
+              ? -4
+              : d.state.rect.width + 4,
+        )
+        .attr('cy', (d) =>
+          isOrgChart
+            ? d.state.rect.height +
+              (nodeStyle === 'classic' ? lineWidth(d) / 2 : 0) +
+              4
+            : centerAnchor
+              ? d.state.rect.height / 2
+              : d.state.rect.height + lineWidth(d) / 2,
+        )
+        .attr('r', circleRadius)
+        .attr('stroke-width', circleStrokeWidth);
+      mmFoMerge
+        .attr('x', paddingX)
+        .attr('y', 0)
+        .attr('width', (d) => Math.max(0, d.state.rect.width - paddingX * 2))
+        .attr('height', (d) => d.state.rect.height)
+        .style('opacity', 1);
+      mmPathMerge
+        .attr('stroke-dasharray', null)
+        .attr('stroke-dashoffset', null)
+        .attr('stroke', (d) => color(d.target))
+        .attr('stroke-width', (d) => lineWidth(d.target))
+        .attr('d', getLinkPath)
+        .style('opacity', 1);
+
+      if (update?.fit && svgDom) {
+        const box = svgDom.getBoundingClientRect();
+        if (box.width > 0 && box.height > 0) {
+          void this.fit(this.options.maxInitialScale, 0);
+        }
+      }
+
+      this._revealAnimation?.cancel();
+      this._revealAnimation = undefined;
+      if (!reduceMotion && svgDom && typeof svgDom.animate === 'function') {
+        const anim = svgDom.animate(
+          [
+            { opacity: 0, transform: 'scale(0.985)', filter: 'blur(2.5px)' },
+            { opacity: 1, transform: 'scale(1)', filter: 'blur(0px)' },
+          ],
+          {
+            duration: revealDuration,
+            easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+          },
+        );
+        this._revealAnimation = anim;
+        this._replaceRevealUntil = performance.now() + revealDuration + 20;
+        const clearAnim = () => {
+          if (this._revealAnimation === anim) this._revealAnimation = undefined;
+        };
+        anim.onfinish = clearAnim;
+        anim.oncancel = clearAnim;
+      } else {
+        this._replaceRevealUntil = 0;
+      }
+      if (autoFit && !update?.fit) this.fit(this.options.maxInitialScale, 0);
+      return;
+    }
+
     const instantLayout = nodes.length >= LARGE_GRAPH_NODE_THRESHOLD;
     const prevDuration = this.options.duration;
     if (instantLayout) this.options.duration = 0;
     const effectiveDuration =
-      replacing
-        ? revealDuration
-        : instantLayout || reduceMotion
-          ? 0
-          : this.options.duration;
+      instantLayout || reduceMotion ? 0 : this.options.duration;
+    this._activeTransitionUntil =
+      effectiveDuration > 0 ? performance.now() + effectiveDuration + 32 : 0;
+    const enteringElements = new Set<SVGGElement>();
+    mmGEnter.each(function () {
+      enteringElements.add(this);
+    });
+    const useBlur =
+      effectiveDuration > 0 &&
+      !reduceMotion &&
+      mmGEnter.size() + mmGExit.size() <= 40;
     try {
       // Compute and apply synchronized viewport anchor compensation on explicit
       // fold/expand so the clicked node stays pinned on screen during retargeting.
@@ -1077,12 +1289,6 @@ export class Markmap {
           }
         }
       }
-    const revealDelay = (node: INode) =>
-      Math.min(
-        280,
-        Math.max(0, node.state.depth - 1) * 55 +
-          Math.min(72, Math.max(0, node.state.id - 1) * 3),
-      );
 
     highlightNodes = highlightNodes
       .data(highlight ? [this._getHighlightRect(highlight)] : [])
@@ -1093,61 +1299,50 @@ export class Markmap {
       .attr('width', (d) => d.width)
       .attr('height', (d) => d.height);
 
-    const isOrgChart = this._effectiveLayout === 'org-chart';
     mmGMerge.attr('data-side', (d) =>
       d === rootNode ? 'root' : this.getNodeSide(d),
     );
     mmGEnter
       .attr('transform', (d) => {
-        if (isOrgChart) {
-          if (!replacing) {
-            return `translate(${d.state.rect.x},${d.state.rect.y - 12})`;
-          }
-          const parent = nodeMap[parentMap[d.state.id]];
-          const offsetY = parent
-            ? Math.min(24, 10 + Math.max(0, d.state.depth - 1) * 4)
-            : 0;
-          return `translate(${d.state.rect.x},${d.state.rect.y - offsetY})`;
-        }
-        const dir = d !== rootNode && this.getNodeSide(d) === 'left' ? -1 : 1;
-        if (!replacing) {
-          return `translate(${d.state.rect.x - 12 * dir},${d.state.rect.y})`;
-        }
-        const parent = nodeMap[parentMap[d.state.id]];
-        const offsetX = parent
-          ? Math.min(26, 10 + Math.max(0, d.state.depth - 1) * 4)
-          : 0;
-        const offsetY = parent
-          ? Math.max(
-              -18,
-              Math.min(18, (parent.state.rect.y - d.state.rect.y) * 0.12),
-            )
-          : 0;
-        return `translate(${d.state.rect.x - offsetX * dir},${d.state.rect.y + offsetY})`;
+        const originRect = getOriginSourceRect(d);
+        const isLeft = d !== rootNode && this.getNodeSide(d) === 'left';
+        return getNodeAnchoredTranslate(d.state.rect, originRect, isLeft);
       })
-      .style('opacity', 0);
-    this.transition(mmGExit)
       .style('opacity', 0)
-      .attr('transform', (d) =>
-        isOrgChart
-          ? `translate(${d.state.rect.x},${d.state.rect.y - 10})`
-          : `translate(${d.state.rect.x - (d !== rootNode && this.getNodeSide(d) === 'left' ? -10 : 10)},${d.state.rect.y})`,
-      )
-      .remove();
-
-    const nodeTransition = this.transition(
-      mmGMerge,
-      replacing ? revealDuration : this.options.duration,
-    );
-    if (replacing && !reduceMotion) {
-      nodeTransition.delay((d) => revealDelay(d));
+      .style('filter', () => (useBlur ? 'blur(3px)' : null));
+    const exitTransition = this.transition(mmGExit)
+      .style('opacity', 0)
+      .attr('transform', (d) => {
+        const isLeft = d !== rootNode && this.getNodeSide(d) === 'left';
+        return getNodeAnchoredTranslate(
+          d.state.rect,
+          getCollapseTargetRect(d),
+          isLeft,
+        );
+      });
+    if (useBlur) {
+      exitTransition.styleTween('filter', () => (t) => `blur(${(t * 3).toFixed(2)}px)`);
     }
-    nodeTransition
+    exitTransition.remove();
+
+    const nodeTransition = this.transition(mmGMerge, effectiveDuration)
       .attr(
         'transform',
         (d) => `translate(${d.state.rect.x},${d.state.rect.y})`,
       )
-      .style('opacity', 1)
+      .style('opacity', 1);
+    if (useBlur) {
+      nodeTransition.styleTween('filter', function () {
+        if (!enteringElements.has(this)) return () => '';
+        return (t) => (t >= 1 ? '' : `blur(${((1 - t) * 3).toFixed(2)}px)`);
+      });
+    } else {
+      mmGMerge.style('filter', null);
+    }
+    nodeTransition
+      .on('end interrupt', function () {
+        this.style.removeProperty('filter');
+      })
       .on('end', () => {
         if (
           this._actions.addUI ||
@@ -1193,8 +1388,6 @@ export class Markmap {
     this.transition(mmCircleExit).attr('r', 0).attr('stroke-width', 0);
 
     // 控制折叠圈的位置大小和样式
-    const circleRadius = nodeStyle === 'minimal' ? 4 : 6;
-    const circleStrokeWidth = nodeStyle === 'minimal' ? 1.25 : 1.5;
     this.transition(mmCircleMerge)
       .attr('cx', (d) =>
         isOrgChart
@@ -1222,81 +1415,45 @@ export class Markmap {
       .attr('height', (d) => d.state.rect.height);
     this.transition(mmFoMerge).style('opacity', 1);
 
+    // Re-anchor newly entered links at the parent edge for the active layout & side
+    mmPathEnter.attr('d', (d) => {
+      const originRect = getOriginSourceRect(d.target);
+      const isLeft = this.getNodeSide(d.target) === 'left';
+      const anchor = getNodeAnchorPoint(
+        originRect,
+        isLeft,
+        lineWidth(d.source),
+      );
+      return isOrgChart
+        ? linkShapeVertical({ source: anchor, target: anchor })
+        : linkShape({ source: anchor, target: anchor });
+    });
+
     this.transition(mmPathExit)
       .style('opacity', 0)
       .attr('stroke-width', 0)
+      .attr('d', (d) => {
+        const destRect = getCollapseTargetRect(d.target);
+        const isLeft = this.getNodeSide(d.target) === 'left';
+        const anchor = getNodeAnchorPoint(
+          destRect,
+          isLeft,
+          lineWidth(d.source),
+        );
+        return isOrgChart
+          ? linkShapeVertical({ source: anchor, target: anchor })
+          : linkShape({ source: anchor, target: anchor });
+      })
       .remove();
 
-    const getLinkPath = (d: { source: INode; target: INode }) => {
-      const origSource = d.source;
-      const origTarget = d.target;
-      if (isOrgChart) {
-        const source: [number, number] = [
-          origSource.state.rect.x + origSource.state.rect.width / 2,
-          origSource.state.rect.y +
-            origSource.state.rect.height +
-            (nodeStyle === 'classic' ? lineWidth(origSource) / 2 : 0),
-        ];
-        const target: [number, number] = [
-          origTarget.state.rect.x + origTarget.state.rect.width / 2,
-          origTarget.state.rect.y,
-        ];
-        return linkShapeVertical({ source, target });
-      }
-      const isLeft = this.getNodeSide(origTarget) === 'left';
-      const source: [number, number] = [
-        isLeft
-          ? origSource.state.rect.x
-          : origSource.state.rect.x + origSource.state.rect.width,
-        origSource.state.rect.y +
-          (centerAnchor
-            ? origSource.state.rect.height / 2
-            : origSource.state.rect.height + lineWidth(origSource) / 2),
-      ];
-      const target: [number, number] = [
-        isLeft
-          ? origTarget.state.rect.x + origTarget.state.rect.width
-          : origTarget.state.rect.x,
-        origTarget.state.rect.y +
-          (centerAnchor
-            ? origTarget.state.rect.height / 2
-            : origTarget.state.rect.height + lineWidth(origTarget) / 2),
-      ];
-      return linkShape({ source, target });
-    };
-    if (replacing) {
-      mmPathMerge
-        .attr('stroke', (d) => color(d.target))
-        .attr('stroke-width', (d) => lineWidth(d.target))
-        .attr('d', getLinkPath)
-        .each(function () {
-          const length = this.getTotalLength();
-          select(this)
-            .attr('stroke-dasharray', `${length} ${length}`)
-            .attr('stroke-dashoffset', length);
-        })
-        .style('opacity', 0.28);
-      this.transition(mmPathMerge, revealDuration)
-        .delay((d) =>
-          reduceMotion ? 0 : Math.max(0, revealDelay(d.target) - 45),
-        )
-        .style('opacity', 1)
-        .attr('stroke-dashoffset', 0)
-        .on('end', function () {
-          select(this)
-            .attr('stroke-dasharray', null)
-            .attr('stroke-dashoffset', null);
-        });
-    } else {
-      mmPathMerge
-        .attr('stroke-dasharray', null)
-        .attr('stroke-dashoffset', null);
-      this.transition(mmPathMerge)
-        .style('opacity', 1)
-        .attr('stroke', (d) => color(d.target))
-        .attr('stroke-width', (d) => lineWidth(d.target))
-        .attr('d', getLinkPath);
-    }
+    mmPathMerge
+      .attr('stroke-dasharray', null)
+      .attr('stroke-dashoffset', null);
+    this.transition(mmPathMerge)
+      .style('opacity', 1)
+      .attr('stroke', (d) => color(d.target))
+      .attr('stroke-width', (d) => lineWidth(d.target))
+      .attr('d', getLinkPath);
 
     } finally {
       this.options.duration = prevDuration;
@@ -1306,9 +1463,13 @@ export class Markmap {
 
   /** Interrupt active transitions and keep current settled geometry. */
   interruptTransitions(): void {
+    this._revealAnimation?.cancel();
+    this._revealAnimation = undefined;
+    this._activeTransitionUntil = 0;
     this.svg.interrupt();
     this.g.interrupt();
     this.g.selectAll('*').interrupt();
+    this.g.selectAll<SVGGElement, INode>(SELECTOR_NODE).style('filter', null);
   }
 
 
@@ -1329,7 +1490,10 @@ export class Markmap {
   /**
    * Fit the content to the viewport.
    */
-  async fit(maxScale = this.options.maxInitialScale): Promise<void> {
+  async fit(
+    maxScale = this.options.maxInitialScale,
+    duration = this.options.duration,
+  ): Promise<void> {
     const svgNode = this.svg.node()!;
     const { width: offsetWidth, height: offsetHeight } =
       svgNode.getBoundingClientRect();
@@ -1349,7 +1513,12 @@ export class Markmap {
         (offsetHeight - naturalHeight * scale) / 2 - y1 * scale,
       )
       .scale(scale);
-    return this.transition(this.svg)
+    if (duration <= 0) {
+      this.svg.interrupt();
+      this.svg.call(this.zoom.transform, initialZoom);
+      return;
+    }
+    return this.transition(this.svg, duration)
       .call(this.zoom.transform, initialZoom)
       .end()
       .catch(noop);

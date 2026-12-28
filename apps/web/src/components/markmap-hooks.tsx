@@ -2697,7 +2697,7 @@ export default function MarkmapHooks() {
       collapseOnHover: false,
       hoverBorder: true,
       clickBorder: true,
-      duration: 220,
+      duration: 340,
       inputPlaceholder: '输入节点内容',
       onNodeEdit: syncFromMap,
       onNodeAdd: syncFromMap,
@@ -4956,10 +4956,9 @@ export default function MarkmapHooks() {
       const options = viewOptions(effectiveMarkmapOptions, previewBackgroundColor, documentOwnsBranchColors)
       lastRenderedMarkmapTabIdRef.current = activeTabId
       markmapMermaidImagesRef.current.clear()
-      await mm.setData(documentRenderConfig.root, { ...options, renderNodeContent: undefined }, { mode: updateMode })
+      await mm.setData(documentRenderConfig.root, { ...options, renderNodeContent: undefined }, { mode: updateMode, fit: updateMode === 'replace' })
       if (disposed) return
       const { width, height } = svg.getBoundingClientRect()
-      if (updateMode === 'replace' && width > 0 && height > 0) void mm.fit()
       svg.querySelectorAll('img').forEach((image) => {
         if (image.complete) return
         const source = image.currentSrc || image.src
@@ -4981,7 +4980,7 @@ export default function MarkmapHooks() {
         markmapMermaidImagesRef.current = diagrams
         mm.setOptions({ renderNodeContent: (node) => previews.get(node.content) ?? node.content })
         await mm.setData()
-        if (!disposed && updateMode === 'replace' && width > 0 && height > 0) void mm.fit()
+        if (!disposed && updateMode === 'replace' && width > 0 && height > 0) void mm.fit(undefined, 0)
       }
     }
     markmapRenderSeqRef.current += 1
@@ -5274,8 +5273,12 @@ export default function MarkmapHooks() {
     const sceneGroup = Array.from(clone.children).find((element) => element.tagName.toLowerCase() === 'g') as SVGGElement | undefined
     // Export only settled geometry. A user may click export during the short
     // document-reveal window, where opacity and path-dash values are transient.
+    clone.style.removeProperty('filter')
+    clone.style.removeProperty('transform')
+    clone.style.removeProperty('opacity')
     clone.querySelectorAll<SVGGElement>('g.markmap-node').forEach((node) => {
       node.style.removeProperty('opacity')
+      node.style.removeProperty('filter')
       node.style.removeProperty('pointer-events')
       node.removeAttribute('visibility')
     })
