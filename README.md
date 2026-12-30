@@ -1,12 +1,29 @@
-# markmap++
+<div align="center">
+  <img src="assets/brand/markmap-plus-plus-icon.png" alt="markmap++" width="96" height="96" />
+  <h1>markmap++</h1>
+  <p><strong>Markdown knowledge and mind-map workspace</strong></p>
+  <p>A browser-based workspace with live editing, interactive mind maps, an AI note agent, reviewable repository changes, community themes, high-resolution export, and multi-device Git sync.</p>
 
-A browser-based Markdown knowledge and mind-map workspace with live editing, an AI note agent, reviewable repository changes, community themes, high-resolution export, and GitHub-backed multi-device sync.
+  <p>
+    <a href="https://github.com/Jeoitim/markmap-pp/actions/workflows/deploy-pages.yml"><img src="https://github.com/Jeoitim/markmap-pp/actions/workflows/deploy-pages.yml/badge.svg" alt="Deploy to GitHub Pages" /></a>
+    <a href="https://nodejs.org/"><img src="https://img.shields.io/badge/Node.js-22%2B-43853d?logo=node.js&logoColor=white" alt="Node.js 22+" /></a>
+    <a href="LICENSE"><img src="https://img.shields.io/badge/License-Apache--2.0-blue.svg" alt="License: Apache-2.0" /></a>
+  </p>
 
-[![Deploy to GitHub Pages](https://github.com/Jeoitim/markmap-pp/actions/workflows/deploy-pages.yml/badge.svg)](https://github.com/Jeoitim/markmap-pp/actions/workflows/deploy-pages.yml)
-[![Node.js 22+](https://img.shields.io/badge/Node.js-22%2B-43853d?logo=node.js&logoColor=white)](https://nodejs.org/)
-[![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](LICENSE)
+  <p>
+    <strong>English</strong> · <a href="README.zh-CN.md">简体中文</a>
+  </p>
 
-[Live app](https://jeoitim.github.io/markmap-pp/) · [Project and feature guide](https://jeoitim.github.io/markmap-pp/doc/en/modules/) · [Version Log](https://jeoitim.github.io/markmap-pp/doc/en/version-log/) · [Export](https://jeoitim.github.io/markmap-pp/doc/en/export/) · [Web deployment and development](https://jeoitim.github.io/markmap-pp/doc/en/web-development/) · [Agent guide](https://jeoitim.github.io/markmap-pp/doc/en/agent/) · [简体中文](README.zh-CN.md) · [Upstream project](https://github.com/Tem-man/markmap-plus)
+  <p>
+    <a href="https://jeoitim.github.io/markmap-pp/">Live App</a> ·
+    <a href="https://jeoitim.github.io/markmap-pp/doc/en/modules/">Feature Guide</a> ·
+    <a href="https://jeoitim.github.io/markmap-pp/doc/en/agent/">Agent Guide</a> ·
+    <a href="https://jeoitim.github.io/markmap-pp/doc/en/export/">Export</a> ·
+    <a href="https://jeoitim.github.io/markmap-pp/doc/en/version-log/">Version Log</a> ·
+    <a href="https://jeoitim.github.io/markmap-pp/doc/en/web-development/">Web Deployment</a> ·
+    <a href="https://github.com/Tem-man/markmap-plus">Upstream</a>
+  </p>
+</div>
 
 ## Screenshot
 

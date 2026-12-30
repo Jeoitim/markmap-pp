@@ -1,12 +1,29 @@
-# markmap++
+<div align="center">
+  <img src="assets/brand/markmap-plus-plus-icon.png" alt="markmap++" width="96" height="96" />
+  <h1>markmap++</h1>
+  <p><strong>Markdown 知识与思维导图工作台</strong></p>
+  <p>以 Markdown 为唯一源文件，集实时编辑、思维导图、AI 知识问答、可审核仓库修改、社区主题、高清导出与多端 Git 同步于一体的浏览器工作台。</p>
 
-一个以 Markdown 为唯一源文件，集实时编辑、思维导图、AI 知识问答、可审核仓库修改、社区主题、高清导出和 GitHub 多端同步于一体的浏览器工作台。
+  <p>
+    <a href="https://github.com/Jeoitim/markmap-pp/actions/workflows/deploy-pages.yml"><img src="https://github.com/Jeoitim/markmap-pp/actions/workflows/deploy-pages.yml/badge.svg" alt="Deploy to GitHub Pages" /></a>
+    <a href="https://nodejs.org/"><img src="https://img.shields.io/badge/Node.js-22%2B-43853d?logo=node.js&logoColor=white" alt="Node.js 22+" /></a>
+    <a href="LICENSE"><img src="https://img.shields.io/badge/License-Apache--2.0-blue.svg" alt="License: Apache-2.0" /></a>
+  </p>
 
-[![Deploy to GitHub Pages](https://github.com/Jeoitim/markmap-pp/actions/workflows/deploy-pages.yml/badge.svg)](https://github.com/Jeoitim/markmap-pp/actions/workflows/deploy-pages.yml)
-[![Node.js 22+](https://img.shields.io/badge/Node.js-22%2B-43853d?logo=node.js&logoColor=white)](https://nodejs.org/)
-[![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](LICENSE)
+  <p>
+    <a href="README.md">English</a> · <strong>简体中文</strong>
+  </p>
 
-[在线使用](https://jeoitim.github.io/markmap-pp/) · [项目与功能导览](https://jeoitim.github.io/markmap-pp/doc/modules/) · [版本 Log](https://jeoitim.github.io/markmap-pp/doc/version-log/) · [导出](https://jeoitim.github.io/markmap-pp/doc/export/) · [Web 部署与开发](https://jeoitim.github.io/markmap-pp/doc/web-development/) · [Agent 指南](https://jeoitim.github.io/markmap-pp/doc/agent/) · [English](README.md) · [上游项目](https://github.com/Tem-man/markmap-plus)
+  <p>
+    <a href="https://jeoitim.github.io/markmap-pp/">在线使用</a> ·
+    <a href="https://jeoitim.github.io/markmap-pp/doc/modules/">项目与功能导览</a> ·
+    <a href="https://jeoitim.github.io/markmap-pp/doc/agent/">Agent 指南</a> ·
+    <a href="https://jeoitim.github.io/markmap-pp/doc/export/">导出</a> ·
+    <a href="https://jeoitim.github.io/markmap-pp/doc/version-log/">版本 Log</a> ·
+    <a href="https://jeoitim.github.io/markmap-pp/doc/web-development/">Web 部署与开发</a> ·
+    <a href="https://github.com/Tem-man/markmap-plus">上游项目</a>
+  </p>
+</div>
 
 ## 应用截图
 
