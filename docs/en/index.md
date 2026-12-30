@@ -6,8 +6,8 @@ hero:
   text: 'Markdown knowledge and mind-map workspace'
   tagline: Live editing, enhanced card-style mind maps, AI note Q&A and reviewable repository edits across GitHub, Gitee, AtomGit and local Git
   image:
-    light: /hero-light.png
-    dark: /hero-dark.png
+    light: /hero-light-en.png
+    dark: /hero-dark-en.png
     alt: markmap++ editor and enhanced mind-map workspace
   actions:
     - theme: brand
@@ -92,8 +92,8 @@ markmap++ runs entirely in the browser. Open the app and edit the welcome guide 
     </div>
   </div>
   <div class="home-map-art">
-    <img class="home-map-art-light" src="/demo-light.png" alt="Light markmap++ enhanced card-style mind-map showcase" />
-    <img class="home-map-art-dark" src="/demo-dark.png" alt="Dark markmap++ enhanced card-style mind-map showcase" />
+    <img class="home-map-art-light" src="/demo-light-en.png" alt="Light markmap++ enhanced card-style mind-map showcase" />
+    <img class="home-map-art-dark" src="/demo-dark-en.png" alt="Dark markmap++ enhanced card-style mind-map showcase" />
   </div>
 </section>
 
